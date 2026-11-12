@@ -88,10 +88,11 @@
             "label": "Load generator",
             "type": "SELECT",
             "defaultValue": "ab",
-            "description": "Apache Bench needs 'ab' installed on the DSS host. Python (asyncio) needs nothing installed.",
+            "description": "Apache Bench needs 'ab' installed on the DSS host. Python (asyncio) needs nothing installed. vegeta needs its binary on the DSS host.",
             "selectChoices": [
                 {"value": "ab", "label": "Apache Bench (ab)"},
-                {"value": "python", "label": "Python (asyncio)"}
+                {"value": "python", "label": "Python (asyncio)"},
+                {"value": "vegeta", "label": "vegeta"}
             ]
         },
         {
@@ -120,15 +121,22 @@
             "name": "target_rate",
             "label": "Target rate (requests/s)",
             "type": "INT",
-            "description": "Python only. Leave empty or 0 for closed loop (Concurrency workers, as fast as the server answers). If set, requests are sent at this fixed rate regardless of server speed and latency is measured from the intended send time.",
-            "visibilityCondition": "model.load_generator == 'python'"
+            "description": "Python and vegeta. vegeta always needs a rate (it runs for Requests / rate seconds). For Python, leave empty or 0 for closed loop (Concurrency workers, as fast as the server answers). If set, requests are sent at this fixed rate regardless of server speed and latency is measured from the intended send time.",
+            "visibilityCondition": "model.load_generator == 'python' || model.load_generator == 'vegeta'"
         },
         {
             "name": "request_timeout",
             "label": "Request timeout (s)",
             "type": "INT",
             "defaultValue": 60,
-            "visibilityCondition": "model.load_generator == 'python'"
+            "visibilityCondition": "model.load_generator == 'python' || model.load_generator == 'vegeta'"
+        },
+        {
+            "name": "vegeta_path",
+            "label": "vegeta path",
+            "type": "STRING",
+            "description": "Optional. Full path to the vegeta binary if it is not on the PATH of the DSS host.",
+            "visibilityCondition": "model.load_generator == 'vegeta'"
         },
         {
             "name": "api_key",

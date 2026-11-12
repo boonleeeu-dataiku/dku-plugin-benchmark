@@ -1,6 +1,6 @@
 # Benchmark (Dataiku DSS plugin)
 
-A Dataiku DSS plugin that measures the speed and success rate of a Dataiku API node endpoint using either [Apache Bench](https://httpd.apache.org/docs/2.4/programs/ab.html) (`ab`) or a built-in Python (asyncio) load generator.
+A Dataiku DSS plugin that measures the speed and success rate of a Dataiku API node endpoint using either [Apache Bench](https://httpd.apache.org/docs/2.4/programs/ab.html) (`ab`) a built-in Python (asyncio) load generator, or [vegeta](https://github.com/tsenart/vegeta).
 
 ## What it does
 
@@ -21,27 +21,60 @@ The plugin provides one macro (Python runnable), **Benchmarking**. It sends a co
 | Endpoint type | Prediction, code, query or dataset lookup endpoint |
 | JSON payload | Body POSTed to the endpoint |
 | Requests | Total number of requests to send (default 100) |
-| Load generator | Apache Bench (default) or Python (asyncio). See below |
+| Load generator | Apache Bench (default), Python (asyncio) or vegeta. See [Load generators](#load-generators) |
 | Concurrency | Number of simultaneous requests (default 10) |
-| Target rate | Python only. Requests per second for an open-loop run. Empty or 0 means closed loop |
-| Request timeout | Python only. Per-request timeout in seconds (default 60) |
+| Target rate | Python and vegeta. Requests per second for an open-loop run. Python: empty or 0 means closed loop. vegeta: required (it runs for Requests / rate seconds) |
+| Request timeout | Python and vegeta. Per-request timeout in seconds (default 60) |
+| vegeta path | vegeta only. Optional full path to the binary if it is not on the DSS host's `PATH` |
 | API key | Optional. Only needed if the endpoint is protected by Basic Auth |
 
 ## Load generators
 
-| | Apache Bench | Python (asyncio) |
-|---|---|---|
-| Install | `ab` must be on the DSS host's `PATH` | Nothing; uses `aiohttp` from the code env |
-| Load model | Closed loop: `Concurrency` connections, each sending its next request when the previous one returns | Closed loop (same), or open loop at a fixed `Target rate` |
-| Latency resolution | Integer milliseconds, coarse percentile table | Sub-millisecond, p50 to p99.9 |
-| Latency in open loop | n/a | Measured from the *intended* send time, so queueing behind a slow server is counted (corrects coordinated omission). Service time is reported separately |
-| Connections | New connection per request (no keep-alive) | Pooled and reused (keep-alive) |
+Three load generators are available. All send the same POST payload and feed the same optional CPU/memory sections.
 
-Notes for the Python generator:
-- Failed requests (timeouts, connection errors, HTTP status 300 and above) are counted separately and excluded from the latency statistics.
-- It runs in a single process. If the report shows a "could not keep to its schedule" warning, the load generator, not the API node, is the bottleneck: lower the rate or concurrency, or run from a less loaded host.
-- Because of keep-alive, its numbers are not directly comparable with `ab`'s.
-- Run it from a host other than the API node when you can, so the two do not compete for CPU.
+### Comparison
+
+| | Apache Bench | Python (asyncio) | vegeta |
+|---|---|---|---|
+| Install | `ab` on the DSS host's `PATH` | Nothing (`aiohttp` from the code env) | Single binary on the DSS host (`PATH` or "vegeta path") |
+| Load model | Closed loop | Closed loop, or open loop at a target rate | Open loop at a fixed rate (closed loop only for the concurrency ramp) |
+| Latency resolution | Integer milliseconds, coarse percentile table | Sub-millisecond, p50 to p99.9 | Nanosecond-level, p50 to p99.9 |
+| Latency basis in open loop | n/a | From the *intended* send time (corrects coordinated omission); service time reported separately | From the actual send time. Workers scale up as needed, so client-side queueing is small |
+| Connections | New connection per request (no keep-alive) | Pooled, kept alive | Pooled, kept alive |
+| Client efficiency | Single-threaded C | Single Python process (one core, GIL) | Multi-core Go, the most efficient of the three |
+| Run length | Exactly `Requests` | Exactly `Requests` | About `Requests`: runs for Requests / rate seconds |
+| Client-overload warning | No | Yes (reports when the sender fell behind schedule) | No |
+
+### Strengths
+
+- **Apache Bench:** familiar, ubiquitous, and the baseline most teams already know. Exact request count. Good for a quick, rough "how many requests per second can it handle" check.
+- **Python (asyncio):** nothing to install, so it works everywhere the plugin's code env does. Supports both closed loop and open loop. Open loop latency counts queueing, so it shows what a real client would experience when the node falls behind. Warns when the generator itself is the bottleneck.
+- **vegeta:** the most accurate and efficient client for fixed-rate tests, and the best choice for high rates because it uses all cores. Gives a full latency distribution at nanosecond resolution.
+
+### When to use which
+
+| If you need... | Use |
+|---|---|
+| A quick sanity check, or numbers comparable with earlier `ab` runs | Apache Bench |
+| To run with nothing installed on the DSS host (locked-down or managed hosts) | Python (asyncio) |
+| Tail latency (p99, p99.9) that is not distorted by a slow server | Python (open loop) or vegeta |
+| To answer "does the endpoint hold N requests/s?" | Python (open loop) or vegeta |
+| A rate above what one Python core can send (roughly a few thousand requests/s) | vegeta |
+| An exact number of requests | Apache Bench or Python |
+| Maximum throughput with N concurrent clients (closed loop) | Apache Bench or Python (leave Target rate empty) |
+| The least client-side measurement noise | vegeta |
+| The CPU inference ramp without installing anything | Python (asyncio) |
+
+Rule of thumb: start with Python (asyncio) because it needs no setup. Switch to vegeta when you need high rates or the cleanest numbers, and keep Apache Bench for comparison with older results.
+
+### Notes
+
+- **Closed vs open loop.** In a closed loop each connection waits for its response before sending again, so a slow server slows the sender and hides overload. In an open loop requests are sent on a fixed schedule whatever the server does, so overload shows up as growing latency and failures.
+- **Failures.** Python and vegeta count timeouts, connection errors and HTTP status 300 and above as failures and exclude them from the latency statistics.
+- **Python generator limits.** It runs in one process. A "could not keep to its schedule" warning means the load generator, not the API node, is the bottleneck: lower the rate or concurrency, or switch to vegeta.
+- **vegeta specifics.** The macro runs `vegeta attack` then `vegeta encode --to json` and computes the statistics itself. The concurrency ramp (CPU inference) runs each step for 3 seconds with `-rate=0 -max-workers=<concurrency>`, which needs a recent vegeta 12.x. The vegeta integration has been unit-tested with a stub binary; check it against your installed version on first use.
+- **Comparability.** Keep-alive connections (Python, vegeta) versus a new connection per request (`ab`) mean the numbers are not directly comparable across generators.
+- **Placement.** Run the load generator from a host other than the API node when you can, so the two do not compete for CPU.
 
 ## API node CPU and memory utilization
 
@@ -82,6 +115,7 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 ## Requirements
 
 - Apache Bench (`ab`) on the `PATH` of the machine running DSS, only if you use the Apache Bench generator.
+- The `vegeta` binary on the DSS host (v12.x), only if you use the vegeta generator.
 - A plugin code environment with `matplotlib`, `aiohttp`, `paramiko` and `kubernetes`. pandas comes from DSS's core packages.
 
 ## Building

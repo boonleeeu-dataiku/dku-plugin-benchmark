@@ -37,13 +37,21 @@ class MyRunnable(Runnable):
         import matplotlib
         matplotlib.use('Agg')
 
-        use_python = self.config.get('load_generator', 'ab') == 'python'
+        generator = self.config.get('load_generator', 'ab')
+        use_python = generator in ('python', 'vegeta')  # generators returning a lg.summarize() dict
 
         # Prerequisites: apache bench installed on your machine (only for the ab generator)
-        if not use_python and shutil.which("ab") is None:
+        if generator == 'ab' and shutil.which("ab") is None:
             raise Exception("Apache Bench (ab) is not installed or not on the PATH of the DSS host. "
                             "Install it first, e.g. 'apt install apache2-utils' (Debian/Ubuntu), "
                             "'yum install httpd-tools' (RHEL/CentOS) or 'brew install httpd' (macOS).")
+
+        vegeta_path = self.config.get('vegeta_path') or None
+        if generator == 'vegeta':
+            lg.find_vegeta(vegeta_path)  # fail early with install hints
+            if not self.config.get('target_rate'):
+                raise Exception("vegeta runs at a fixed rate: set 'Target rate (requests/s)'. "
+                                "It runs for Requests / rate seconds. For a closed-loop run use Apache Bench or Python.")
 
         # Required variables
 
@@ -99,18 +107,24 @@ class MyRunnable(Runnable):
         target_rate = self.config.get('target_rate') or None
         timeout_s = self.config.get('request_timeout') or 60
         if use_python:
+            name = "vegeta" if generator == 'vegeta' else "Python asyncio"
             if target_rate:
-                call_desc = "Python asyncio, open loop at %s req/s, %s requests" % (target_rate, num_requests)
+                call_desc = "%s, open loop at %s req/s, about %s requests" % (name, target_rate, num_requests)
             else:
-                call_desc = "Python asyncio, closed loop, %s requests, concurrency %s" % (num_requests, concurrency)
+                call_desc = "%s, closed loop, %s requests, concurrency %s" % (name, num_requests, concurrency)
             call_desc += "\nPOST " + req_url
         else:
             call_desc = " ".join(ab_args)
 
+        def run_generator(n, c, rate):
+            if generator == 'vegeta':
+                return lg.run_vegeta(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, cwd, vegeta_path)
+            return lg.run_load(req_url, json.dumps(data), n, c, rate, api_key, timeout_s)
+
         def ramp_step(n, c):
             """One short closed-loop run -> dict(rps, latency_ms, failed)."""
             if use_python:
-                r = lg.run_load(req_url, json.dumps(data), n, c, None, api_key, timeout_s)
+                r = run_generator(n, c, None)
                 return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed']}
             return bc.parse_ab_text(subprocess.check_output(build_ab_args(n, c)).decode('utf-8'))
 
@@ -140,8 +154,7 @@ class MyRunnable(Runnable):
         py_result = None
         try:
             if use_python:
-                py_result = lg.run_load(req_url, json.dumps(data), num_requests, concurrency,
-                                        target_rate, api_key, timeout_s)
+                py_result = run_generator(num_requests, concurrency, target_rate)
             else:
                 text_output = subprocess.check_output(ab_args)
         finally:
@@ -181,17 +194,17 @@ class MyRunnable(Runnable):
         def fmt(v):
             return "n/a" if v is None else "%.2f" % v
 
-        html = "<pre> PYTHON LOAD GENERATOR: \n" + call_desc + "\n </pre>"
+        html = "<pre> " + ("VEGETA" if r['generator'] == 'vegeta' else "PYTHON LOAD GENERATOR") + ": \n" + call_desc + "\n </pre>"
         html += "<table border='1' cellpadding='4'><tr><th>Requests</th><th>Failed</th><th>Wall time (s)</th>" \
                 "<th>Requests/s</th><th>Mean (ms)</th><th>Min (ms)</th><th>Max (ms)</th></tr>"
         html += "<tr><td>%d</td><td>%d</td><td>%.2f</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr></table>" % (
             r['total'], r['failed'], r['wall_s'], fmt(r['rps']), fmt(r['latency_ms']),
             fmt(r['min_ms']), fmt(r['max_ms']))
-        label = "Latency from intended send time" if r['mode'] == 'open' else "Latency"
+        label = "Latency from intended send time" if (r['mode'] == 'open' and r['intended_basis']) else "Latency"
         html += "<h3>%s percentiles (successful requests)</h3><table border='1' cellpadding='4'><tr>" % label
         html += "".join("<th>p%s</th>" % p for p in r['percentiles_ms'])
         html += "</tr><tr>" + "".join("<td>%s ms</td>" % fmt(v) for v in r['percentiles_ms'].values()) + "</tr></table>"
-        if r['mode'] == 'open':
+        if r['mode'] == 'open' and r['intended_basis']:
             html += "<p>Service time only (excluding queueing before send): " + ", ".join(
                 "p%s %s ms" % (p, fmt(v)) for p, v in r['service_percentiles_ms'].items()) + "</p>"
         if r['errors']:

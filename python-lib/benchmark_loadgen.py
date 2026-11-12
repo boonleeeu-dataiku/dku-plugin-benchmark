@@ -12,7 +12,14 @@ aiohttp is imported lazily so the statistics helpers can be unit-tested without 
 """
 import asyncio
 import base64
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
 import time
+from datetime import datetime
 
 # Client-side scheduling lag above this (ms, p99) means the load generator itself
 # could not keep up, so latencies include client delay.
@@ -36,7 +43,7 @@ def percentile(sorted_values, p):
     return sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (k - lo)
 
 
-def summarize(records, wall_s, mode, concurrency=None, target_rate=None):
+def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generator="python", intended_basis=True):
     """records: list of dicts(latency_ms, service_ms, lag_ms, ok, error).
 
     Latency stats use successful requests only; failures are counted separately.
@@ -51,6 +58,8 @@ def summarize(records, wall_s, mode, concurrency=None, target_rate=None):
     svc = sorted(r["service_ms"] for r in ok)
     lag = sorted(r["lag_ms"] for r in records)
     out = {
+        "generator": generator,
+        "intended_basis": intended_basis,  # latency measured from intended (True) or actual (False) send time
         "mode": mode,
         "total": total,
         "failed": total - len(ok),
@@ -142,3 +151,96 @@ def run_load(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60):
         loop.close()
     return summarize(records, wall, "open" if rate else "closed",
                      concurrency=None if rate else int(concurrency), target_rate=rate)
+
+
+# --------------------------------------------------------------------------
+# vegeta (external binary, https://github.com/tsenart/vegeta)
+# --------------------------------------------------------------------------
+
+def find_vegeta(path=None):
+    """Return the vegeta executable (explicit path, else PATH) or raise with install hints."""
+    found = path or shutil.which("vegeta")
+    if found and not (os.path.isfile(found) and os.access(found, os.X_OK)):
+        found = None
+    if not found:
+        raise Exception("vegeta is not installed or not found%s. Install it on the DSS host, e.g. 'brew install vegeta' "
+                        "(macOS) or download the single binary from https://github.com/tsenart/vegeta/releases and put "
+                        "it on the PATH (or set the 'vegeta path' parameter)." % (
+                            " at '%s'" % path if path else " on the PATH of the DSS host"))
+    return found
+
+
+def build_vegeta_attack_args(vegeta, body_path, rate, duration_s, timeout_s, api_key=None, max_workers=None):
+    """Argument list for 'vegeta attack' (targets are read from stdin).
+
+    rate 0 with max_workers = as fast as `max_workers` connections allow (closed loop).
+    """
+    args = [vegeta, "attack", "-rate=%s" % (("%g" % rate) if rate else "0"),
+            "-duration=%.3fs" % duration_s, "-timeout=%ss" % int(timeout_s),
+            "-body=" + body_path, "-header=Content-Type: application/json"]
+    if api_key:
+        token = base64.b64encode((api_key + ":").encode("utf-8")).decode("ascii")
+        args.append("-header=Authorization: Basic " + token)
+    if max_workers:
+        args.append("-max-workers=%d" % int(max_workers))
+        args.append("-workers=%d" % int(max_workers))
+    return args
+
+
+def _parse_ts(ts):
+    """RFC3339 with nanoseconds (as emitted by vegeta) -> epoch seconds (float)."""
+    ts = ts.replace("Z", "+00:00")
+    ts = re.sub(r"(\.\d{1,9})", lambda m: (m.group(1) + "000000")[:7], ts, count=1)
+    return datetime.fromisoformat(ts).timestamp()
+
+
+def parse_vegeta_json(text):
+    """'vegeta encode --to json' output (one JSON object per line) -> (records, wall_s)."""
+    records, first, last = [], None, None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        r = json.loads(line)
+        code, err = r.get("code", 0), (r.get("error") or "")
+        ok = (not err) and 200 <= code < 300
+        lat_ms = r.get("latency", 0) / 1e6
+        if ok:
+            label = None
+        elif code >= 300:
+            label = "HTTP %d" % code
+        else:
+            label = (err or "error")[:60]
+        records.append({"latency_ms": lat_ms, "service_ms": lat_ms, "lag_ms": 0.0, "ok": ok, "error": label})
+        if r.get("timestamp"):
+            t = _parse_ts(r["timestamp"])
+            first = t if first is None else min(first, t)
+            end = t + lat_ms / 1000.0
+            last = end if last is None else max(last, end)
+    wall = (last - first) if (first is not None and last is not None) else 0.0
+    return records, wall
+
+
+def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60, workdir=".",
+               vegeta_path=None, ramp_seconds=3):
+    """Run vegeta and return the summarize() dict.
+
+    rate set    -> open loop at `rate` req/s for n/rate seconds (about n requests).
+    rate falsy  -> closed loop: `concurrency` workers for `ramp_seconds` (used by the ramp).
+    """
+    vegeta = find_vegeta(vegeta_path)
+    body_path = os.path.join(workdir, "vegeta_body.json")
+    result_path = os.path.join(workdir, "vegeta_results.bin")
+    with open(body_path, "w") as f:
+        f.write(body)
+    rate = float(rate) if rate else None
+    duration = (int(n) / rate) if rate else float(ramp_seconds)
+    attack = build_vegeta_attack_args(vegeta, body_path, rate, duration, timeout_s, api_key,
+                                      None if rate else concurrency)
+    subprocess.run(attack + ["-output=" + result_path], input=("POST %s\n" % url).encode("utf-8"),
+                   check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out = subprocess.run([vegeta, "encode", "--to", "json", result_path],
+                         check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode("utf-8")
+    records, wall = parse_vegeta_json(out)
+    return summarize(records, wall, "open" if rate else "closed", concurrency=None if rate else int(concurrency),
+                     target_rate=rate, generator="vegeta", intended_basis=False)

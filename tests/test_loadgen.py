@@ -92,3 +92,55 @@ def test_connection_refused_is_failure():
     pytest.importorskip("aiohttp")
     s = lg.run_load("http://127.0.0.1:1/x", "{}", n=3, concurrency=1)
     assert s["failed"] == 3 and s["latency_ms"] is None
+
+
+# ---------------- vegeta (parser, args and plumbing; the real binary is not required) ----------------
+
+VEGETA_JSON = "\n".join([
+    '{"attack":"","seq":0,"code":200,"timestamp":"2026-01-01T00:00:00.000000000Z","latency":10000000,"error":""}',
+    '{"attack":"","seq":1,"code":200,"timestamp":"2026-01-01T00:00:00.500000000Z","latency":30000000,"error":""}',
+    '{"attack":"","seq":2,"code":503,"timestamp":"2026-01-01T00:00:01.000000000Z","latency":5000000,"error":""}',
+    '{"attack":"","seq":3,"code":0,"timestamp":"2026-01-01T00:00:01.500000000+00:00","latency":1000000,"error":"dial tcp: connection refused"}',
+])
+
+
+def test_parse_vegeta_json():
+    records, wall = lg.parse_vegeta_json(VEGETA_JSON)
+    assert [r["ok"] for r in records] == [True, True, False, False]
+    assert records[0]["latency_ms"] == 10.0
+    assert records[2]["error"] == "HTTP 503"
+    assert records[3]["error"].startswith("dial tcp")
+    assert abs(wall - 1.501) < 1e-6  # first send -> last send + its latency
+    s = lg.summarize(records, wall, "open", target_rate=2, generator="vegeta", intended_basis=False)
+    assert s["failed"] == 2 and s["latency_ms"] == 20.0 and s["intended_basis"] is False
+
+
+def test_vegeta_attack_args():
+    a = lg.build_vegeta_attack_args("/bin/vegeta", "/tmp/b.json", 50, 2.0, 30, api_key="k")
+    assert a[:2] == ["/bin/vegeta", "attack"] and "-rate=50" in a and "-duration=2.000s" in a
+    assert "-body=/tmp/b.json" in a and "-timeout=30s" in a
+    assert "-header=Authorization: Basic azo=" in a and not any(x.startswith("-max-workers") for x in a)
+    c = lg.build_vegeta_attack_args("/bin/vegeta", "/tmp/b.json", 0, 3, 30, max_workers=8)
+    assert "-rate=0" in c and "-max-workers=8" in c
+
+
+def test_find_vegeta_missing(tmp_path):
+    with pytest.raises(Exception) as e:
+        lg.find_vegeta(str(tmp_path / "nope"))
+    assert "vegeta is not installed" in str(e.value)
+
+
+def test_run_vegeta_plumbing(tmp_path):
+    fake = tmp_path / "vegeta"
+    canned = tmp_path / "canned.json"
+    canned.write_text(VEGETA_JSON)
+    fake.write_text('#!/bin/sh\n'
+                    'if [ "$1" = "attack" ]; then cat > "%s/targets.txt"; printf "%%s\\n" "$@" > "%s/args.txt"; fi\n'
+                    'if [ "$1" = "encode" ]; then cat "%s"; fi\n' % (tmp_path, tmp_path, canned))
+    fake.chmod(0o755)
+    s = lg.run_vegeta("http://h/x", '{"a":1}', 100, 4, rate=50, api_key=None, timeout_s=10,
+                      workdir=str(tmp_path), vegeta_path=str(fake))
+    assert (tmp_path / "targets.txt").read_text() == "POST http://h/x\n"
+    args = (tmp_path / "args.txt").read_text().split("\n")
+    assert "-rate=50" in args and "-duration=2.000s" in args  # 100 requests at 50/s
+    assert s["generator"] == "vegeta" and s["mode"] == "open" and s["total"] == 4

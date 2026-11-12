@@ -1,9 +1,9 @@
 {
     "id": "benchmark",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "meta": {
         "label": "Benchmark",
-        "description": "Evaluate an API endpoint speed and sucess rate using Apache Bench or a built-in Python load generator.",
+        "description": "Evaluate an API endpoint speed and sucess rate using Apache Bench, a built-in Python load generator or vegeta.",
         "author": "Dataiku (Jed Dougherty)",
         "icon": "icon-stethoscope",
         "licenseInfo": "Apache Software License",
