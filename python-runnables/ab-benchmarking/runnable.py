@@ -62,38 +62,38 @@ class MyRunnable(Runnable):
         # Define data
         data = json.loads(post_variables)
         
-        # Write JSON file
-        with open('data.json', 'w') as outfile:  
-            json.dump(data, outfile)
-        # Write JSON file
-        #with io.open('/Users/jediv/data.json', 'w', encoding='utf8') as outfile:
-        #    data = json.dumps(data, ensure_ascii=False, encoding='utf8')
-        #    outfile.write(unicode(data))
-        #    print data
+        # Work with absolute paths in the current working directory
+        cwd         = os.getcwd()
+        data_path   = os.path.join(cwd, 'data.json')
+        output_path = os.path.join(cwd, 'output.csv')
+        figure_path = os.path.join(cwd, 'figure.png')
 
-        # Build request URL    
+        # Write JSON file
+        with open(data_path, 'w') as outfile:
+            json.dump(data, outfile)
+
+        # Build request URL
         req_url = url + "/public/api/v1/" + service + "/" + endpoint + "/" + endpoints[endpoint_type]
-        
-        # Build AB call
-        if not api_key:
-            ab_call = "ab -e output.csv -n " + str(num_requests) + " -c " + str(concurrency) + " -l -p " + "data.json -T application/json " + req_url
-            
-            # More pythonic?
-            # ab_call = "ab -l -e output.csv -n %s  -c  %s -p  %s /data.json -T application/json %s" % (str(num_requests), str(concurrency), os.getcwd(), req_url)
-        else:
-            ab_call = "ab -e output.csv -A " + api_key + ": -n " + str(num_requests) + " -c " + str(concurrency) + " -l -p " + os.getcwd() + "/data.json -T application/json " + req_url
-        
+
+        # Build AB call as an argument list (no shell, so config values cannot inject commands)
+        ab_args = ["ab", "-e", output_path]
+        if api_key:
+            ab_args += ["-A", api_key + ":"]
+        ab_args += ["-n", str(num_requests), "-c", str(concurrency), "-l",
+                    "-p", data_path, "-T", "application/json", req_url]
+        ab_call = " ".join(ab_args)
+
         # Make call and get text output of Apache Bench Call
-        text_output = subprocess.check_output(ab_call, shell=True)
-        
+        text_output = subprocess.check_output(ab_args)
+
         # Generate plot and save it
-        results = pd.read_csv(os.getcwd() + "/output.csv")
-        scat  = results.plot.scatter('Percentage served', 'Time in ms')        
+        results = pd.read_csv(output_path)
+        scat  = results.plot.scatter('Percentage served', 'Time in ms')
         fig = scat.get_figure()
-        fig.savefig(os.getcwd() + 'figure.png')
-        
+        fig.savefig(figure_path)
+
         # Turn plot into html
-        data_uri = base64.b64encode(open(os.getcwd() + 'figure.png', 'rb').read()).decode('utf-8').replace('\n', '')
+        data_uri = base64.b64encode(open(figure_path, 'rb').read()).decode('utf-8').replace('\n', '')
         img_tag = '<img src="data:image/png;base64,{0}">'.format(data_uri)
 
         # Return HTML
