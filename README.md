@@ -24,6 +24,7 @@ The plugin provides one macro (Python runnable), **Benchmarking**. It sends a co
 | Load generator | Apache Bench (default), Python (asyncio) or vegeta. See [Load generators](#load-generators) |
 | Concurrency | Number of simultaneous requests (default 10) |
 | Target rate | Python and vegeta. Requests per second for an open-loop run. Python: empty or 0 means closed loop. vegeta: required (it runs for Requests / rate seconds) |
+| Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive |
 | Request timeout | Python and vegeta. Per-request timeout in seconds (default 60) |
 | vegeta path | vegeta only. Optional full path to the binary if it is not on the DSS host's `PATH` |
 | API key | Optional. Only needed if the endpoint is protected by Basic Auth |
@@ -40,7 +41,7 @@ Three load generators are available. All send the same POST payload and feed the
 | Load model | Closed loop | Closed loop, or open loop at a target rate | Open loop at a fixed rate (closed loop only for the concurrency ramp) |
 | Latency resolution | Integer milliseconds, coarse percentile table | Sub-millisecond, p50 to p99.9 | Nanosecond-level, p50 to p99.9 |
 | Latency basis in open loop | n/a | From the *intended* send time (corrects coordinated omission); service time reported separately | From the actual send time. Workers scale up as needed, so client-side queueing is small |
-| Connections | New connection per request (no keep-alive) | Pooled, kept alive | Pooled, kept alive |
+| Connections | New connection per request by default; `-k` when "Reuse connections" is ticked | Same | Same |
 | Client efficiency | Single-threaded C | Single Python process (one core, GIL) | Multi-core Go, the most efficient of the three |
 | Run length | Exactly `Requests` | Exactly `Requests` | About `Requests`: runs for Requests / rate seconds |
 | Client-overload warning | No | Yes (reports when the sender fell behind schedule) | No |
@@ -73,7 +74,7 @@ Rule of thumb: start with Python (asyncio) because it needs no setup. Switch to 
 - **Failures.** Python and vegeta count timeouts, connection errors and HTTP status 300 and above as failures and exclude them from the latency statistics.
 - **Python generator limits.** It runs in one process. A "could not keep to its schedule" warning means the load generator, not the API node, is the bottleneck: lower the rate or concurrency, or switch to vegeta.
 - **vegeta specifics.** The macro runs `vegeta attack` then `vegeta encode --to json` and computes the statistics itself. The concurrency ramp (CPU inference) runs each step for 3 seconds with `-rate=0 -max-workers=<concurrency>`, which needs a recent vegeta 12.x. The vegeta integration has been unit-tested with a stub binary; check it against your installed version on first use.
-- **Comparability.** Keep-alive connections (Python, vegeta) versus a new connection per request (`ab`) mean the numbers are not directly comparable across generators.
+- **Connections.** By default every request opens a new TCP connection, for all three generators, so their results are comparable. Tick "Reuse connections (keep-alive)" to reuse connections instead (`ab -k`, a pooled Python session, vegeta's default). Match it to your real clients: new connections suit many independent or short-lived callers, or when you want the TCP (and TLS) setup cost included; reuse suits a service calling the node through a connection pool. At high rates, new connections can exhaust the load generator's ephemeral ports (TIME_WAIT), and the failures then come from the client, not the API node; tick reuse or lower the rate. vegeta's `-keepalive=false` flag has not been checked against the real binary.
 - **Placement.** Run the load generator from a host other than the API node when you can, so the two do not compete for CPU.
 
 ## API node CPU and memory utilization

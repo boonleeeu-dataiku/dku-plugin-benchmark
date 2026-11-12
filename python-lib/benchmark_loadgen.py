@@ -104,14 +104,14 @@ async def _one_request(session, url, body, headers, intended, records):
                     "ok": ok, "error": error})
 
 
-async def _run(url, body, n, concurrency, rate, api_key, timeout_s):
+async def _run(url, body, n, concurrency, rate, api_key, timeout_s, keep_alive):
     import aiohttp
 
     headers = {"Content-Type": "application/json"}
     if api_key:  # same as ab -A key: (API key as basic-auth user, empty password)
         headers["Authorization"] = "Basic " + base64.b64encode((api_key + ":").encode("utf-8")).decode("ascii")
     limit = MAX_OPEN_LOOP_CONNECTIONS if rate else max(1, int(concurrency))
-    connector = aiohttp.TCPConnector(limit=limit)
+    connector = aiohttp.TCPConnector(limit=limit, force_close=not keep_alive)
     timeout = aiohttp.ClientTimeout(total=timeout_s)
     records = []
     async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
@@ -140,13 +140,16 @@ async def _run(url, body, n, concurrency, rate, api_key, timeout_s):
     return records, wall
 
 
-def run_load(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60):
-    """Run the load and return the summarize() dict. rate falsy/0 -> closed loop."""
+def run_load(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60, keep_alive=False):
+    """Run the load and return the summarize() dict. rate falsy/0 -> closed loop.
+
+    keep_alive False (default): a new TCP connection for every request.
+    """
     rate = float(rate) if rate else None
     loop = asyncio.new_event_loop()
     try:
         records, wall = loop.run_until_complete(
-            _run(url, body, int(n), concurrency, rate, api_key, timeout_s))
+            _run(url, body, int(n), concurrency, rate, api_key, timeout_s, keep_alive))
     finally:
         loop.close()
     return summarize(records, wall, "open" if rate else "closed",
@@ -170,7 +173,8 @@ def find_vegeta(path=None):
     return found
 
 
-def build_vegeta_attack_args(vegeta, body_path, rate, duration_s, timeout_s, api_key=None, max_workers=None):
+def build_vegeta_attack_args(vegeta, body_path, rate, duration_s, timeout_s, api_key=None, max_workers=None,
+                             keep_alive=False):
     """Argument list for 'vegeta attack' (targets are read from stdin).
 
     rate 0 with max_workers = as fast as `max_workers` connections allow (closed loop).
@@ -178,6 +182,8 @@ def build_vegeta_attack_args(vegeta, body_path, rate, duration_s, timeout_s, api
     args = [vegeta, "attack", "-rate=%s" % (("%g" % rate) if rate else "0"),
             "-duration=%.3fs" % duration_s, "-timeout=%ss" % int(timeout_s),
             "-body=" + body_path, "-header=Content-Type: application/json"]
+    if not keep_alive:
+        args.append("-keepalive=false")  # new TCP connection per request
     if api_key:
         token = base64.b64encode((api_key + ":").encode("utf-8")).decode("ascii")
         args.append("-header=Authorization: Basic " + token)
@@ -222,7 +228,7 @@ def parse_vegeta_json(text):
 
 
 def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60, workdir=".",
-               vegeta_path=None, ramp_seconds=3):
+               vegeta_path=None, ramp_seconds=3, keep_alive=False):
     """Run vegeta and return the summarize() dict.
 
     rate set    -> open loop at `rate` req/s for n/rate seconds (about n requests).
@@ -236,7 +242,7 @@ def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60,
     rate = float(rate) if rate else None
     duration = (int(n) / rate) if rate else float(ramp_seconds)
     attack = build_vegeta_attack_args(vegeta, body_path, rate, duration, timeout_s, api_key,
-                                      None if rate else concurrency)
+                                      None if rate else concurrency, keep_alive)
     subprocess.run(attack + ["-output=" + result_path], input=("POST %s\n" % url).encode("utf-8"),
                    check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     out = subprocess.run([vegeta, "encode", "--to", "json", result_path],

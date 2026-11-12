@@ -96,6 +96,13 @@
             ]
         },
         {
+            "name": "keep_alive",
+            "label": "Reuse connections (keep-alive)",
+            "type": "BOOLEAN",
+            "defaultValue": false,
+            "description": "Off (default): every request opens a new TCP connection, for all load generators. On: connections are reused, like a client with a connection pool."
+        },
+        {
             "name": "post_variables",
             "label": "JSON Payload to send to endpoint",
             "type": "TEXTAREA",

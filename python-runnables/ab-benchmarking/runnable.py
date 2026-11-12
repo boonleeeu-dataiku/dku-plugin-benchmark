@@ -92,6 +92,8 @@ class MyRunnable(Runnable):
         # Build request URL
         req_url = url + "/public/api/v1/" + service + "/" + endpoint + "/" + endpoints[endpoint_type]
 
+        keep_alive = bool(self.config.get('keep_alive', False))
+
         def build_ab_args(n, c, csv_path=None):
             # Argument list (no shell, so config values cannot inject commands)
             args = ["ab"]
@@ -99,6 +101,8 @@ class MyRunnable(Runnable):
                 args += ["-e", csv_path]
             if api_key:
                 args += ["-A", api_key + ":"]
+            if keep_alive:
+                args.append("-k")
             args += ["-n", str(n), "-c", str(c), "-l",
                      "-p", data_path, "-T", "application/json", req_url]
             return args
@@ -112,14 +116,16 @@ class MyRunnable(Runnable):
                 call_desc = "%s, open loop at %s req/s, about %s requests" % (name, target_rate, num_requests)
             else:
                 call_desc = "%s, closed loop, %s requests, concurrency %s" % (name, num_requests, concurrency)
+            call_desc += ", %s connections" % ("reused (keep-alive)" if keep_alive else "new TCP connection per request")
             call_desc += "\nPOST " + req_url
         else:
             call_desc = " ".join(ab_args)
 
         def run_generator(n, c, rate):
             if generator == 'vegeta':
-                return lg.run_vegeta(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, cwd, vegeta_path)
-            return lg.run_load(req_url, json.dumps(data), n, c, rate, api_key, timeout_s)
+                return lg.run_vegeta(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, cwd, vegeta_path,
+                                      keep_alive=keep_alive)
+            return lg.run_load(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, keep_alive)
 
         def ramp_step(n, c):
             """One short closed-loop run -> dict(rps, latency_ms, failed)."""

@@ -30,6 +30,7 @@ def test_summarize_counts_failures_separately():
 
 
 class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # allow keep-alive
     delay = 0.02
     status = 200
     seen = []
@@ -66,6 +67,24 @@ def test_closed_loop(server):
     assert ctype == "application/json" and auth.startswith("Basic ") and json.loads(body) == {"a": 1}
     # 40 requests / 4 workers * 20ms ~ 0.2s => rps well above serial 50/s
     assert s["rps"] > 60
+
+
+def test_new_connection_per_request_by_default(server):
+    ports = []
+    orig = _Handler.do_POST
+
+    def spy(self):
+        ports.append(self.client_address[1])
+        orig(self)
+    _Handler.do_POST = spy
+    try:
+        lg.run_load(server, "{}", n=12, concurrency=1)
+        assert len(set(ports)) == 12
+        ports.clear()
+        lg.run_load(server, "{}", n=12, concurrency=1, keep_alive=True)
+        assert len(set(ports)) == 1
+    finally:
+        _Handler.do_POST = orig
 
 
 def test_open_loop_respects_rate(server):
@@ -122,6 +141,9 @@ def test_vegeta_attack_args():
     assert "-header=Authorization: Basic azo=" in a and not any(x.startswith("-max-workers") for x in a)
     c = lg.build_vegeta_attack_args("/bin/vegeta", "/tmp/b.json", 0, 3, 30, max_workers=8)
     assert "-rate=0" in c and "-max-workers=8" in c
+    assert "-keepalive=false" in a and "-keepalive=false" in c
+    d = lg.build_vegeta_attack_args("/bin/vegeta", "/tmp/b.json", 50, 2.0, 30, keep_alive=True)
+    assert "-keepalive=false" not in d
 
 
 def test_find_vegeta_missing(tmp_path):
