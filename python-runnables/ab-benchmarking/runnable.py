@@ -28,6 +28,7 @@ class MyRunnable(Runnable):
         import io
         import os
         import base64
+        import shutil
         import subprocess
         import pandas as pd
         import matplotlib
@@ -35,6 +36,11 @@ class MyRunnable(Runnable):
 
         # Prerequisites: apache bench installed on your machine
 
+
+        if shutil.which("ab") is None:
+            raise Exception("Apache Bench (ab) is not installed or not on the PATH of the DSS host. "
+                            "Install it first, e.g. 'apt install apache2-utils' (Debian/Ubuntu), "
+                            "'yum install httpd-tools' (RHEL/CentOS) or 'brew install httpd' (macOS).")
 
         # Required variables
 
