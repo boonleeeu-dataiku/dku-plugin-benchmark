@@ -112,6 +112,118 @@
             "mandatory": false,
             "defaultValue": "",
             "description":"Not necessary unless endpoint is protected by Basic Auth"
+        },
+        {
+            "name": "infer_utilization",
+            "label": "Infer CPU from a concurrency ramp",
+            "type": "BOOLEAN",
+            "defaultValue": true,
+            "description": "Black-box estimate: short runs at concurrency 1, 2, 4... up to the value above. Needs no access to the API node."
+        },
+        {
+            "name": "cpu_cores",
+            "label": "CPU cores of the API node",
+            "type": "INT",
+            "description": "Used by the inference when no collector reports it. Optional.",
+            "visibilityCondition": "model.infer_utilization"
+        },
+        {
+            "name": "collector",
+            "label": "Measure CPU / memory with",
+            "type": "SELECT",
+            "defaultValue": "none",
+            "description": "Agentless: nothing is installed on the API node.",
+            "selectChoices": [
+                {"value": "none", "label": "Nothing"},
+                {"value": "ssh", "label": "SSH (reads /proc)"},
+                {"value": "kubernetes", "label": "Kubernetes (metrics-server)"}
+            ]
+        },
+        {
+            "name": "ssh_hosts",
+            "label": "SSH host(s)",
+            "type": "STRING",
+            "description": "Comma-separated API node hostnames or IPs",
+            "visibilityCondition": "model.collector == 'ssh'"
+        },
+        {
+            "name": "ssh_port",
+            "label": "SSH port",
+            "type": "INT",
+            "defaultValue": 22,
+            "visibilityCondition": "model.collector == 'ssh'"
+        },
+        {
+            "name": "ssh_user",
+            "label": "SSH user",
+            "type": "STRING",
+            "visibilityCondition": "model.collector == 'ssh'"
+        },
+        {
+            "name": "ssh_auth",
+            "label": "SSH authentication",
+            "type": "SELECT",
+            "defaultValue": "private_key",
+            "selectChoices": [
+                {"value": "private_key", "label": "Private key"},
+                {"value": "password", "label": "Password"}
+            ],
+            "visibilityCondition": "model.collector == 'ssh'"
+        },
+        {
+            "name": "ssh_key_path",
+            "label": "Private key file",
+            "type": "STRING",
+            "description": "Path to the key file on the DSS host (alternative to pasting the key below)",
+            "visibilityCondition": "model.collector == 'ssh' && model.ssh_auth == 'private_key'"
+        },
+        {
+            "name": "ssh_key_text",
+            "label": "Private key (pasted)",
+            "type": "PASSWORD",
+            "description": "PEM/OpenSSH private key text. Used instead of the file path when set.",
+            "visibilityCondition": "model.collector == 'ssh' && model.ssh_auth == 'private_key'"
+        },
+        {
+            "name": "ssh_passphrase",
+            "label": "Key passphrase",
+            "type": "PASSWORD",
+            "description": "Only if the private key is encrypted",
+            "visibilityCondition": "model.collector == 'ssh' && model.ssh_auth == 'private_key'"
+        },
+        {
+            "name": "ssh_password",
+            "label": "SSH password",
+            "type": "PASSWORD",
+            "visibilityCondition": "model.collector == 'ssh' && model.ssh_auth == 'password'"
+        },
+        {
+            "name": "k8s_namespace",
+            "label": "Namespace",
+            "type": "STRING",
+            "defaultValue": "default",
+            "visibilityCondition": "model.collector == 'kubernetes'"
+        },
+        {
+            "name": "k8s_selector",
+            "label": "Pod label selector",
+            "type": "STRING",
+            "description": "e.g. app=my-api-service",
+            "visibilityCondition": "model.collector == 'kubernetes'"
+        },
+        {
+            "name": "k8s_kubeconfig",
+            "label": "Kubeconfig path",
+            "type": "STRING",
+            "description": "Optional. Defaults to in-cluster config, then ~/.kube/config",
+            "visibilityCondition": "model.collector == 'kubernetes'"
+        },
+        {
+            "name": "k8s_context",
+            "label": "Kubeconfig context",
+            "type": "STRING",
+            "description": "Optional",
+            "visibilityCondition": "model.collector == 'kubernetes'"
         }
     ]
 }

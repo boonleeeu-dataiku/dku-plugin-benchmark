@@ -13,6 +13,7 @@ rm -f "$OUT"
 
 # Only plugin content goes in the bundle; plugin.json must sit at the archive root.
 FILES=(plugin.json README.md python-runnables)
+[ -d python-lib ] && FILES+=(python-lib)
 [ -d code-env ] && FILES+=(code-env)
 
 zip -rq "$OUT" "${FILES[@]}" -x '*.DS_Store' '*__pycache__*' '*.pyc'

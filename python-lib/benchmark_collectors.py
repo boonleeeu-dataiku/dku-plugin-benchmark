@@ -1,0 +1,284 @@
+"""Agentless collectors of API-node CPU and memory utilization.
+
+Nothing is installed on the API node: SSH only reads /proc, Kubernetes only
+queries the metrics-server API. Heavy dependencies (paramiko, kubernetes) are
+imported lazily so the parsers can be unit-tested without them.
+"""
+import io
+import re
+import threading
+import time
+
+
+# --------------------------------------------------------------------------
+# Pure parsers (unit-tested)
+# --------------------------------------------------------------------------
+
+def parse_proc_stat(line):
+    """Parse the aggregate 'cpu ...' line of /proc/stat -> (busy_jiffies, total_jiffies)."""
+    parts = line.split()
+    if not parts or parts[0] != "cpu":
+        raise ValueError("not an aggregate cpu line: %r" % line)
+    vals = [int(v) for v in parts[1:]]
+    # user nice system idle iowait irq softirq steal ...
+    idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+    total = sum(vals[:8])  # guest times are already included in user/nice
+    return total - idle, total
+
+
+def parse_meminfo(text):
+    """Parse /proc/meminfo text -> (used_mb, total_mb); used = MemTotal - MemAvailable."""
+    kb = {}
+    for line in text.splitlines():
+        m = re.match(r"(\w+):\s+(\d+)", line)
+        if m:
+            kb[m.group(1)] = int(m.group(2))
+    total = kb["MemTotal"]
+    available = kb.get("MemAvailable", kb.get("MemFree", 0))
+    return (total - available) / 1024.0, total / 1024.0
+
+
+_CPU_SUFFIX = {"n": 1e-9, "u": 1e-6, "m": 1e-3, "": 1.0, "k": 1e3}
+_MEM_SUFFIX = {"": 1, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "P": 1e15,
+               "Ki": 2 ** 10, "Mi": 2 ** 20, "Gi": 2 ** 30, "Ti": 2 ** 40, "Pi": 2 ** 50}
+
+
+def _split_quantity(q):
+    m = re.match(r"^([0-9.eE+-]+?)([a-zA-Z]*)$", str(q).strip())
+    if not m:
+        raise ValueError("bad quantity: %r" % q)
+    return float(m.group(1)), m.group(2)
+
+
+def parse_cpu_quantity(q):
+    """Kubernetes CPU quantity ('250m', '1500000n', '2') -> cores (float)."""
+    num, suffix = _split_quantity(q)
+    return num * _CPU_SUFFIX[suffix]
+
+
+def parse_mem_quantity_mb(q):
+    """Kubernetes memory quantity ('512Mi', '2Gi', '1000000') -> MiB (float)."""
+    num, suffix = _split_quantity(q)
+    return num * _MEM_SUFFIX[suffix] / (2 ** 20)
+
+
+# --------------------------------------------------------------------------
+# Collector base
+# --------------------------------------------------------------------------
+
+class Collector(object):
+    """Polls in a background thread. Rows: dict(t, node, cpu_pct, mem_used_mb, mem_total_mb)."""
+
+    def __init__(self, interval=1.0):
+        self.interval = interval
+        self.samples = []
+        self.errors = []
+        self.cores = None
+        self.label = "collector"
+        self._stop = threading.Event()
+        self._thread = None
+        self._t0 = None
+
+    # subclasses implement these
+    def _open(self):
+        pass
+
+    def _poll(self):
+        raise NotImplementedError
+
+    def _close(self):
+        pass
+
+    def start(self, t0=None):
+        self._t0 = t0 if t0 is not None else time.time()
+        try:
+            self._open()
+        except Exception as e:  # degrade gracefully
+            self.errors.append("%s: could not start (%s)" % (self.label, e))
+            return
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def _loop(self):
+        while not self._stop.is_set():
+            try:
+                self._poll()
+            except Exception as e:
+                msg = "%s: sample failed (%s)" % (self.label, e)
+                if msg not in self.errors:
+                    self.errors.append(msg)
+            self._stop.wait(self.interval)
+
+    def stop(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+        try:
+            self._close()
+        except Exception:
+            pass
+        return self.samples
+
+    def _add(self, node, cpu_pct, mem_used_mb, mem_total_mb):
+        self.samples.append({"t": time.time() - self._t0, "node": node,
+                             "cpu_pct": cpu_pct, "mem_used_mb": mem_used_mb,
+                             "mem_total_mb": mem_total_mb})
+
+
+# --------------------------------------------------------------------------
+# SSH (agentless: reads /proc over one persistent session)
+# --------------------------------------------------------------------------
+
+_SSH_CMD = ("head -n1 /proc/stat; grep -E '^(MemTotal|MemAvailable|MemFree):' /proc/meminfo; "
+            "grep -c '^processor' /proc/cpuinfo")
+
+
+def load_private_key(paramiko, key_path=None, key_text=None, passphrase=None):
+    """Load a private key (any paramiko-supported type) from a file path or pasted text."""
+    classes = [getattr(paramiko, n) for n in ("Ed25519Key", "ECDSAKey", "RSAKey", "DSSKey")
+               if hasattr(paramiko, n)]
+    last = None
+    for cls in classes:
+        try:
+            if key_text:
+                return cls.from_private_key(io.StringIO(key_text), password=passphrase or None)
+            return cls.from_private_key_file(key_path, password=passphrase or None)
+        except Exception as e:
+            last = e
+    raise ValueError("could not load private key (%s)" % last)
+
+
+class SSHCollector(Collector):
+    def __init__(self, host, port=22, user=None, auth="private_key", password=None,
+                 key_path=None, key_text=None, passphrase=None, interval=1.0):
+        Collector.__init__(self, interval)
+        self.host, self.port, self.user = host, int(port or 22), user
+        self.auth, self.password = auth, password
+        self.key_path, self.key_text, self.passphrase = key_path, key_text, passphrase
+        self.label = "ssh:" + host
+        self._client = None
+        self._prev = None
+
+    def _open(self):
+        import paramiko
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        kwargs = dict(hostname=self.host, port=self.port, username=self.user, timeout=15,
+                      allow_agent=False, look_for_keys=False)
+        if self.auth == "private_key":
+            if not (self.key_path or self.key_text):
+                raise ValueError("private key auth selected but no key path or key text given")
+            kwargs["pkey"] = load_private_key(paramiko, self.key_path, self.key_text, self.passphrase)
+        else:
+            kwargs["password"] = self.password
+        client.connect(**kwargs)
+        self._client = client
+        _, cores = self._read()
+        self.cores = cores
+
+    def _read(self):
+        _, stdout, _ = self._client.exec_command(_SSH_CMD, timeout=10)
+        lines = stdout.read().decode("utf-8", "replace").splitlines()
+        stat_line, mem_lines, cores = lines[0], "\n".join(lines[1:-1]), int(lines[-1])
+        return (parse_proc_stat(stat_line), parse_meminfo(mem_lines)), cores
+
+    def _poll(self):
+        (cpu, mem), _ = self._read()
+        if self._prev is not None:
+            d_busy, d_total = cpu[0] - self._prev[0], cpu[1] - self._prev[1]
+            if d_total > 0:
+                self._add(self.host, 100.0 * d_busy / d_total, mem[0], mem[1])
+        self._prev = cpu
+
+    def _close(self):
+        if self._client is not None:
+            self._client.close()
+
+
+# --------------------------------------------------------------------------
+# Kubernetes (metrics-server; read-only)
+# --------------------------------------------------------------------------
+
+class K8sCollector(Collector):
+    """CPU% is relative to the pod CPU limit (or request); falls back to cores used x100."""
+
+    def __init__(self, namespace, selector, kubeconfig=None, context=None, interval=5.0):
+        Collector.__init__(self, interval)
+        self.namespace, self.selector = namespace, selector
+        self.kubeconfig, self.context = kubeconfig or None, context or None
+        self.label = "k8s:%s/%s" % (namespace, selector)
+        self._custom = None
+        self._limits = {}
+
+    def _open(self):
+        from kubernetes import client, config
+        if self.kubeconfig or self.context:
+            config.load_kube_config(config_file=self.kubeconfig, context=self.context)
+        else:
+            try:
+                config.load_incluster_config()
+            except Exception:
+                config.load_kube_config()
+        self._custom = client.CustomObjectsApi()
+        core = client.CoreV1Api()
+        pods = core.list_namespaced_pod(self.namespace, label_selector=self.selector).items
+        if not pods:
+            raise ValueError("no pods match selector %r in namespace %r" % (self.selector, self.namespace))
+        for pod in pods:
+            cpu_lim = mem_lim = 0.0
+            for c in pod.spec.containers:
+                res = c.resources
+                lim = (res.limits or {}) if res else {}
+                req = (res.requests or {}) if res else {}
+                cpu_lim += parse_cpu_quantity(lim.get("cpu") or req.get("cpu") or 0)
+                mem_lim += parse_mem_quantity_mb(lim.get("memory") or req.get("memory") or 0)
+            self._limits[pod.metadata.name] = (cpu_lim, mem_lim)
+        self.cores = sum(v[0] for v in self._limits.values()) or None
+
+    def _poll(self):
+        items = self._custom.list_namespaced_custom_object(
+            "metrics.k8s.io", "v1beta1", self.namespace, "pods",
+            label_selector=self.selector).get("items", [])
+        for item in items:
+            name = item["metadata"]["name"]
+            cpu = sum(parse_cpu_quantity(c["usage"]["cpu"]) for c in item["containers"])
+            mem = sum(parse_mem_quantity_mb(c["usage"]["memory"]) for c in item["containers"])
+            cpu_lim, mem_lim = self._limits.get(name, (0.0, 0.0))
+            cpu_pct = 100.0 * cpu / cpu_lim if cpu_lim else 100.0 * cpu
+            self._add(name, cpu_pct, mem, mem_lim or None)
+
+
+# --------------------------------------------------------------------------
+# Black-box inference from ramp results (no node access at all)
+# --------------------------------------------------------------------------
+
+def parse_ab_text(text):
+    """Extract requests/sec and mean latency (ms) from Apache Bench text output."""
+    rps = re.search(r"Requests per second:\s+([\d.]+)", text)
+    lat = re.search(r"Time per request:\s+([\d.]+) \[ms\] \(mean\)\s*\n", text)
+    failed = re.search(r"Failed requests:\s+(\d+)", text)
+    return {"rps": float(rps.group(1)) if rps else None,
+            "latency_ms": float(lat.group(1)) if lat else None,
+            "failed": int(failed.group(1)) if failed else None}
+
+
+def infer_utilization(ramp, main_rps, cores):
+    """Estimate CPU% via the utilization law U = X * S / cores.
+
+    ramp: list of dicts(concurrency, rps, latency_ms) ordered by concurrency; the
+    first step (concurrency 1) gives the service time S. Returns dict or None.
+    """
+    steps = [r for r in ramp if r.get("rps") and r.get("latency_ms")]
+    if not steps or steps[0]["concurrency"] != 1:
+        return None
+    service_s = steps[0]["latency_ms"] / 1000.0
+    knee = None
+    for prev, cur in zip(steps, steps[1:]):
+        if cur["rps"] < prev["rps"] * 1.10:
+            knee = prev["concurrency"]
+            break
+    out = {"service_time_ms": steps[0]["latency_ms"], "saturation_concurrency": knee,
+           "cores": cores, "max_rps": max(r["rps"] for r in steps)}
+    if cores and main_rps:
+        out["cpu_pct_estimate"] = min(100.0, 100.0 * main_rps * service_s / cores)
+    return out

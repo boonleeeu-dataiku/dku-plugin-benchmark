@@ -8,7 +8,8 @@ The plugin provides one macro (Python runnable), **Benchmarking**. It sends a co
 
 - the exact `ab` command that was run,
 - Apache Bench's text output (requests per second, latency percentiles, failed requests, and so on),
-- a scatter plot of response time against the percentage of requests served.
+- a scatter plot of response time against the percentage of requests served,
+- optionally, the API node's CPU and memory utilization (see below).
 
 ## Parameters
 
@@ -23,10 +24,46 @@ The plugin provides one macro (Python runnable), **Benchmarking**. It sends a co
 | Concurrency | Number of simultaneous requests (default 10) |
 | API key | Optional. Only needed if the endpoint is protected by Basic Auth |
 
+## API node CPU and memory utilization
+
+All methods are agentless: nothing is installed or left on the API node. Assumes no other workload on the node.
+
+| Method | Setting | What it gives | Needs |
+|---|---|---|---|
+| Black-box inference | "Infer CPU from a concurrency ramp" (default on) | Throughput knee and an estimated CPU % (utilization law, U = X x S / cores). Approximate; no memory. | Nothing; optionally the node's core count |
+| SSH | Measure with: SSH | Whole-host CPU % and memory used, sampled every second from `/proc/stat` and `/proc/meminfo`, for one or more hosts | SSH access from the DSS host, by private key (file path or pasted, optional passphrase) or password |
+| Kubernetes | Measure with: Kubernetes | Pod CPU (relative to the pod limit/request) and memory from metrics-server, sampled every 5 s | A kubeconfig (or in-cluster access) and metrics-server. Its resolution is coarse, so use runs longer than ~30 s |
+
+SSH host keys are accepted automatically. Collector failures never fail the benchmark; they appear as warnings in the report.
+
+### Setup per option
+
+**Black-box inference (no setup)**
+1. Leave "Infer CPU from a concurrency ramp" ticked.
+2. Set Concurrency to the highest level you want to probe (e.g. 16). The ramp runs 1, 2, 4, 8, 16 with up to 200 requests per step.
+3. Optional: enter "CPU cores of the API node" to get a CPU % estimate. Without it you still get the throughput curve and saturation point.
+
+**SSH**
+1. Pick a user on the API node that can read `/proc` (any normal user; no root or sudo needed) and make sure the DSS host can reach the node on the SSH port.
+2. For key login, create a key pair if you don't have one: `ssh-keygen -t ed25519 -f ~/.ssh/benchmark_key`. Append the `.pub` file to `~/.ssh/authorized_keys` of that user on each API node (`ssh-copy-id -i ~/.ssh/benchmark_key.pub user@node`).
+3. Confirm it works from the DSS host, as the OS user that runs DSS: `ssh -i ~/.ssh/benchmark_key user@node 'head -n1 /proc/stat'`.
+4. In the macro: set "Measure CPU / memory with" to SSH, enter the host(s) (comma-separated for several API nodes), port and user.
+5. Choose "Private key" and give either the key file path (readable by the DSS OS user) or paste the key text. Fill the passphrase only if the key is encrypted. Or choose "Password" and enter it.
+6. Make sure the code env includes `paramiko` (it is in `requirements.txt`; update the code env after installing or upgrading the plugin).
+
+**Kubernetes**
+1. Check metrics-server is installed in the cluster: `kubectl top pods -n <namespace>` should return values.
+2. Give the DSS host access: a kubeconfig file readable by the DSS OS user, or run DSS inside the cluster with a service account. The account needs `get`/`list` on `pods` (core API) and on `pods` in `metrics.k8s.io` in the target namespace.
+3. Find the API node pods' namespace and a label that selects only them: `kubectl get pods -n <namespace> --show-labels` (e.g. `app=my-api-service`).
+4. In the macro: set "Measure CPU / memory with" to Kubernetes, enter namespace and label selector. Kubeconfig path and context are optional; if blank it tries in-cluster config, then `~/.kube/config`.
+5. Set pod CPU and memory limits (or requests) on the deployment so CPU % is meaningful; without them CPU is shown as cores x 100.
+6. Use a run of 30 seconds or more, since metrics-server updates only every 15-60 s.
+7. Make sure the code env includes `kubernetes` (in `requirements.txt`).
+
 ## Requirements
 
 - Apache Bench (`ab`) must be installed on the machine running DSS and available on its `PATH`.
-- A plugin code environment with `matplotlib`. pandas comes from DSS's core packages.
+- A plugin code environment with `matplotlib`, `paramiko` and `kubernetes`. pandas comes from DSS's core packages.
 
 ## Building
 
