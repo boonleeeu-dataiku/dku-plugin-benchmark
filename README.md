@@ -1,6 +1,6 @@
 # Benchmark (Dataiku DSS plugin)
 
-A Dataiku DSS plugin that measures the speed and success rate of a Dataiku API node endpoint using [Apache Bench](https://httpd.apache.org/docs/2.4/programs/ab.html) (`ab`).
+A Dataiku DSS plugin that measures the speed and success rate of a Dataiku API node endpoint using either [Apache Bench](https://httpd.apache.org/docs/2.4/programs/ab.html) (`ab`) or a built-in Python (asyncio) load generator.
 
 ## What it does
 
@@ -21,8 +21,27 @@ The plugin provides one macro (Python runnable), **Benchmarking**. It sends a co
 | Endpoint type | Prediction, code, query or dataset lookup endpoint |
 | JSON payload | Body POSTed to the endpoint |
 | Requests | Total number of requests to send (default 100) |
+| Load generator | Apache Bench (default) or Python (asyncio). See below |
 | Concurrency | Number of simultaneous requests (default 10) |
+| Target rate | Python only. Requests per second for an open-loop run. Empty or 0 means closed loop |
+| Request timeout | Python only. Per-request timeout in seconds (default 60) |
 | API key | Optional. Only needed if the endpoint is protected by Basic Auth |
+
+## Load generators
+
+| | Apache Bench | Python (asyncio) |
+|---|---|---|
+| Install | `ab` must be on the DSS host's `PATH` | Nothing; uses `aiohttp` from the code env |
+| Load model | Closed loop: `Concurrency` connections, each sending its next request when the previous one returns | Closed loop (same), or open loop at a fixed `Target rate` |
+| Latency resolution | Integer milliseconds, coarse percentile table | Sub-millisecond, p50 to p99.9 |
+| Latency in open loop | n/a | Measured from the *intended* send time, so queueing behind a slow server is counted (corrects coordinated omission). Service time is reported separately |
+| Connections | New connection per request (no keep-alive) | Pooled and reused (keep-alive) |
+
+Notes for the Python generator:
+- Failed requests (timeouts, connection errors, HTTP status 300 and above) are counted separately and excluded from the latency statistics.
+- It runs in a single process. If the report shows a "could not keep to its schedule" warning, the load generator, not the API node, is the bottleneck: lower the rate or concurrency, or run from a less loaded host.
+- Because of keep-alive, its numbers are not directly comparable with `ab`'s.
+- Run it from a host other than the API node when you can, so the two do not compete for CPU.
 
 ## API node CPU and memory utilization
 
@@ -62,8 +81,8 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 
 ## Requirements
 
-- Apache Bench (`ab`) must be installed on the machine running DSS and available on its `PATH`.
-- A plugin code environment with `matplotlib`, `paramiko` and `kubernetes`. pandas comes from DSS's core packages.
+- Apache Bench (`ab`) on the `PATH` of the machine running DSS, only if you use the Apache Bench generator.
+- A plugin code environment with `matplotlib`, `aiohttp`, `paramiko` and `kubernetes`. pandas comes from DSS's core packages.
 
 ## Building
 

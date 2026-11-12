@@ -84,6 +84,17 @@
             ]
         },
         {
+            "name": "load_generator",
+            "label": "Load generator",
+            "type": "SELECT",
+            "defaultValue": "ab",
+            "description": "Apache Bench needs 'ab' installed on the DSS host. Python (asyncio) needs nothing installed.",
+            "selectChoices": [
+                {"value": "ab", "label": "Apache Bench (ab)"},
+                {"value": "python", "label": "Python (asyncio)"}
+            ]
+        },
+        {
             "name": "post_variables",
             "label": "JSON Payload to send to endpoint",
             "type": "TEXTAREA",
@@ -104,6 +115,20 @@
             "mandatory": true,
             "description":"Number of requests to send at the same time.",
             "defaultValue": 10
+        },
+        {
+            "name": "target_rate",
+            "label": "Target rate (requests/s)",
+            "type": "INT",
+            "description": "Python only. Leave empty or 0 for closed loop (Concurrency workers, as fast as the server answers). If set, requests are sent at this fixed rate regardless of server speed and latency is measured from the intended send time.",
+            "visibilityCondition": "model.load_generator == 'python'"
+        },
+        {
+            "name": "request_timeout",
+            "label": "Request timeout (s)",
+            "type": "INT",
+            "defaultValue": 60,
+            "visibilityCondition": "model.load_generator == 'python'"
         },
         {
             "name": "api_key",

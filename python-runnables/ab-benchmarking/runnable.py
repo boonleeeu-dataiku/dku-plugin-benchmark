@@ -32,14 +32,15 @@ class MyRunnable(Runnable):
         import subprocess
         import time
         import benchmark_collectors as bc
+        import benchmark_loadgen as lg
         import pandas as pd
         import matplotlib
         matplotlib.use('Agg')
 
-        # Prerequisites: apache bench installed on your machine
+        use_python = self.config.get('load_generator', 'ab') == 'python'
 
-
-        if shutil.which("ab") is None:
+        # Prerequisites: apache bench installed on your machine (only for the ab generator)
+        if not use_python and shutil.which("ab") is None:
             raise Exception("Apache Bench (ab) is not installed or not on the PATH of the DSS host. "
                             "Install it first, e.g. 'apt install apache2-utils' (Debian/Ubuntu), "
                             "'yum install httpd-tools' (RHEL/CentOS) or 'brew install httpd' (macOS).")
@@ -95,7 +96,23 @@ class MyRunnable(Runnable):
             return args
 
         ab_args = build_ab_args(num_requests, concurrency, output_path)
-        ab_call = " ".join(ab_args)
+        target_rate = self.config.get('target_rate') or None
+        timeout_s = self.config.get('request_timeout') or 60
+        if use_python:
+            if target_rate:
+                call_desc = "Python asyncio, open loop at %s req/s, %s requests" % (target_rate, num_requests)
+            else:
+                call_desc = "Python asyncio, closed loop, %s requests, concurrency %s" % (num_requests, concurrency)
+            call_desc += "\nPOST " + req_url
+        else:
+            call_desc = " ".join(ab_args)
+
+        def ramp_step(n, c):
+            """One short closed-loop run -> dict(rps, latency_ms, failed)."""
+            if use_python:
+                r = lg.run_load(req_url, json.dumps(data), n, c, None, api_key, timeout_s)
+                return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed']}
+            return bc.parse_ab_text(subprocess.check_output(build_ab_args(n, c)).decode('utf-8'))
 
         # Optional ramp (black-box inference): short runs at increasing concurrency
         ramp = []
@@ -103,8 +120,7 @@ class MyRunnable(Runnable):
             ramp_n = min(int(num_requests), 200)
             c = 1
             while c <= int(concurrency):
-                out = subprocess.check_output(build_ab_args(ramp_n, c)).decode('utf-8')
-                step = bc.parse_ab_text(out)
+                step = ramp_step(ramp_n, c)
                 step['concurrency'] = c
                 ramp.append(step)
                 if c == int(concurrency):
@@ -120,31 +136,79 @@ class MyRunnable(Runnable):
         time.sleep(baseline)
         ab_start = time.time() - t0
 
-        # Make call and get text output of Apache Bench Call
+        # Run the main load
+        py_result = None
         try:
-            text_output = subprocess.check_output(ab_args)
+            if use_python:
+                py_result = lg.run_load(req_url, json.dumps(data), num_requests, concurrency,
+                                        target_rate, api_key, timeout_s)
+            else:
+                text_output = subprocess.check_output(ab_args)
         finally:
             ab_end = time.time() - t0
             time.sleep(baseline)
             for col in collectors:
                 col.stop()
 
-        # Generate plot and save it
-        results = pd.read_csv(output_path)
-        scat  = results.plot.scatter('Percentage served', 'Time in ms')
-        fig = scat.get_figure()
-        fig.savefig(figure_path)
+        if use_python:
+            main_rps = py_result['rps']
+            report_html = self._python_report_html(py_result, call_desc, figure_path)
+        else:
+            # Generate plot and save it
+            results = pd.read_csv(output_path)
+            scat  = results.plot.scatter('Percentage served', 'Time in ms')
+            fig = scat.get_figure()
+            fig.savefig(figure_path)
 
-        # Turn plot into html
-        data_uri = base64.b64encode(open(figure_path, 'rb').read()).decode('utf-8').replace('\n', '')
-        img_tag = '<img src="data:image/png;base64,{0}">'.format(data_uri)
+            # Turn plot into html
+            data_uri = base64.b64encode(open(figure_path, 'rb').read()).decode('utf-8').replace('\n', '')
+            img_tag = '<img src="data:image/png;base64,{0}">'.format(data_uri)
+            main_rps = bc.parse_ab_text(text_output.decode('utf-8')).get('rps')
+            report_html = ("<pre> APACHE BENCH CALL: \n" + call_desc + "\n </pre>" + "<pre>"
+                           + text_output.decode('utf-8') + "</pre>" + img_tag)
 
         # Utilization section
-        main_rps = bc.parse_ab_text(text_output.decode('utf-8')).get('rps')
         util_html = self._utilization_html(bc, collectors, ramp, main_rps, ab_start, ab_end)
 
         # Return HTML
-        return "<pre> APACHE BENCH CALL: \n" + ab_call + "\n </pre>" + "<pre>" + text_output.decode('utf-8') + "</pre>" + img_tag + util_html
+        return report_html + util_html
+
+    # ------------------------------------------------------------------
+    def _python_report_html(self, r, call_desc, figure_path):
+        import base64
+        import matplotlib.pyplot as plt
+
+        def fmt(v):
+            return "n/a" if v is None else "%.2f" % v
+
+        html = "<pre> PYTHON LOAD GENERATOR: \n" + call_desc + "\n </pre>"
+        html += "<table border='1' cellpadding='4'><tr><th>Requests</th><th>Failed</th><th>Wall time (s)</th>" \
+                "<th>Requests/s</th><th>Mean (ms)</th><th>Min (ms)</th><th>Max (ms)</th></tr>"
+        html += "<tr><td>%d</td><td>%d</td><td>%.2f</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr></table>" % (
+            r['total'], r['failed'], r['wall_s'], fmt(r['rps']), fmt(r['latency_ms']),
+            fmt(r['min_ms']), fmt(r['max_ms']))
+        label = "Latency from intended send time" if r['mode'] == 'open' else "Latency"
+        html += "<h3>%s percentiles (successful requests)</h3><table border='1' cellpadding='4'><tr>" % label
+        html += "".join("<th>p%s</th>" % p for p in r['percentiles_ms'])
+        html += "</tr><tr>" + "".join("<td>%s ms</td>" % fmt(v) for v in r['percentiles_ms'].values()) + "</tr></table>"
+        if r['mode'] == 'open':
+            html += "<p>Service time only (excluding queueing before send): " + ", ".join(
+                "p%s %s ms" % (p, fmt(v)) for p, v in r['service_percentiles_ms'].items()) + "</p>"
+        if r['errors']:
+            html += "<h3>Errors</h3><pre>" + "\n".join("%s: %d" % kv for kv in r['errors'].items()) + "</pre>"
+        if r['client_saturated']:
+            html += ("<p><b>Warning:</b> the load generator could not keep to its schedule (p99 send delay %.1f ms, "
+                     "max %.1f ms). Latencies include client-side delay; lower the rate/concurrency or run from a "
+                     "less loaded host.</p>" % (r['lag_p99_ms'], r['lag_max_ms']))
+        lat = r['sorted_latencies_ms']
+        if lat:
+            fig, ax = plt.subplots(figsize=(6, 4))
+            ax.plot([100.0 * (i + 1) / len(lat) for i in range(len(lat))], lat)
+            ax.set_xlabel('Percentage served'); ax.set_ylabel('Time in ms')
+            fig.savefig(figure_path); plt.close(fig)
+            data_uri = base64.b64encode(open(figure_path, 'rb').read()).decode('utf-8').replace('\n', '')
+            html += '<img src="data:image/png;base64,{0}">'.format(data_uri)
+        return html
 
     # ------------------------------------------------------------------
     def _build_collectors(self, bc):
