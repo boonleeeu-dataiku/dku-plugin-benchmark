@@ -552,7 +552,15 @@ class MyRunnable(Runnable):
                 ax1.text((st['t_start'] + st['t_end']) / 2, 1.01 if i % 2 == 0 else 1.07, "c=%d" % st['concurrency'], fontsize=7, ha='center',
                          transform=ax1.get_xaxis_transform())
             ax1.set_ylabel('API node CPU use (%)'); ax2.set_ylabel('API node memory in use (MiB)'); ax2.set_xlabel('Time since the test started (seconds)')
-            ax1.legend(fontsize=7); ax2.set_ylim(bottom=0)   # zero-based so a few MiB of noise does not look like a spike
+            ax1.legend(fontsize=7)
+            # Memory axis runs from 0 to the node's total (or limit) so a few MiB of noise does not look like a spike and the
+            # headroom is visible; the dashed line marks that total. Without a known total, fall back to 0..1.15 x peak.
+            totals = df['mem_total_mb'].dropna() if 'mem_total_mb' in df else []
+            total = float(totals.max()) if len(totals) else None
+            if total:
+                ax2.axhline(total, color='grey', linestyle='--', linewidth=1)
+                ax2.text(0.99, 0.94, "total %.0f MiB" % total, transform=ax2.transAxes, fontsize=7, ha='right', va='top')
+            ax2.set_ylim(0, (total or float(df.mem_used_mb.max())) * 1.1)
             buf = io.BytesIO()
             fig.savefig(buf, format='png'); plt.close(fig)
             html += '<img alt="API node CPU and memory over time, with the main run and ramp steps marked" src="data:image/png;base64,{0}">'.format(base64.b64encode(buf.getvalue()).decode('utf-8'))
