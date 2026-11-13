@@ -253,13 +253,21 @@ class K8sCollector(Collector):
 # --------------------------------------------------------------------------
 
 def parse_ab_text(text):
-    """Extract requests/sec and mean latency (ms) from Apache Bench text output."""
+    """Extract requests/sec, mean latency (ms) and failures from Apache Bench text output.
+
+    ab reports connection/length failures ("Failed requests") separately from HTTP errors ("Non-2xx responses"),
+    and a run with only HTTP errors shows "Failed requests: 0". Both are failures for our purposes, so 'failed'
+    is their sum and 'non_2xx' is kept for the report.
+    """
     rps = re.search(r"Requests per second:\s+([\d.]+)", text)
     lat = re.search(r"Time per request:\s+([\d.]+) \[ms\] \(mean\)\s*\n", text)
     failed = re.search(r"Failed requests:\s+(\d+)", text)
+    non2xx = re.search(r"Non-2xx responses:\s+(\d+)", text)
+    n_non2xx = int(non2xx.group(1)) if non2xx else 0
+    n_failed = (int(failed.group(1)) + n_non2xx) if failed else (n_non2xx or None)
     return {"rps": float(rps.group(1)) if rps else None,
             "latency_ms": float(lat.group(1)) if lat else None,
-            "failed": int(failed.group(1)) if failed else None}
+            "failed": n_failed, "non_2xx": n_non2xx}
 
 
 def parse_ab_details(text):

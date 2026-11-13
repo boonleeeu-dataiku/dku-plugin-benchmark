@@ -3,7 +3,7 @@
     "version": "0.6.1",
     "meta": {
         "label": "Benchmark",
-        "description": "Evaluate an API endpoint speed and sucess rate using Apache Bench, a built-in Python load generator or vegeta.",
+        "description": "Measure how much concurrency, throughput and response time a Dataiku API endpoint can handle, using a built-in Python load generator, Apache Bench or vegeta.",
         "author": "Dataiku (Jed Dougherty)",
         "icon": "icon-stethoscope",
         "licenseInfo": "Apache Software License",

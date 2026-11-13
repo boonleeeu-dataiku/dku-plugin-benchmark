@@ -28,7 +28,17 @@ def test_parse_ab_text():
             "Time per request:       39.920 [ms] (mean)\n"
             "Time per request:       3.992 [ms] (mean, across all concurrent requests)\n")
     r = bc.parse_ab_text(text)
-    assert r == {"rps": 250.5, "latency_ms": 39.92, "failed": 0}
+    assert r == {"rps": 250.5, "latency_ms": 39.92, "failed": 0, "non_2xx": 0}
+
+
+def test_parse_ab_text_counts_non_2xx_as_failures():
+    text = ("Complete requests:      5000\nFailed requests:        2\nNon-2xx responses:      24\n"
+            "Requests per second:    282.45 [#/sec] (mean)\n"
+            "Time per request:       113.296 [ms] (mean)\n")
+    r = bc.parse_ab_text(text)
+    assert r["failed"] == 26 and r["non_2xx"] == 24
+    # ab prints "Failed requests: 0" even when every response was an HTTP error
+    assert bc.parse_ab_text("Failed requests:        0\nNon-2xx responses:      7\n")["failed"] == 7
 
 
 def test_infer():

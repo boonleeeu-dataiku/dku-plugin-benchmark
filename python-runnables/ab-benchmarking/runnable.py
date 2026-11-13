@@ -4,6 +4,7 @@ from dataiku.customrecipe import *
 
 DEFAULT_RAMP_STEP_S = 5   # seconds per black-box ramp step
 DEFAULT_RAMP_MAX_C = 128   # safety cap for the adaptive ramp (it normally stops earlier)
+VEGETA_CLOSED_MAIN_S = 30   # vegeta main run without a target rate: closed loop for this many seconds
 RAMP_WARMUP_S = 2          # discarded warm-up before the first ramp step
 
 
@@ -68,9 +69,6 @@ class MyRunnable(Runnable):
         vegeta_path = self.config.get('vegeta_path') or None
         if generator == 'vegeta':
             lg.find_vegeta(vegeta_path)  # fail early with install hints
-            if not self.config.get('target_rate'):
-                raise Exception("vegeta runs at a fixed rate: set 'Target rate (requests/s)'. "
-                                "It runs for Requests / rate seconds. For a closed-loop run use Apache Bench or Python.")
 
         # Required variables
 
@@ -139,9 +137,12 @@ class MyRunnable(Runnable):
             name = "vegeta" if generator == 'vegeta' else "Python asyncio"
             if target_rate:
                 call_desc = "%s, open loop at %s req/s, about %s requests" % (name, target_rate, num_requests)
+            elif generator == 'vegeta':
+                call_desc = "%s, closed loop, concurrency %s for %s s (Requests is not used)" % (
+                    name, concurrency, VEGETA_CLOSED_MAIN_S)
             else:
                 call_desc = "%s, closed loop, %s requests, concurrency %s" % (name, num_requests, concurrency)
-            call_desc += ", %s connections" % ("reused (keep-alive)" if keep_alive else "new TCP connection per request")
+            call_desc += ", %s" % ("reused (keep-alive) connections" if keep_alive else "a new TCP connection per request")
             call_desc += "\nPOST " + req_url
         else:
             call_desc = " ".join(ab_args)
@@ -190,7 +191,8 @@ class MyRunnable(Runnable):
         py_result = None
         try:
             if use_python:
-                py_result = run_generator(num_requests, concurrency, target_rate)
+                py_result = run_generator(num_requests, concurrency, target_rate,
+                                          VEGETA_CLOSED_MAIN_S if (generator == 'vegeta' and not target_rate) else None)
             else:
                 text_output = subprocess.check_output(ab_args)
         finally:
@@ -201,6 +203,7 @@ class MyRunnable(Runnable):
 
         if use_python:
             main_rps = py_result['rps']
+            main_failed = py_result['failed']
             logger.info(self._python_summary_text(py_result, ramp, ramp_stop))
             report_html = self._python_report_html(py_result, call_desc, figure_path)
         else:
@@ -215,13 +218,30 @@ class MyRunnable(Runnable):
             # Turn plot into html
             data_uri = base64.b64encode(open(figure_path, 'rb').read()).decode('utf-8').replace('\n', '')
             img_tag = '<img src="data:image/png;base64,{0}">'.format(data_uri)
-            main_rps = bc.parse_ab_text(text_output.decode('utf-8')).get('rps')
+            ab_main = bc.parse_ab_text(text_output.decode('utf-8'))
+            main_rps = ab_main.get('rps')
+            main_failed = ab_main.get('failed')
             report_html = ("<pre> APACHE BENCH CALL: \n" + call_desc + "\n </pre>" + "<pre>"
-                           + text_output.decode('utf-8') + "</pre>" + img_tag)
+                           + text_output.decode('utf-8') + "</pre>")
+            if ab_main.get('failed'):
+                report_html += ("<p><b>Warning:</b> %d requests failed or returned an HTTP error (%d non-2xx "
+                                "responses, which ab does not count under \"Failed requests\"). Throughput and "
+                                "latency include them. Apache Bench does not say which status codes; the Python "
+                                "load generator reports them and shows the first error response.</p>" % (
+                                    ab_main['failed'], ab_main.get('non_2xx') or 0))
+            report_html += img_tag
+            ab_det = bc.parse_ab_details(text_output.decode('utf-8'))
+            logger.info("BENCHMARK SUMMARY (ab): total=%s failed=%s (non-2xx=%s) rps=%s mean=%sms p50=%s p95=%s p99=%s",
+                        ab_det.get('total'), ab_main.get('failed'), ab_main.get('non_2xx'), ab_main.get('rps'),
+                        ab_main.get('latency_ms'), ab_det.get('p50'), ab_det.get('p95'), ab_det.get('p99'))
 
         # Black-box inference and capacity summary
         cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
-        inferred = bc.infer_utilization(ramp, main_rps, cores, concurrency) if ramp else None
+        # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
+        open_loop = bool(use_python and target_rate)
+        main_c = None if open_loop else concurrency
+        self._main_c = main_c
+        inferred = bc.infer_utilization(ramp, main_rps, cores, main_c) if ramp else None
         if inferred:
             logger.info(self._inference_summary_text(inferred))
         summary_html = ""
@@ -258,7 +278,9 @@ class MyRunnable(Runnable):
             ("Request payload", "%d bytes" % len(json.dumps(data))),
             ("Request timeout", "%s s" % timeout_s if generator != 'ab' else None),
             ("Main run", ("%s requests at %s req/s (open loop)" % (num_requests, target_rate)) if target_rate
-                         else "%s requests, concurrency %s (closed loop)" % (num_requests, concurrency)),
+                         else ("concurrency %s for %s s (closed loop; Requests is not used)" % (concurrency, VEGETA_CLOSED_MAIN_S)
+                               if generator == 'vegeta' else
+                               "%s requests, concurrency %s (closed loop)" % (num_requests, concurrency))),
             ("Ramp", ("%s s per step after a %s s warm-up, up to concurrency %s; stopped: %s" % (
                 step_s, RAMP_WARMUP_S, max_c, bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Infer CPU from a concurrency ramp' is off)"),
             ("Latency target", ("p%d <= %g ms" % (target_pct, float(target_ms))) if target_ms else None),
@@ -269,7 +291,7 @@ class MyRunnable(Runnable):
         util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end)
 
         # Return HTML: answer first, then the details
-        return (summary_html + report_html + (br.main_run_note_html(cap, concurrency) if cap else br.no_peak_note_html()) + util_html
+        return (summary_html + report_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c)) if cap else br.no_peak_note_html())) + util_html
                 + br.legend_html() + br.conditions_html(conditions))
 
     @staticmethod
@@ -310,8 +332,8 @@ class MyRunnable(Runnable):
             f(r['min_ms']), f(r['max_ms']))]
         lines.append("Percentiles (ms): " + ", ".join("p%s=%s" % (p, f(v)) for p, v in r['percentiles_ms'].items()))
         if r.get('generator_cpu_pct') is not None:
-            lines.append("Generator CPU: %.0f%%, loop lag p99: %sms, generator_bound=%s" % (
-                r['generator_cpu_pct'], f(r.get('loop_lag_p99_ms')), r.get('generator_bound')))
+            lines.append("Generator CPU: %.0f%%, loop lag p99: %s, generator_bound=%s" % (
+                r['generator_cpu_pct'], "n/a" if r.get('loop_lag_p99_ms') is None else "%.2fms" % r['loop_lag_p99_ms'], r.get('generator_bound')))
         if r['errors']:
             lines.append("Errors: " + ", ".join("%s x%d" % kv for kv in r['errors'].items()))
             for k, v in (r.get('error_samples') or {}).items():
@@ -473,7 +495,7 @@ class MyRunnable(Runnable):
             if any(step.get('gen_bound') for step in ramp):
                 html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see the load generator "
                          "CPU column), so those results may reflect the generator, not the node.</p>")
-            html += br.cpu_details_html(inferred, cores, self.config.get('concurrency'))
+            html += br.cpu_details_html(inferred, cores, getattr(self, '_main_c', None))
 
         if errors:
             html += "<h3>Collector warnings</h3><pre>" + "\n".join(errors) + "</pre>"

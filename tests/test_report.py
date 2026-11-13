@@ -116,3 +116,13 @@ def test_single_run_summary_without_ramp():
 def test_no_peak_note_points_to_the_ramp():
     note = br.no_peak_note_html()
     assert "No peak value" in note and "Infer CPU from a concurrency ramp" in note
+
+
+def test_open_loop_rate_note_compares_with_peak():
+    cap = bc.analyze_capacity(RUN2P)
+    peak = cap["peak"]["rps"]
+    below = br.main_rate_note_html(cap, 300, failed=30)
+    assert "below the peak" in below and "30 requests failed" in below and "queue limits" in below
+    assert "below the peak" in br.main_rate_note_html(cap, 300) and "failed" not in br.main_rate_note_html(cap, 300)
+    assert "overloaded" in br.main_rate_note_html(cap, peak * 2)
+    assert br.main_rate_note_html(cap, None) == "" and br.main_rate_note_html(None, 300) == ""

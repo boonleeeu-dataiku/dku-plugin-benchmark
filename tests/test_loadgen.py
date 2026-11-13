@@ -249,3 +249,18 @@ def test_self_signed_https_fails_unless_verification_is_off(https_server):
     assert strict["failed"] == 3  # self-signed certificate is rejected by default
     relaxed = lg.run_load(https_server, "{}", n=3, concurrency=1, verify_ssl=False)
     assert relaxed["failed"] == 0 and relaxed["total"] == 3
+
+
+def test_run_vegeta_closed_loop_uses_duration_and_workers(tmp_path):
+    fake = tmp_path / "vegeta"
+    canned = tmp_path / "canned.json"
+    canned.write_text(VEGETA_JSON)
+    fake.write_text('#!/bin/sh\n'
+                    'if [ "$1" = "attack" ]; then cat > /dev/null; printf "%%s\\n" "$@" > "%s/args.txt"; fi\n'
+                    'if [ "$1" = "encode" ]; then cat "%s"; fi\n' % (tmp_path, canned))
+    fake.chmod(0o755)
+    s = lg.run_vegeta("http://h/x", "{}", 5000, 4, rate=None, workdir=str(tmp_path), vegeta_path=str(fake),
+                      ramp_seconds=30)
+    args = (tmp_path / "args.txt").read_text().split("\n")
+    assert "-rate=0" in args and "-duration=30.000s" in args and "-max-workers=4" in args
+    assert s["generator"] == "vegeta" and s["mode"] == "closed"

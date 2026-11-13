@@ -1,7 +1,7 @@
 {
     "meta": {
         "label": "Benchmarking",
-        "description": "Benchmarking of Dataiku API endpoints using Apache Bench",
+        "description": "Load-test a Dataiku API endpoint and report the throughput, response times and concurrency it can handle. Uses a built-in Python load generator, Apache Bench or vegeta.",
         "icon": "icon-stethoscope"
     },
 
@@ -153,7 +153,7 @@
             "name": "target_rate",
             "label": "Target rate (requests/s)",
             "type": "INT",
-            "description": "Python and vegeta. vegeta always needs a rate (it runs for Requests / rate seconds). For Python, leave empty or 0 for closed loop (Concurrency workers, as fast as the server answers). If set, requests are sent at this fixed rate regardless of server speed and latency is measured from the intended send time.",
+            "description": "Python and vegeta. Leave empty or 0 for closed loop (Concurrency workers, as fast as the server answers). Python runs Requests requests; vegeta runs 30 seconds and ignores Requests. If set, requests are sent at this fixed rate regardless of server speed and latency is measured from the intended send time.",
             "visibilityCondition": "model.load_generator == 'python' || model.load_generator == 'vegeta'"
         },
         {

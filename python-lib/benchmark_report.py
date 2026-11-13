@@ -189,6 +189,27 @@ def main_run_note_html(cap, main_concurrency):
     return ""
 
 
+def main_rate_note_html(cap, rate, failed=None):
+    """Open-loop main run: compare the fixed rate with the peak throughput the ramp found."""
+    peak = cap.get("peak") if cap else None
+    try:
+        rate = float(rate)
+    except (TypeError, ValueError):
+        return ""
+    if not peak or not peak.get("rps"):
+        return ""
+    peak_rps = peak["rps"]
+    if rate > peak_rps:
+        return ("<p><b>Note:</b> this main run sent a fixed %.0f requests/s, above the peak of about %.0f requests/s found by "
+                "the ramp, so the node was overloaded. Use the Capacity summary at the top for sizing.</p>" % (rate, peak_rps))
+    text = ("<p><b>Note:</b> this main run sent a fixed %.0f requests/s, below the peak of about %.0f requests/s found by "
+            "the ramp." % (rate, peak_rps))
+    if failed:
+        text += (" Even so, %s requests failed. Errors below the average peak rate point to short stalls or queue limits on "
+                 "the node, not a steady overload; look at the error details above." % failed)
+    return text + "</p>"
+
+
 # ---------------------------------------------------------------------------
 # Ramp table and chart
 # ---------------------------------------------------------------------------
