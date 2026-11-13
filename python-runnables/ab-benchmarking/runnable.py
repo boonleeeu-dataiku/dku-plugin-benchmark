@@ -137,7 +137,8 @@ class MyRunnable(Runnable):
             """One short closed-loop run -> dict(rps, latency_ms, failed)."""
             if use_python:
                 r = run_generator(n, c, None)
-                return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed']}
+                return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed'],
+                        'gen_cpu_pct': r['generator_cpu_pct'], 'gen_bound': r['generator_bound']}
             return bc.parse_ab_text(subprocess.check_output(build_ab_args(n, c)).decode('utf-8'))
 
         # Optional ramp (black-box inference): short runs at increasing concurrency
@@ -209,17 +210,22 @@ class MyRunnable(Runnable):
             r['generator'], r['total'], r['failed'], r['wall_s'], f(r['rps']), f(r['latency_ms']),
             f(r['min_ms']), f(r['max_ms']))]
         lines.append("Percentiles (ms): " + ", ".join("p%s=%s" % (p, f(v)) for p, v in r['percentiles_ms'].items()))
+        if r.get('generator_cpu_pct') is not None:
+            lines.append("Generator CPU: %.0f%%, loop lag p99: %sms, generator_bound=%s" % (
+                r['generator_cpu_pct'], f(r.get('loop_lag_p99_ms')), r.get('generator_bound')))
         if r['errors']:
             lines.append("Errors: " + ", ".join("%s x%d" % kv for kv in r['errors'].items()))
             for k, v in (r.get('error_samples') or {}).items():
                 lines.append("First %s response body: %s" % (k, v))
         for step in ramp or []:
-            lines.append("Ramp c=%s: rps=%s latency=%sms failed=%s" % (
-                step.get('concurrency'), f(step.get('rps')), f(step.get('latency_ms')), step.get('failed')))
+            lines.append("Ramp c=%s: rps=%s latency=%sms failed=%s gen_cpu=%s%% gen_bound=%s" % (
+                step.get('concurrency'), f(step.get('rps')), f(step.get('latency_ms')), step.get('failed'),
+                f(step.get('gen_cpu_pct')), step.get('gen_bound')))
         return "\n".join(lines)
 
     def _python_report_html(self, r, call_desc, figure_path):
         import base64
+        import os
         from html import escape as html_escape
         import matplotlib.pyplot as plt
 
@@ -247,6 +253,17 @@ class MyRunnable(Runnable):
                     "%s: %s" % (k, html_escape(v)) for k, v in samples.items()) + "</pre>"
         if r['failed'] == r['total']:
             html += "<p><b>Warning:</b> every request failed, so the latency and requests/s figures are not meaningful.</p>"
+        if r.get('generator_cpu_pct') is not None:
+            unit = "of all %d cores" % (os.cpu_count() or 1) if r['generator'] == 'vegeta' else "of one core"
+            html += "<p>Load generator CPU: %.0f%% %s" % (r['generator_cpu_pct'], unit)
+            if r.get('loop_lag_p99_ms') is not None:
+                html += "; event-loop lag p99 %.1f ms" % r['loop_lag_p99_ms']
+            html += ".</p>"
+        if r.get('generator_bound'):
+            html += ("<p><b>Warning: generator-bound.</b> The load generator was close to saturated, so throughput may be "
+                     "capped by the generator and latencies include client-side delay. The server's real capacity is "
+                     "likely higher than measured. Lower the rate/concurrency, run from a less loaded host, or use "
+                     "vegeta.</p>")
         if r['client_saturated']:
             html += ("<p><b>Warning:</b> the load generator could not keep to its schedule (p99 send delay %.1f ms, "
                      "max %.1f ms). Latencies include client-side delay; lower the rate/concurrency or run from a "
@@ -320,7 +337,15 @@ class MyRunnable(Runnable):
         inferred = bc.infer_utilization(ramp, main_rps, cores) if ramp else None
         if ramp:
             html += "<h3>Black-box inference (no node access)</h3>"
-            html += pd.DataFrame(ramp)[['concurrency', 'rps', 'latency_ms', 'failed']].to_html(index=False)
+            ramp_df = pd.DataFrame(ramp)
+            cols = ['concurrency', 'rps', 'latency_ms', 'failed']
+            if 'gen_cpu_pct' in ramp_df and ramp_df['gen_cpu_pct'].notna().any():
+                ramp_df['gen_cpu_pct'] = ramp_df['gen_cpu_pct'].round(0)
+                cols.append('gen_cpu_pct')
+            html += ramp_df[cols].to_html(index=False)
+            if any(step.get('gen_bound') for step in ramp):
+                html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see gen_cpu_pct), "
+                         "so the throughput plateau and CPU estimate below may reflect the generator, not the server.</p>")
             if inferred:
                 html += "<p>Service time at concurrency 1: %.1f ms. Max throughput observed: %.1f req/s. " % (
                     inferred['service_time_ms'], inferred['max_rps'])

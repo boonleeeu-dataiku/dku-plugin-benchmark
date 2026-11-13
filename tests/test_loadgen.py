@@ -128,6 +128,25 @@ def test_vegeta_error_body_is_decoded():
     assert records[0]["body"] == "bad feature"
 
 
+def test_generator_load_flags_saturation():
+    low = lg.generator_load(0.3, 1.0)
+    assert abs(low["generator_cpu_pct"] - 30.0) < 1e-9 and not low["generator_bound"]
+    assert lg.generator_load(0.95, 1.0)["generator_bound"]
+    # vegeta budget is all cores: 3 CPU-seconds in 1s on 8 cores is fine, on 2 cores it is saturated
+    assert not lg.generator_load(3.0, 1.0, 8.0)["generator_bound"]
+    assert lg.generator_load(1.9, 1.0, 2.0)["generator_bound"]
+    # a late-waking event loop alone marks the generator as bound
+    assert lg.generator_load(0.1, 1.0, 1.0, loop_lag_p99_ms=50.0)["generator_bound"]
+    assert lg.generator_load(0.1, 0.0)["generator_cpu_pct"] is None
+
+
+def test_run_load_reports_generator_load(server):
+    s = lg.run_load(server, "{}", n=30, concurrency=3)
+    assert s["generator_cpu_pct"] is not None and 0 <= s["generator_cpu_pct"] < 1000
+    assert s["loop_lag_p99_ms"] is not None
+    assert s["generator_bound"] in (True, False)
+
+
 def test_connection_refused_is_failure():
     pytest.importorskip("aiohttp")
     s = lg.run_load("http://127.0.0.1:1/x", "{}", n=3, concurrency=1)

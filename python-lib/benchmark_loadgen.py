@@ -24,6 +24,11 @@ from datetime import datetime
 # Client-side scheduling lag above this (ms, p99) means the load generator itself
 # could not keep up, so latencies include client delay.
 CLIENT_LAG_WARN_MS = 5.0
+# Generator is considered saturated above this fraction of its CPU budget (one core for the single-threaded
+# python generator, all cores for vegeta) or when its event loop wakes up this late.
+GENERATOR_CPU_WARN_PCT = 80.0
+LOOP_LAG_WARN_MS = 5.0
+LOOP_PROBE_INTERVAL_S = 0.005
 MAX_OPEN_LOOP_CONNECTIONS = 1000
 
 
@@ -46,7 +51,19 @@ def percentile(sorted_values, p):
     return sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (k - lo)
 
 
-def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generator="python", intended_basis=True):
+def generator_load(cpu_s, wall_s, cpu_budget_cores=1.0, loop_lag_p99_ms=None):
+    """Was the load generator itself too busy? cpu_s: CPU seconds it used while wall_s elapsed.
+
+    Returns dict(generator_cpu_pct = % of its CPU budget used, loop_lag_p99_ms, generator_bound).
+    """
+    pct = (100.0 * cpu_s / (wall_s * cpu_budget_cores)) if wall_s and wall_s > 0 and cpu_budget_cores else None
+    bound = bool((pct is not None and pct > GENERATOR_CPU_WARN_PCT)
+                 or (loop_lag_p99_ms is not None and loop_lag_p99_ms > LOOP_LAG_WARN_MS))
+    return {"generator_cpu_pct": pct, "loop_lag_p99_ms": loop_lag_p99_ms, "generator_bound": bound}
+
+
+def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generator="python", intended_basis=True,
+              gen_load=None):
     """records: list of dicts(latency_ms, service_ms, lag_ms, ok, error).
 
     Latency stats use successful requests only; failures are counted separately.
@@ -84,6 +101,7 @@ def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generat
         "lag_max_ms": lag[-1] if lag else None,
         "sorted_latencies_ms": lat,
     }
+    out.update(gen_load or {"generator_cpu_pct": None, "loop_lag_p99_ms": None, "generator_bound": False})
     out["client_saturated"] = bool(out["lag_p99_ms"] is not None and out["lag_p99_ms"] > CLIENT_LAG_WARN_MS)
     return out
 
@@ -130,6 +148,15 @@ async def _run(url, body, n, concurrency, rate, api_key, timeout_s, keep_alive):
     connector = aiohttp.TCPConnector(limit=limit, force_close=not keep_alive)
     timeout = aiohttp.ClientTimeout(total=timeout_s)
     records = []
+    lags = []
+
+    async def probe():  # how late does the event loop wake a tiny periodic task? (client-side overload)
+        while True:
+            t = time.perf_counter()
+            await asyncio.sleep(LOOP_PROBE_INTERVAL_S)
+            lags.append((time.perf_counter() - t - LOOP_PROBE_INTERVAL_S) * 1000.0)
+
+    probe_task = asyncio.ensure_future(probe())
     async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
         t_start = time.perf_counter()
         if rate:
@@ -153,7 +180,8 @@ async def _run(url, body, n, concurrency, rate, api_key, timeout_s, keep_alive):
 
             await asyncio.gather(*[worker() for _ in range(max(1, int(concurrency)))])
         wall = time.perf_counter() - t_start
-    return records, wall
+    probe_task.cancel()
+    return records, wall, sorted(lags)
 
 
 def run_load(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60, keep_alive=False):
@@ -163,18 +191,32 @@ def run_load(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60, k
     """
     rate = float(rate) if rate else None
     loop = asyncio.new_event_loop()
+    cpu0, t0 = time.process_time(), time.perf_counter()
     try:
-        records, wall = loop.run_until_complete(
+        records, wall, lags = loop.run_until_complete(
             _run(url, body, int(n), concurrency, rate, api_key, timeout_s, keep_alive))
     finally:
         loop.close()
+    # process_time covers all threads of this process (a background collector adds a little).
+    gen = generator_load(time.process_time() - cpu0, time.perf_counter() - t0, 1.0,
+                         percentile(lags, 99) if lags else None)
     return summarize(records, wall, "open" if rate else "closed",
-                     concurrency=None if rate else int(concurrency), target_rate=rate)
+                     concurrency=None if rate else int(concurrency), target_rate=rate, gen_load=gen)
 
 
 # --------------------------------------------------------------------------
 # vegeta (external binary, https://github.com/tsenart/vegeta)
 # --------------------------------------------------------------------------
+
+def _children_cpu_s():
+    """CPU seconds used so far by finished child processes (None where unsupported, e.g. Windows)."""
+    try:
+        import resource
+        u = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return u.ru_utime + u.ru_stime
+    except ImportError:
+        return None
+
 
 def find_vegeta(path=None):
     """Return the vegeta executable (explicit path, else PATH) or raise with install hints."""
@@ -266,10 +308,15 @@ def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60,
     duration = (int(n) / rate) if rate else float(ramp_seconds)
     attack = build_vegeta_attack_args(vegeta, body_path, rate, duration, timeout_s, api_key,
                                       None if rate else concurrency, keep_alive)
+    cpu0, t0 = _children_cpu_s(), time.perf_counter()
     subprocess.run(attack + ["-output=" + result_path], input=("POST %s\n" % url).encode("utf-8"),
                    check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    cpu1 = _children_cpu_s()
+    cpu_s = (cpu1 - cpu0) if (cpu0 is not None and cpu1 is not None) else None
+    attack_wall = time.perf_counter() - t0
     out = subprocess.run([vegeta, "encode", "--to", "json", result_path],
                          check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode("utf-8")
     records, wall = parse_vegeta_json(out)
+    gen = generator_load(cpu_s, attack_wall, float(os.cpu_count() or 1)) if cpu_s is not None else None
     return summarize(records, wall, "open" if rate else "closed", concurrency=None if rate else int(concurrency),
-                     target_rate=rate, generator="vegeta", intended_basis=False)
+                     target_rate=rate, generator="vegeta", intended_basis=False, gen_load=gen)
