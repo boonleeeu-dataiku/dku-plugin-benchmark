@@ -208,3 +208,12 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
     print("ok")
+
+
+def test_step_node_cpu_averages_samples_inside_the_step():
+    samples = [{"t": 1, "node": "a", "cpu_pct": 10.0}, {"t": 6, "node": "a", "cpu_pct": 40.0},
+               {"t": 7, "node": "a", "cpu_pct": 60.0}, {"t": 7, "node": "b", "cpu_pct": 20.0},
+               {"t": 20, "node": "a", "cpu_pct": 99.0}]
+    r = bc.step_node_cpu(samples, 5, 10)
+    assert r["avg"] == 50.0 and r["peak"] == 60.0 and r["samples"] == 2   # busiest node, samples inside the step only
+    assert bc.step_node_cpu(samples, 30, 35) is None and bc.step_node_cpu(samples, None, 5) is None

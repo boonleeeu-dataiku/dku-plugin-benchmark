@@ -162,7 +162,22 @@ class MyRunnable(Runnable):
                                       ramp_seconds=duration_s or 3, keep_alive=keep_alive, verify_ssl=verify_ssl)
             return lg.run_load(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, keep_alive, duration_s, verify_ssl)
 
+        # Start the agentless collectors (if any) before the ramp, so they cover the ramp steps and the main run
+        collectors = self._build_collectors(bc)
+        t0 = time.time()
+        for col in collectors:
+            col.start(t0)
+        baseline = 3 if collectors else 0
+        time.sleep(baseline)
+
         def ramp_step(c, seconds):
+            """One ramp step, stamped with its start and end (seconds since t0) so node CPU can be averaged per step."""
+            t_start = time.time() - t0
+            step = ramp_step_inner(c, seconds)
+            step['t_start'], step['t_end'] = t_start, time.time() - t0
+            return step
+
+        def ramp_step_inner(c, seconds):
             """One fixed-duration closed-loop run (same duration for every generator) -> dict(rps, latency_ms, failed)."""
             if use_python:
                 r = run_generator(0, c, None, seconds)
@@ -187,13 +202,6 @@ class MyRunnable(Runnable):
         target_pct = int(str(self.config.get('latency_target_percentile') or 'p95').lstrip('p'))
         cap = bc.analyze_capacity(ramp, target_ms, target_pct) if ramp else None
 
-        # Start the agentless collectors (if any) around the main run
-        collectors = self._build_collectors(bc)
-        t0 = time.time()
-        for col in collectors:
-            col.start(t0)
-        baseline = 3 if collectors else 0
-        time.sleep(baseline)
         ab_start = time.time() - t0
 
         # Run the main load
@@ -217,6 +225,16 @@ class MyRunnable(Runnable):
             time.sleep(baseline)
             for col in collectors:
                 col.stop()
+
+        node_cpu_by_c = {}
+        for step in ramp:
+            cpu = bc.step_node_cpu([x for col in collectors for x in col.samples], step.get('t_start'), step.get('t_end'))
+            if cpu:
+                step['node_cpu_avg'], step['node_cpu_peak'] = cpu['avg'], cpu['peak']
+                node_cpu_by_c[step['concurrency']] = cpu
+        if node_cpu_by_c:
+            logger.info("NODE CPU PER RAMP STEP (measured): " + "; ".join(
+                "c=%d avg %.0f%% peak %.0f%%" % (c, v['avg'], v['peak']) for c, v in sorted(node_cpu_by_c.items())))
 
         if use_python:
             rates = sorted(r['rps'] for r in runs if r.get('rps'))
@@ -274,6 +292,7 @@ class MyRunnable(Runnable):
                    "gen_bound": any(st.get('gen_bound') for st in ramp), "failed_step": ramp_stop == 'errors',
                    "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop}
             ctx["repeat"] = repeat
+            ctx["node_cpu_by_c"] = node_cpu_by_c
             if open_loop and py_result:
                 pc = py_result['percentiles_ms']
                 ctx["open_loop"] = {"rate": target_rate, "rps": py_result['rps'], "p95": pc[95], "p99": pc[99],

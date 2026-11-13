@@ -135,6 +135,10 @@ def capacity_lines(cap, inf=None, ctx=None):
         lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches 90%% of the peak "
                             "throughput (%s requests/s there, response %s); going higher adds latency for little gain."
                       % (rec["concurrency"], _rps(rec["rps"]), _pcts(rec))))
+    nc = (ctx.get("node_cpu_by_c") or {}).get(rec["concurrency"])
+    if nc:
+        lines.append(("info", "API node CPU at %d concurrent requests (measured): about <b>%.0f%%</b> on average, peak %.0f%%."
+                      % (rec["concurrency"], nc["avg"], nc["peak"])))
     deg, safe = cap["degraded_at"], cap["max_safe"]
     if deg:
         drop = 100.0 * (1 - deg["rps"] / peak["rps"])
@@ -246,8 +250,8 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
             " The node could not sustain this rate without rejecting requests." if open_loop and rate else "")))
     if node_cpu and node_cpu.get("avg") is not None and node_cpu["avg"] >= 90:
         lines.append(("warn", "<b>The API node was saturated.</b> Its CPU averaged %.0f%% (peak %.0f%%) during this run, "
-                              "so the rate above is probably close to what the node can serve; more load would mostly "
-                              "add queueing delay." % (node_cpu["avg"], node_cpu.get("peak") or node_cpu["avg"])))
+                              "so it was close to out of CPU. That does not mean this rate is the node's maximum: past its "
+                              "peak, throughput can drop. Run the concurrency ramp to find the peak." % (node_cpu["avg"], node_cpu.get("peak") or node_cpu["avg"])))
     if target_ms:
         key = "p%d" % target_percentile
         value = main.get(key)
@@ -333,6 +337,9 @@ def ramp_table_html(ramp, cap=None):
     head = ["Concurrent requests", "Requests/s", "Mean", "p50", "p95", "p99", "Failed"]
     if has_gen:
         head.append("Load generator CPU")
+    has_node = any(s.get("node_cpu_avg") is not None for s in ramp)
+    if has_node:
+        head.append("API node CPU (measured)")
     head.append("Note")
     th = "".join("<th>%s</th>" % h for h in head)
     rows = ""
@@ -347,6 +354,8 @@ def ramp_table_html(ramp, cap=None):
                  _ms(s.get("p95")), _ms(s.get("p99")), str(s.get("failed", ""))]
         if has_gen:
             cells.append("n/a" if s.get("gen_cpu_pct") is None else "%.0f%%" % s["gen_cpu_pct"])
+        if has_node:
+            cells.append("n/a" if s.get("node_cpu_avg") is None else "%.0f%% (peak %.0f%%)" % (s["node_cpu_avg"], s["node_cpu_peak"]))
         cells.append(note)
         rows += "<tr%s>%s</tr>" % (style, "".join('<td style="white-space:nowrap">%s</td>' % c for c in cells))
     return "<table border='1' cellpadding='4'><tr>%s</tr>%s</table>" % (th, rows)

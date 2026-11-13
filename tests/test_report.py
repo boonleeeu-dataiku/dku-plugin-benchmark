@@ -174,3 +174,13 @@ def test_repeat_in_summaries():
     lines = br.single_run_lines(main, None, 95, 4, True, 300, rep)
     joined = " ".join(t for _, t in lines)
     assert "worst of 2 runs" in joined and "1 of 2 runs rejected requests" in joined
+
+
+def test_node_cpu_in_ramp_table_and_capacity_summary():
+    ramp = [dict(s) for s in RUN2P]
+    for s in ramp:
+        s["node_cpu_avg"], s["node_cpu_peak"] = 55.0, 70.0
+    cap = bc.analyze_capacity(ramp, None, 95)
+    assert "API node CPU (measured)" in br.ramp_table_html(ramp, cap)
+    ctx = {"node_cpu_by_c": {cap["recommended"]["concurrency"]: {"avg": 55.0, "peak": 70.0}}}
+    assert "API node CPU at" in _text(cap, None, ctx)

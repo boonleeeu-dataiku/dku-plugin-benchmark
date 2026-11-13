@@ -409,6 +409,22 @@ def analyze_past_knee(steps, knee):
             "drop_pct": 100.0 * (1 - worst["rps"] / peak), "erratic": erratic}
 
 
+def step_node_cpu(samples, t_start, t_end):
+    """Measured node CPU during one ramp step: dict(avg, peak, samples) or None. With several nodes, the busiest
+    node's average is reported. samples: collector samples (t, node, cpu_pct)."""
+    if t_start is None or t_end is None:
+        return None
+    per_node = {}
+    for s in samples:
+        if t_start <= s["t"] <= t_end and s.get("cpu_pct") is not None:
+            per_node.setdefault(s["node"], []).append(s["cpu_pct"])
+    if not per_node:
+        return None
+    node = max(per_node, key=lambda n: sum(per_node[n]) / len(per_node[n]))
+    vals = per_node[node]
+    return {"avg": sum(vals) / len(vals), "peak": max(vals), "samples": len(vals)}
+
+
 def infer_utilization(ramp, main_rps, cores, main_concurrency=None):
     """Estimate CPU% via the utilization law U = X * S / cores.
 
