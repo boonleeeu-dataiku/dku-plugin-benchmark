@@ -184,3 +184,17 @@ def test_node_cpu_in_ramp_table_and_capacity_summary():
     assert "API node CPU (measured)" in br.ramp_table_html(ramp, cap)
     ctx = {"node_cpu_by_c": {cap["recommended"]["concurrency"]: {"avg": 55.0, "peak": 70.0}}}
     assert "API node CPU at" in _text(cap, None, ctx)
+
+
+def test_headroom_collapse_and_measured_cpu_table():
+    ramp = [dict(s) for s in RUN2P]
+    cpu = {1: 60, 2: 71, 4: 83, 8: 90, 16: 96, 32: 99}
+    for s in ramp:
+        s["node_cpu_avg"], s["node_cpu_peak"] = float(cpu[s["concurrency"]]), 100.0
+    cap = bc.analyze_capacity(ramp, None, 95)
+    by_c = {s["concurrency"]: {"avg": s["node_cpu_avg"], "peak": 100.0} for s in ramp}
+    t = _text(cap, None, {"node_cpu_by_c": by_c, "cores": 2})
+    assert "Little CPU headroom" in t and "CPU stayed high while throughput collapsed" in t
+    assert "CPU stayed high" not in _text(cap, None, {"node_cpu_by_c": by_c})   # no cores (e.g. Kubernetes): no claim
+    d = br.measured_cpu_details_html(ramp, 2)
+    assert "CPU per request" in d and "<td>16</td>" in d and br.measured_cpu_details_html(ramp, None) == ""

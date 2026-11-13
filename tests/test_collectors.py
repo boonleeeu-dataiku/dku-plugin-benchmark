@@ -217,3 +217,13 @@ def test_step_node_cpu_averages_samples_inside_the_step():
     r = bc.step_node_cpu(samples, 5, 10)
     assert r["avg"] == 50.0 and r["peak"] == 60.0 and r["samples"] == 2   # busiest node, samples inside the step only
     assert bc.step_node_cpu(samples, 30, 35) is None and bc.step_node_cpu(samples, None, 5) is None
+
+
+def test_normalize_key_text_repairs_flattened_keys():
+    body = "A" * 70
+    good = "-----BEGIN RSA PRIVATE KEY-----\n" + body[:64] + "\n" + body[64:] + "\n-----END RSA PRIVATE KEY-----\n"
+    flat = "-----BEGIN RSA PRIVATE KEY----- " + body[:64] + " " + body[64:] + " -----END RSA PRIVATE KEY-----"
+    assert bc.normalize_key_text(flat) == good
+    assert bc.normalize_key_text(flat.replace(" ", "\\n")).count("\n") >= 3     # literal backslash-n
+    assert bc.normalize_key_text(good.strip()) == good.strip()                 # already fine: untouched
+    assert bc.normalize_key_text("not a key") == "not a key"

@@ -139,6 +139,9 @@ def capacity_lines(cap, inf=None, ctx=None):
     if nc:
         lines.append(("info", "API node CPU at %d concurrent requests (measured): about <b>%.0f%%</b> on average, peak %.0f%%."
                       % (rec["concurrency"], nc["avg"], nc["peak"])))
+        if nc["avg"] >= 85:
+            lines.append(("warn", "<b>Little CPU headroom at the recommended level.</b> The node is already using most of its "
+                                  "CPU there, so more capacity needs more CPU cores or a faster CPU, not more concurrency."))
     deg, safe = cap["degraded_at"], cap["max_safe"]
     if deg:
         drop = 100.0 * (1 - deg["rps"] / peak["rps"])
@@ -147,6 +150,17 @@ def capacity_lines(cap, inf=None, ctx=None):
                               "traffic below that point." % (
                                   safe["concurrency"] if safe else "less than %d" % deg["concurrency"],
                                   deg["concurrency"], _rps(deg["rps"]), drop, _pcts(deg))))
+        cores = ctx.get("cores")
+        by_c = ctx.get("node_cpu_by_c") or {}
+        a, b = by_c.get(peak["concurrency"]), by_c.get(deg["concurrency"])
+        if cores and a and b and peak.get("rps") and deg.get("rps") and b["avg"] >= 85:
+            per_a = a["avg"] * cores * 10.0 / peak["rps"]
+            per_b = b["avg"] * cores * 10.0 / deg["rps"]
+            if per_b >= 2 * per_a:
+                lines.append(("warn", "<b>The node's CPU stayed high while throughput collapsed.</b> At %d concurrent requests "
+                                      "the CPU averaged %.0f%%, yet each request cost about %.1f ms of CPU against %.1f ms at "
+                                      "%d concurrent. That points to overload overhead on the node, not just requests waiting "
+                                      "in line." % (deg["concurrency"], b["avg"], per_b, per_a, peak["concurrency"])))
     elif ctx.get("ramp_stop") == "knee_confirmed":
         knee = (inf or {}).get("saturation_concurrency") or rec["concurrency"]
         lines.append(("info", "<b>Throughput flattened</b> at about %s requests/s: more than %d concurrent requests only "
@@ -451,6 +465,26 @@ def cpu_details_html(inf, cores, main_concurrency=None, measured=False):
     body += "<p><i>This is inferred from timings from outside the node and assumes no other workload on it.</i></p>"
     return "<details><summary><b>Indicative CPU estimate</b> (%s, read with care)</summary>%s</details>" % (
         "from timings; measured CPU is reported separately" if measured else "black-box", body)
+
+
+def measured_cpu_details_html(ramp, cores):
+    """Collapsed table of measured node CPU and CPU cost per request for each ramp step (SSH collector only: whole-host
+    CPU, so CPU per request = CPU % x cores / throughput). Returns '' when there is nothing to show."""
+    rows = ""
+    for s in ramp or []:
+        if s.get("node_cpu_avg") is None or not s.get("rps") or not cores:
+            continue
+        per = s["node_cpu_avg"] * cores * 10.0 / s["rps"]
+        rows += "<tr><td>%d</td><td>%s</td><td>%.0f%%</td><td>%.1f ms</td></tr>" % (
+            s["concurrency"], _rps(s["rps"]), s["node_cpu_avg"], per)
+    if not rows:
+        return ""
+    return ("<details><summary><b>Measured CPU cost per request</b></summary><table border='1' cellpadding='4'>"
+            "<tr><th>Concurrent requests</th><th>Requests/s</th><th>Node CPU (avg)</th><th>CPU per request</th></tr>%s</table>"
+            "<p><i>CPU per request = average whole-host CPU x %s cores / requests per second. It includes everything running "
+            "on the node (for example the web server in front), so read it as an upper bound for the API itself. A sharp "
+            "rise at higher concurrency means the node is spending CPU on overhead, not on answering requests.</i></p>"
+            "</details>" % (rows, cores))
 
 
 def legend_html(open_loop=False):

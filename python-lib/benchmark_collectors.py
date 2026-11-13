@@ -137,19 +137,39 @@ _SSH_CMD = ("head -n1 /proc/stat; grep -E '^(MemTotal|MemAvailable|MemFree):' /p
             "grep -c '^processor' /proc/cpuinfo")
 
 
+def normalize_key_text(text):
+    """Repair pasted private key text. The DSS password box is a single line, so the line breaks of a key are often
+    lost (turned into spaces) or typed as a literal backslash-n. Rebuilds the PEM/OpenSSH layout; leaves text that
+    already has line breaks (or an encrypted legacy-PEM header block) alone."""
+    text = (text or "").strip().strip('"').strip("'").replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n")
+    m = re.match(r"^(-----BEGIN [A-Z0-9 ]+-----)(.*?)(-----END [A-Z0-9 ]+-----)$", text, re.S)
+    if not m:
+        return text
+    head, body, foot = m.groups()
+    if "\n" in body.strip() or "Proc-Type" in body:
+        return text
+    body = "".join(body.split())
+    return head + "\n" + "\n".join(body[i:i + 64] for i in range(0, len(body), 64)) + "\n" + foot + "\n"
+
+
 def load_private_key(paramiko, key_path=None, key_text=None, passphrase=None):
     """Load a private key (any paramiko-supported type) from a file path or pasted text."""
     classes = [getattr(paramiko, n) for n in ("Ed25519Key", "ECDSAKey", "RSAKey", "DSSKey")
                if hasattr(paramiko, n)]
-    last = None
+    key_text = normalize_key_text(key_text) if key_text else key_text
+    errors = []
     for cls in classes:
         try:
             if key_text:
                 return cls.from_private_key(io.StringIO(key_text), password=passphrase or None)
             return cls.from_private_key_file(key_path, password=passphrase or None)
         except Exception as e:
-            last = e
-    raise ValueError("could not load private key (%s)" % last)
+            errors.append("%s: %s" % (cls.__name__, e))
+    hint = ""
+    if key_text:
+        hint = (" Check the pasted text: it must be the whole key including the BEGIN and END lines, and a passphrase "
+                "must be entered if the key has one.")
+    raise ValueError("could not load private key (%s).%s" % ("; ".join(errors), hint))
 
 
 class SSHCollector(Collector):

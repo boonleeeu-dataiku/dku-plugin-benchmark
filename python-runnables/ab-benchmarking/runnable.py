@@ -293,6 +293,7 @@ class MyRunnable(Runnable):
                    "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop}
             ctx["repeat"] = repeat
             ctx["node_cpu_by_c"] = node_cpu_by_c
+            ctx["cores"] = cores if self.config.get('collector') == 'ssh' else None
             if open_loop and py_result:
                 pc = py_result['percentiles_ms']
                 ctx["open_loop"] = {"rate": target_rate, "rps": py_result['rps'], "p95": pc[95], "p99": pc[99],
@@ -538,12 +539,19 @@ class MyRunnable(Runnable):
                 ax2.plot(g.t, g.mem_used_mb, label=node)
             for ax in (ax1, ax2):
                 ax.axvspan(ab_start, ab_end, color='grey', alpha=0.15)
+            for i, st in enumerate(ramp or []):   # light bands mark the ramp steps
+                if st.get('t_start') is None:
+                    continue
+                for ax in (ax1, ax2):
+                    ax.axvspan(st['t_start'], st['t_end'], color='tab:blue' if i % 2 == 0 else 'tab:orange', alpha=0.08)
+                ax1.text((st['t_start'] + st['t_end']) / 2, 1.01, "c=%d" % st['concurrency'], fontsize=7, ha='center',
+                         transform=ax1.get_xaxis_transform())
             ax1.set_ylabel('API node CPU use (%)'); ax2.set_ylabel('API node memory in use (MiB)'); ax2.set_xlabel('Time since the test started (seconds)')
             ax1.legend(fontsize=7)
             buf = io.BytesIO()
             fig.savefig(buf, format='png'); plt.close(fig)
             html += '<img src="data:image/png;base64,{0}">'.format(base64.b64encode(buf.getvalue()).decode('utf-8'))
-            html += "<p><i>Shaded area = benchmark run. SSH: whole-host CPU/memory (MemTotal-MemAvailable). " \
+            html += "<p><i>Grey area = main run; blue and orange bands = ramp steps (c = concurrent requests). SSH: whole-host CPU/memory (MemTotal-MemAvailable). " \
                     "Kubernetes: pod usage from metrics-server (coarse resolution, CPU % relative to the pod limit/request).</i></p>"
 
         if ramp:
@@ -557,7 +565,11 @@ class MyRunnable(Runnable):
             if any(step.get('gen_bound') for step in ramp):
                 html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see the load generator "
                          "CPU column), so those results may reflect the generator, not the node.</p>")
-            html += br.cpu_details_html(inferred, cores, getattr(self, '_main_c', None), measured=bool(samples))
+            if samples:   # measured CPU replaces the timing-based estimate, which can contradict it
+                if self.config.get('collector') == 'ssh':
+                    html += br.measured_cpu_details_html(ramp, cores)
+            else:
+                html += br.cpu_details_html(inferred, cores, getattr(self, '_main_c', None))
 
         if errors:
             html += "<h3>Collector warnings</h3><pre>" + "\n".join(errors) + "</pre>"
