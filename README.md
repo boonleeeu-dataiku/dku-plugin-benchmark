@@ -35,21 +35,21 @@ Three load generators are available. All send the same POST payload and feed the
 
 ### Comparison
 
-| | Apache Bench | Python (asyncio) | vegeta |
+| | Python (asyncio) | Apache Bench | vegeta |
 |---|---|---|---|
-| Install | `ab` on the DSS host's `PATH` | Nothing (`aiohttp` from the code env) | Single binary on the DSS host (`PATH` or "vegeta path") |
-| Load model | Closed loop | Closed loop, or open loop at a target rate | Open loop at a fixed rate (closed loop only for the concurrency ramp) |
-| Latency resolution | Integer milliseconds, coarse percentile table | Sub-millisecond, p50 to p99.9 | Nanosecond-level, p50 to p99.9 |
-| Latency basis in open loop | n/a | From the *intended* send time (corrects coordinated omission); service time reported separately | From the actual send time. Workers scale up as needed, so client-side queueing is small |
-| Connections | New connection per request by default; `-k` when "Reuse connections" is ticked | Same | Same |
-| Client efficiency | Single-threaded C | Single Python process (one core, GIL) | Multi-core Go, the most efficient of the three |
+| Install | Nothing (`aiohttp` from the code env) | `ab` on the DSS host's `PATH` | Single binary on the DSS host (`PATH` or "vegeta path") |
+| Load model | Closed loop, or open loop at a target rate | Closed loop | Open loop at a fixed rate (closed loop only for the concurrency ramp) |
+| Latency resolution | Sub-millisecond, p50 to p99.9 | Integer milliseconds, coarse percentile table | Nanosecond-level, p50 to p99.9 |
+| Latency basis in open loop | From the *intended* send time (corrects coordinated omission); service time reported separately | n/a | From the actual send time. Workers scale up as needed, so client-side queueing is small |
+| Connections | New connection per request by default; reused when "Reuse connections" is ticked | Same (`-k` when reuse is ticked) | Same |
+| Client efficiency | Single Python process (one core, GIL) | Single-threaded C | Multi-core Go, the most efficient of the three |
 | Run length | Exactly `Requests` | Exactly `Requests` | About `Requests`: runs for Requests / rate seconds |
-| Client-overload warning | No | Yes (reports when the sender fell behind schedule) | No |
+| Client-overload warning | Yes (reports when the sender fell behind schedule) | No | No |
 
 ### Strengths
 
-- **Apache Bench:** familiar, ubiquitous, and the baseline most teams already know. Exact request count. Good for a quick, rough "how many requests per second can it handle" check.
 - **Python (asyncio):** nothing to install, so it works everywhere the plugin's code env does. Supports both closed loop and open loop. Open loop latency counts queueing, so it shows what a real client would experience when the node falls behind. Warns when the generator itself is the bottleneck.
+- **Apache Bench:** familiar, ubiquitous, and the baseline most teams already know. Exact request count. Good for a quick, rough "how many requests per second can it handle" check.
 - **vegeta:** the most accurate and efficient client for fixed-rate tests, and the best choice for high rates because it uses all cores. Gives a full latency distribution at nanosecond resolution.
 
 ### When to use which
