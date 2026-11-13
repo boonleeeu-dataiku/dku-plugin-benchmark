@@ -251,13 +251,14 @@ class MyRunnable(Runnable):
             results = pd.read_csv(output_path)
             scat  = results.plot.scatter('Percentage served', 'Time in ms')
             scat.set_xlabel('Requests ranked from fastest to slowest (% of all requests)'); scat.set_ylabel('Response time (ms)')
-            scat.set_title('How long each request took, fastest to slowest')
+            scat.set_title('How long each request took, fastest to slowest'); scat.set_yscale('log')
+            scat.set_ylabel('Response time (ms, log scale)')
             fig = scat.get_figure()
             fig.savefig(figure_path)
 
             # Turn plot into html
             data_uri = base64.b64encode(open(figure_path, 'rb').read()).decode('utf-8').replace('\n', '')
-            img_tag = '<img src="data:image/png;base64,{0}">'.format(data_uri)
+            img_tag = '<img alt="Response time of each request, ranked from fastest to slowest" src="data:image/png;base64,{0}">'.format(data_uri)
             ab_main = bc.parse_ab_text(text_output.decode('utf-8'))
             main_rps = ab_main.get('rps')
             main_failed = ab_main.get('failed')
@@ -292,6 +293,8 @@ class MyRunnable(Runnable):
                    "gen_bound": any(st.get('gen_bound') for st in ramp), "failed_step": ramp_stop == 'errors',
                    "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop}
             ctx["repeat"] = repeat
+            if not use_python and ab_main.get('failed'):
+                ctx["main_errors"] = {"failed": ab_main['failed'], "non_2xx": ab_main.get('non_2xx') or 0}
             ctx["node_cpu_by_c"] = node_cpu_by_c
             ctx["cores"] = cores if self.config.get('collector') == 'ssh' else None
             if open_loop and py_result:
@@ -487,10 +490,11 @@ class MyRunnable(Runnable):
             fig, ax = plt.subplots(figsize=(6, 4))
             ax.plot([100.0 * (i + 1) / len(lat) for i in range(len(lat))], lat)
             ax.set_xlabel('Requests ranked from fastest to slowest (% of all requests)'); ax.set_ylabel('Response time (ms)')
-            ax.set_title('How long each request took, fastest to slowest')
+            ax.set_title('How long each request took, fastest to slowest'); ax.set_yscale('log')
+            ax.set_ylabel('Response time (ms, log scale)')
             fig.savefig(figure_path); plt.close(fig)
             data_uri = base64.b64encode(open(figure_path, 'rb').read()).decode('utf-8').replace('\n', '')
-            html += '<img src="data:image/png;base64,{0}">'.format(data_uri)
+            html += '<img alt="Response time of each request, ranked from fastest to slowest" src="data:image/png;base64,{0}">'.format(data_uri)
         return html
 
     # ------------------------------------------------------------------
@@ -514,6 +518,7 @@ class MyRunnable(Runnable):
 
     def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end):
         import io
+        import os
         import base64
         import pandas as pd
         import matplotlib.pyplot as plt
@@ -544,13 +549,13 @@ class MyRunnable(Runnable):
                     continue
                 for ax in (ax1, ax2):
                     ax.axvspan(st['t_start'], st['t_end'], color='tab:blue' if i % 2 == 0 else 'tab:orange', alpha=0.08)
-                ax1.text((st['t_start'] + st['t_end']) / 2, 1.01, "c=%d" % st['concurrency'], fontsize=7, ha='center',
+                ax1.text((st['t_start'] + st['t_end']) / 2, 1.01 if i % 2 == 0 else 1.07, "c=%d" % st['concurrency'], fontsize=7, ha='center',
                          transform=ax1.get_xaxis_transform())
             ax1.set_ylabel('API node CPU use (%)'); ax2.set_ylabel('API node memory in use (MiB)'); ax2.set_xlabel('Time since the test started (seconds)')
-            ax1.legend(fontsize=7)
+            ax1.legend(fontsize=7); ax2.set_ylim(bottom=0)   # zero-based so a few MiB of noise does not look like a spike
             buf = io.BytesIO()
             fig.savefig(buf, format='png'); plt.close(fig)
-            html += '<img src="data:image/png;base64,{0}">'.format(base64.b64encode(buf.getvalue()).decode('utf-8'))
+            html += '<img alt="API node CPU and memory over time, with the main run and ramp steps marked" src="data:image/png;base64,{0}">'.format(base64.b64encode(buf.getvalue()).decode('utf-8'))
             html += "<p><i>Grey area = main run; blue and orange bands = ramp steps (c = concurrent requests). SSH: whole-host CPU/memory (MemTotal-MemAvailable). " \
                     "Kubernetes: pod usage from metrics-server (coarse resolution, CPU % relative to the pod limit/request).</i></p>"
 
@@ -559,7 +564,7 @@ class MyRunnable(Runnable):
             t = (cap or {}).get('target')
             html += "<h3>Ramp results (measured from outside the node)</h3>"
             html += br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
-            html += br.ramp_table_html(ramp, cap)
+            html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
             if ramp_stop:
                 html += "<p>Ramp stopped at concurrency %d because %s.</p>" % (ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
             if any(step.get('gen_bound') for step in ramp):

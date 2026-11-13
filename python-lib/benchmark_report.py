@@ -18,8 +18,20 @@ def _rps(v):
     return "n/a" if v is None else "%.0f" % v
 
 
+def _whole_ms(step):
+    """True when p50/p95/p99 are all whole milliseconds: Apache Bench only reports whole ms, so showing '10.0 ms'
+    would claim a precision the tool does not have."""
+    vals = [step.get(k) for k in ("p50", "p95", "p99") if step.get(k) is not None]
+    return bool(vals) and all(float(v).is_integer() for v in vals)
+
+
+def _pms(step, key):
+    v = step.get(key)
+    return "%.0f ms" % v if v is not None and _whole_ms(step) else _ms(v)
+
+
 def _pcts(step):
-    parts = ["%s %s" % (k, _ms(step.get(k))) for k in ("p50", "p95", "p99") if step.get(k) is not None]
+    parts = ["%s %s" % (k, _pms(step, k)) for k in ("p50", "p95", "p99") if step.get(k) is not None]
     return ", ".join(parts) if parts else "mean %s" % _ms(step.get("latency_ms"))
 
 
@@ -205,10 +217,17 @@ def _tail_lines(cap, inf, ctx):
     idle = cap.get("idle")
     if idle:
         lines.append(("info", "One request on its own typically (median) takes about %s." % _ms(idle.get("p50") or idle.get("latency_ms"))))
+    me = ctx.get("main_errors")
+    if me:
+        lines.append(("warn", "<b>%d requests in the main run failed or returned an HTTP error</b> (%d non-2xx). Apache "
+                              "Bench does not say which status codes; throughput and latency of that run include them."
+                              % (me["failed"], me["non_2xx"])))
     pk = (inf or {}).get("past_knee")
     if pk and pk.get("erratic"):
-        lines.append(("warn", "Throughput past the peak was erratic (a slow step was followed by a faster one), so "
-                              "results above the peak are unstable. Repeat the test to confirm."))
+        lines.append(("warn", "Throughput past the peak was not monotonic (a slow step was followed by a faster one), so "
+                              "do not size from results above the peak. If the same dip shows up in repeated runs it is "
+                              "real node behaviour (for example connection or queue limits), not noise; testing levels "
+                              "between the peak and the dip would locate the knee."))
     if ctx.get("gen_bound"):
         lines.append(("warn", "The load generator itself was close to saturation in some steps, so those results may "
                               "understate what the node can do."))
@@ -347,12 +366,12 @@ def main_rate_note_html(cap, rate, failed=None):
 # Ramp table and chart
 # ---------------------------------------------------------------------------
 
-def ramp_table_html(ramp, cap=None):
+def ramp_table_html(ramp, cap=None, gen_unit=None):
     labels = (cap or {}).get("labels", {})
     has_gen = any(s.get("gen_cpu_pct") is not None for s in ramp)
     head = ["Concurrent requests", "Requests/s", "Mean", "p50", "p95", "p99", "Failed"]
     if has_gen:
-        head.append("Load generator CPU")
+        head.append("Load generator CPU" + (" (%s)" % gen_unit if gen_unit else ""))
     has_node = any(s.get("node_cpu_avg") is not None for s in ramp)
     if has_node:
         head.append("API node CPU (measured)")
@@ -366,8 +385,8 @@ def ramp_table_html(ramp, cap=None):
             style = ' style="background:#fde8df;color:#111"'
         elif "peak" in note or "recommended" in note:
             style = ' style="background:#dff3ea;color:#111;font-weight:bold"'
-        cells = [str(s["concurrency"]), _rps(s.get("rps")), _ms(s.get("latency_ms")), _ms(s.get("p50")),
-                 _ms(s.get("p95")), _ms(s.get("p99")), str(s.get("failed", ""))]
+        cells = [str(s["concurrency"]), _rps(s.get("rps")), _ms(s.get("latency_ms")), _pms(s, "p50"),
+                 _pms(s, "p95"), _pms(s, "p99"), str(s.get("failed", ""))]
         if has_gen:
             cells.append("n/a" if s.get("gen_cpu_pct") is None else "%.0f%%" % s["gen_cpu_pct"])
         if has_node:
@@ -446,24 +465,28 @@ def cpu_details_html(inf, cores, main_concurrency=None, measured=False):
                  "figures; the estimate below is only derived from timings and can disagree with them.</b></p>")
     if 'cpu_pct_at_peak' in inf:
         est = inf['cpu_pct_at_peak']
-        body += ("<p>At peak throughput the node would be using about <b>%.0f%%</b> of its %s CPU cores "
-                 "(utilization law: throughput x time per request / cores)." % (est, cores))
         if est > 100:
-            body += (" A value above 100%% means the time per request includes waiting that is not CPU (network, "
-                     "connection setup) or the node has more than %s cores, so read it as an upper bound." % cores)
-        body += "</p>"
+            # Above 100% is not a CPU figure: the time per request includes waiting. Do not headline it.
+            body += ("<p>The utilization law (throughput x time per request / cores) gives %.0f%% of %s cores, which is "
+                     "above 100%%. That means the time per request includes waiting that is not CPU (network, connection "
+                     "setup) or the node has more than %s cores, so treat it as an upper bound, not a CPU figure; use "
+                     "the per-request CPU below.</p>" % (est, cores, cores))
+        else:
+            body += ("<p>At peak throughput the node would be using about <b>%.0f%%</b> of its %s CPU cores "
+                     "(utilization law: throughput x time per request / cores).</p>" % (est, cores))
         if 'cpu_pct_estimate' in inf and inf.get('main_beyond_knee'):
             body += ("<p>The main run used %s concurrent requests, past the peak, so its own figure (~%.0f%%) is not "
                      "representative; use the one above.</p>" % (main_concurrency, inf['cpu_pct_estimate']))
     else:
         body += "<p>Enter 'CPU cores of the API node' in the macro settings to get a CPU estimate.</p>"
     if 'implied_cpu_ms_per_request' in inf:
-        body += ("<p>If the node is saturated at the peak, each request needs about %.1f ms of CPU (cores / peak "
+        body += ("<p><b>If the node is saturated at the peak, each request needs about %.1f ms of CPU</b> (cores / peak "
                  "throughput)." % inf['implied_cpu_ms_per_request'])
         if inf['service_time_ms'] > inf['implied_cpu_ms_per_request']:
-            body += " That leaves about %.1f ms of the %.1f ms single-request time as waiting." % (
+            body += " That leaves about %.1f ms of the %.1f ms mean single-request time as waiting." % (
                 inf['service_time_ms'] - inf['implied_cpu_ms_per_request'], inf['service_time_ms'])
-        body += "</p>"
+        body += (" It can run somewhat above what SSH measurement shows, because the node is rarely fully saturated "
+                 "at the peak.</p>")
     body += "<p><i>This is inferred from timings from outside the node and assumes no other workload on it.</i></p>"
     return "<details><summary><b>Indicative CPU estimate</b> (%s, read with care)</summary>%s</details>" % (
         "from timings; measured CPU is reported separately" if measured else "black-box", body)

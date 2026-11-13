@@ -21,7 +21,7 @@ def test_summary_states_peak_recommendation_and_ceiling():
     assert "Peak throughput: about 698 requests/s" in t and "8 concurrent requests" in t
     assert "Recommended concurrency: 8" in t
     assert "Safe ceiling (tested): 8 concurrent requests" in t and "At 16 concurrent" in t
-    assert "erratic" in t  # c=16 slow, c=32 better
+    assert "not monotonic" in t  # c=16 slow, c=32 better
     assert "<" not in t  # plain text for the log
 
 
@@ -205,3 +205,27 @@ def test_recommended_line_wording_depends_on_collapse():
     assert "going higher makes things worse" in _text(collapsed, None, {})
     flat = bc.analyze_capacity([s for s in RUN2P if s["concurrency"] <= 8])
     assert "going higher only adds waiting" in _text(flat, None, {})
+
+
+def test_ab_whole_ms_are_not_shown_with_false_decimals():
+    ab = [dict(s, p50=float(round(s["p50"])), p95=float(round(s["p95"])), p99=float(round(s["p99"]))) for s in RUN2P]
+    tbl = br.ramp_table_html(ab, None)
+    assert ">28 ms<" in tbl and ">28.0 ms<" not in tbl   # p99 at c=8 is a whole number of ms
+    assert ">10.5 ms<" in br.ramp_table_html(RUN2P, None)  # real decimals are kept
+
+
+def test_ramp_table_names_the_generator_cpu_unit():
+    assert "Load generator CPU (of one core)" in br.ramp_table_html(RUN2P, None, "of one core")
+
+
+def test_ab_main_run_errors_surface_in_summary():
+    cap = bc.analyze_capacity(RUN2P)
+    t = _text(cap, None, {"main_errors": {"failed": 10, "non_2xx": 10}})
+    assert "10 requests in the main run failed" in t
+
+
+def test_cpu_estimate_above_100_is_not_headlined():
+    inf = bc.infer_utilization(RUN2P, 277, 2, 32)
+    inf["cpu_pct_at_peak"] = 189
+    cpu = br.cpu_details_html(inf, 2, 32)
+    assert "about <b>189%</b>" not in cpu and "above 100%" in cpu and "mean single-request time" in cpu
