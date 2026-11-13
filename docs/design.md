@@ -25,7 +25,7 @@ The order follows the decisions a user makes: what to test (target), how to load
 
 ## Closed vs open loop
 
-Closed loop (N workers, each waits for its response) measures capacity but a slow server slows the sender and hides overload. Open loop (fixed arrival rate) shows queueing, latency and errors at a given load. Only vegeta offers open loop. The ramp is always closed loop, because its job is to find capacity.
+Closed loop (N workers, each waits for its response) measures capacity but a slow server slows the sender and hides overload. Open loop (fixed arrival rate) shows queueing, latency and errors at a given load. Only vegeta offers open loop; the Python generator is closed loop only by design. The ramp is always closed loop, because its job is to find capacity.
 
 ## Code layout
 

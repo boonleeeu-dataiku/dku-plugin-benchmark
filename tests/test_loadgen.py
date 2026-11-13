@@ -20,9 +20,9 @@ def test_percentile():
 
 
 def test_summarize_counts_failures_separately():
-    recs = [{"latency_ms": 10.0, "service_ms": 10.0, "lag_ms": 0.0, "ok": True, "error": None},
-            {"latency_ms": 30.0, "service_ms": 30.0, "lag_ms": 0.0, "ok": True, "error": None},
-            {"latency_ms": 999.0, "service_ms": 999.0, "lag_ms": 0.0, "ok": False, "error": "HTTP 500"}]
+    recs = [{"latency_ms": 10.0, "ok": True, "error": None},
+            {"latency_ms": 30.0, "ok": True, "error": None},
+            {"latency_ms": 999.0, "ok": False, "error": "HTTP 500"}]
     s = lg.summarize(recs, 2.0, "closed", concurrency=2)
     assert s["total"] == 3 and s["failed"] == 1 and s["errors"] == {"HTTP 500": 1}
     assert s["latency_ms"] == 20.0 and s["max_ms"] == 30.0
@@ -88,18 +88,12 @@ def test_new_connection_per_request_by_default(server):
         _Handler.do_POST = orig
 
 
-def test_open_loop_respects_rate(server):
-    s = lg.run_load(server, "{}", n=30, concurrency=1, rate=100)
-    assert s["mode"] == "open" and s["failed"] == 0
-    assert 0.25 <= s["wall_s"] < 0.6  # 30 requests at 100/s ~ 0.3s
-
-
-def test_open_loop_includes_queueing_delay(server):
-    # Server handles ~1 request per 100ms at a time only if serialized; make it slow
-    # relative to the rate so intended-time latency must exceed service time.
-    _Handler.delay = 0.1
-    s = lg.run_load(server, "{}", n=10, concurrency=1, rate=1000)
-    assert s["latency_ms"] >= s["service_percentiles_ms"][50] * 0.9
+def test_python_generator_is_closed_loop_only(server):
+    # open loop (a fixed rate) is vegeta only: the Python generator takes no rate
+    with pytest.raises(TypeError):
+        lg.run_load(server, "{}", n=5, concurrency=1, rate=100)
+    s = lg.run_load(server, "{}", n=5, concurrency=1)
+    assert s["mode"] == "closed" and s["target_rate"] is None and s["generator"] == "python"
 
 
 def test_http_errors_are_failures(server):
@@ -178,8 +172,8 @@ def test_parse_vegeta_json():
     assert records[2]["error"] == "HTTP 503"
     assert records[3]["error"].startswith("dial tcp")
     assert abs(wall - 1.501) < 1e-6  # first send -> last send + its latency
-    s = lg.summarize(records, wall, "open", target_rate=2, generator="vegeta", intended_basis=False)
-    assert s["failed"] == 2 and s["latency_ms"] == 20.0 and s["intended_basis"] is False
+    s = lg.summarize(records, wall, "open", target_rate=2, generator="vegeta")
+    assert s["failed"] == 2 and s["latency_ms"] == 20.0 and s["mode"] == "open"
 
 
 def test_vegeta_attack_args():

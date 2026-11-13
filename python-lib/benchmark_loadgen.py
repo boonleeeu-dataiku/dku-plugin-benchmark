@@ -1,12 +1,7 @@
-"""Pure-Python asyncio load generator (no external binary needed).
+"""Pure-Python asyncio load generator (no external binary needed), plus the vegeta and Apache Bench runners.
 
-Two modes:
-  * closed loop  - `concurrency` workers, each sends its next request as soon as
-                   the previous one completes (same model as Apache Bench).
-  * open loop    - requests are scheduled at a fixed `rate` (req/s) regardless of
-                   how fast the server answers. Latency is measured from the
-                   *intended* send time, so a slow server cannot hide queueing
-                   delay (this corrects "coordinated omission").
+The Python generator is closed loop only: `concurrency` workers, each sends its next request as soon as the
+previous one completes (same model as Apache Bench). Open loop (a fixed request rate) is vegeta only.
 
 aiohttp is imported lazily so the statistics helpers can be unit-tested without it.
 """
@@ -20,16 +15,12 @@ import subprocess
 import time
 from datetime import datetime
 
-# Client-side scheduling lag above this (ms, p99) means the load generator itself
-# could not keep up, so latencies include client delay.
-CLIENT_LAG_WARN_MS = 5.0
 # Generator is considered saturated above this share of its CPU budget (one core for the single-threaded
 # python generator, all cores for vegeta) or when its event loop wakes up this late. The lag limit is generous on
 # purpose: a few ms of lag is ordinary OS scheduling jitter on a busy host and says nothing about saturation.
 GENERATOR_CPU_WARN_PCT = 80.0
 LOOP_LAG_WARN_MS = 20.0
 LOOP_PROBE_INTERVAL_S = 0.005
-MAX_OPEN_LOOP_CONNECTIONS = 1000
 
 
 # --------------------------------------------------------------------------
@@ -62,9 +53,8 @@ def generator_load(cpu_s, wall_s, cpu_budget_cores=1.0, loop_lag_p99_ms=None):
     return {"generator_cpu_pct": pct, "loop_lag_p99_ms": loop_lag_p99_ms, "generator_bound": bound}
 
 
-def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generator="python", intended_basis=True,
-              gen_load=None):
-    """records: list of dicts(latency_ms, service_ms, lag_ms, ok, error).
+def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generator="python", gen_load=None):
+    """records: list of dicts(latency_ms, ok, error[, body]).
 
     Latency stats use successful requests only; failures are counted separately.
     """
@@ -78,11 +68,8 @@ def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generat
             if r.get("body") and r["error"] not in error_samples:
                 error_samples[r["error"]] = r["body"]
     lat = sorted(r["latency_ms"] for r in ok)
-    svc = sorted(r["service_ms"] for r in ok)
-    lag = sorted(r["lag_ms"] for r in records)
     out = {
         "generator": generator,
-        "intended_basis": intended_basis,  # latency measured from intended (True) or actual (False) send time
         "mode": mode,
         "total": total,
         "failed": total - len(ok),
@@ -96,13 +83,9 @@ def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generat
         "min_ms": lat[0] if lat else None,
         "max_ms": lat[-1] if lat else None,
         "percentiles_ms": {p: percentile(lat, p) for p in (50, 75, 90, 95, 99, 99.9)},
-        "service_percentiles_ms": {p: percentile(svc, p) for p in (50, 95, 99)},
-        "lag_p99_ms": percentile(lag, 99) if lag else None,
-        "lag_max_ms": lag[-1] if lag else None,
         "sorted_latencies_ms": lat,
     }
     out.update(gen_load or {"generator_cpu_pct": None, "loop_lag_p99_ms": None, "generator_bound": False})
-    out["client_saturated"] = bool(out["lag_p99_ms"] is not None and out["lag_p99_ms"] > CLIENT_LAG_WARN_MS)
     return out
 
 
@@ -118,7 +101,7 @@ def _body_snippet(raw, limit=ERROR_BODY_LIMIT):
     return (text[:limit] + "...") if len(text) > limit else (text or None)
 
 
-async def _one_request(session, url, body, headers, intended, records):
+async def _one_request(session, url, body, headers, records):
     start = time.perf_counter()
     ok, error, err_body = True, None, None
     try:
@@ -132,19 +115,17 @@ async def _one_request(session, url, body, headers, intended, records):
     except Exception as e:  # connection reset, refused, ...
         ok, error = False, type(e).__name__
     end = time.perf_counter()
-    records.append({"latency_ms": (end - intended) * 1000.0,
-                    "service_ms": (end - start) * 1000.0,
-                    "lag_ms": (start - intended) * 1000.0,
+    records.append({"latency_ms": (end - start) * 1000.0,
                     "ok": ok, "error": error, "body": err_body})
 
 
-async def _run(url, body, n, concurrency, rate, api_key, timeout_s, keep_alive, duration_s=None, verify_ssl=True):
+async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, duration_s=None, verify_ssl=True):
     import aiohttp
 
     headers = {"Content-Type": "application/json"}
     if api_key:  # same as ab -A key: (API key as basic-auth user, empty password)
         headers["Authorization"] = "Basic " + base64.b64encode((api_key + ":").encode("utf-8")).decode("ascii")
-    limit = MAX_OPEN_LOOP_CONNECTIONS if rate else max(1, int(concurrency))
+    limit = max(1, int(concurrency))
     # ssl=False skips certificate verification (self-signed / internal CA); None keeps aiohttp's default (verify)
     connector = aiohttp.TCPConnector(limit=limit, force_close=not keep_alive, ssl=None if verify_ssl else False)
     timeout = aiohttp.ClientTimeout(total=timeout_s)
@@ -160,55 +141,40 @@ async def _run(url, body, n, concurrency, rate, api_key, timeout_s, keep_alive, 
     probe_task = asyncio.ensure_future(probe())
     async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
         t_start = time.perf_counter()
-        if rate:
-            tasks = []
-            for i in range(n):
-                intended = t_start + i / float(rate)
-                delay = intended - time.perf_counter()
-                if delay > 0:
-                    await asyncio.sleep(delay)
-                tasks.append(asyncio.ensure_future(
-                    _one_request(session, url, body, headers, intended, records)))
-            await asyncio.gather(*tasks)
-        else:
-            counter = {"next": 0}
-            deadline = (t_start + duration_s) if duration_s else None
+        counter = {"next": 0}
+        deadline = (t_start + duration_s) if duration_s else None
 
-            async def worker():
-                # duration_s: keep sending until the time is up (n ignored); otherwise send exactly n requests
-                while (time.perf_counter() < deadline) if deadline else (counter["next"] < n):
-                    counter["next"] += 1
-                    now = time.perf_counter()
-                    await _one_request(session, url, body, headers, now, records)
+        async def worker():
+            # duration_s: keep sending until the time is up (n ignored); otherwise send exactly n requests
+            while (time.perf_counter() < deadline) if deadline else (counter["next"] < n):
+                counter["next"] += 1
+                await _one_request(session, url, body, headers, records)
 
-            await asyncio.gather(*[worker() for _ in range(max(1, int(concurrency)))])
+        await asyncio.gather(*[worker() for _ in range(max(1, int(concurrency)))])
         wall = time.perf_counter() - t_start
     probe_task.cancel()
     return records, wall, sorted(lags)
 
 
-def run_load(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60, keep_alive=False, duration_s=None,
+def run_load(url, body, n, concurrency, api_key=None, timeout_s=60, keep_alive=False, duration_s=None,
              verify_ssl=True):
-    """Run the load and return the summarize() dict. rate falsy/0 -> closed loop.
+    """Run the closed-loop load and return the summarize() dict.
 
-    duration_s (closed loop only): run for this many seconds instead of n requests.
+    duration_s: run for this many seconds instead of n requests.
 
     keep_alive False (default): a new TCP connection for every request.
     """
-    rate = float(rate) if rate else None
     loop = asyncio.new_event_loop()
     cpu0, t0 = time.process_time(), time.perf_counter()
     try:
         records, wall, lags = loop.run_until_complete(
-            _run(url, body, int(n), concurrency, rate, api_key, timeout_s, keep_alive,
-                 None if rate else duration_s, verify_ssl))
+            _run(url, body, int(n), concurrency, api_key, timeout_s, keep_alive, duration_s, verify_ssl))
     finally:
         loop.close()
     # process_time covers all threads of this process (a background collector adds a little).
     gen = generator_load(time.process_time() - cpu0, time.perf_counter() - t0, 1.0,
                          percentile(lags, 99) if lags else None)
-    return summarize(records, wall, "open" if rate else "closed",
-                     concurrency=None if rate else int(concurrency), target_rate=rate, gen_load=gen)
+    return summarize(records, wall, "closed", concurrency=int(concurrency), gen_load=gen)
 
 
 # --------------------------------------------------------------------------
@@ -304,8 +270,7 @@ def parse_vegeta_json(text):
                 body = _body_snippet(base64.b64decode(r["body"]))
             except Exception:
                 body = None
-        records.append({"latency_ms": lat_ms, "service_ms": lat_ms, "lag_ms": 0.0, "ok": ok, "error": label,
-                        "body": body})
+        records.append({"latency_ms": lat_ms, "ok": ok, "error": label, "body": body})
         if r.get("timestamp"):
             t = _parse_ts(r["timestamp"])
             first = t if first is None else min(first, t)
@@ -342,4 +307,4 @@ def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60,
     records, wall = parse_vegeta_json(out)
     gen = generator_load(cpu_s, attack_wall, float(os.cpu_count() or 1)) if cpu_s is not None else None
     return summarize(records, wall, "open" if rate else "closed", concurrency=None if rate else int(concurrency),
-                     target_rate=rate, generator="vegeta", intended_basis=False, gen_load=gen)
+                     target_rate=rate, generator="vegeta", gen_load=gen)

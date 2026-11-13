@@ -153,7 +153,7 @@ class MyRunnable(Runnable):
             if generator == 'vegeta':
                 return lg.run_vegeta(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, cwd, vegeta_path,
                                       ramp_seconds=duration_s or 3, keep_alive=keep_alive, verify_ssl=verify_ssl)
-            return lg.run_load(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, keep_alive, duration_s, verify_ssl)
+            return lg.run_load(req_url, json.dumps(data), n, c, api_key, timeout_s, keep_alive, duration_s, verify_ssl)
 
         # Start the agentless collectors (if any) before the ramp, so they cover the ramp steps and the main run
         collectors = self._build_collectors(bc)
@@ -462,13 +462,9 @@ class MyRunnable(Runnable):
         html += "<tr><td>%d</td><td>%d</td><td>%.2f</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr></table>" % (
             r['total'], r['failed'], r['wall_s'], fmt(r['rps']), fmt(r['latency_ms']),
             fmt(r['min_ms']), fmt(r['max_ms']))
-        label = "Latency from intended send time" if (r['mode'] == 'open' and r['intended_basis']) else "Latency"
-        html += "<h3>%s percentiles (successful requests)</h3><table border='1' cellpadding='4'><tr>" % label
+        html += "<h3>Latency percentiles (successful requests)</h3><table border='1' cellpadding='4'><tr>"
         html += "".join("<th>p%s</th>" % p for p in r['percentiles_ms'])
         html += "</tr><tr>" + "".join("<td>%s ms</td>" % fmt(v) for v in r['percentiles_ms'].values()) + "</tr></table>"
-        if r['mode'] == 'open' and r['intended_basis']:
-            html += "<p>Service time only (excluding queueing before send): " + ", ".join(
-                "p%s %s ms" % (p, fmt(v)) for p, v in r['service_percentiles_ms'].items()) + "</p>"
         if r['errors']:
             html += "<h3>Errors</h3><pre>" + "\n".join(
                 "%s: %d" % (html_escape(str(k)), v) for k, v in r['errors'].items()) + "</pre>"
@@ -478,7 +474,7 @@ class MyRunnable(Runnable):
             samples = r.get('error_samples') or {}
             if samples:
                 html += "<h3>First error response body</h3><pre>" + "\n".join(
-                    "%s: %s" % (k, html_escape(v)) for k, v in samples.items()) + "</pre>"
+                    "%s: %s" % (html_escape(str(k)), html_escape(v)) for k, v in samples.items()) + "</pre>"
         if r['failed'] == r['total']:
             html += "<p><b>Warning:</b> every request failed, so the latency and requests/s figures are not meaningful.</p>"
         if r.get('generator_bound'):
@@ -486,10 +482,6 @@ class MyRunnable(Runnable):
                      "capped by the generator and latencies include client-side delay. The server's real capacity is "
                      "likely higher than measured. Lower the rate/concurrency, run from a less loaded host, or use "
                      "vegeta.</p>")
-        if r['client_saturated']:
-            html += ("<p><b>Warning:</b> the load generator could not keep to its schedule (p99 send delay %.1f ms, "
-                     "max %.1f ms). Latencies include client-side delay; lower the rate/concurrency or run from a "
-                     "less loaded host.</p>" % (r['lag_p99_ms'], r['lag_max_ms']))
         lat = r['sorted_latencies_ms']
         if lat:
             fig, ax = plt.subplots(figsize=(6, 4))

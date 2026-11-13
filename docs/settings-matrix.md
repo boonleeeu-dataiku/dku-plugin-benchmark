@@ -16,22 +16,22 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 
 ## 2. Generator × loop type (main run)
 
-| Setting | Python closed | Python open | ab closed | ab open | vegeta closed | vegeta open |
-|---|---|---|---|---|---|---|
-| Available? | ✅ | ❌ never (`target_rate` is forced to `None`) | ✅ | ❌ | ✅ (Target rate = 0) | ✅ (Target rate > 0) |
-| `num_requests` | ✅ exact N | – | ✅ `-n` | – | ❌ | ❌ |
-| `concurrency` | ✅ workers | – | ✅ `-c` | – | ✅ workers | ❌ unused, but still shown and mandatory |
-| `run_seconds` | ❌ | – | ❌ | – | ✅ | ✅ |
-| `target_rate` | ❌ | – | ❌ | – | ❌ (0) | ✅ |
-| `repeat_runs` | ❌ (forced 1) | – | ❌ | – | ✅ | ✅ |
-| `request_timeout` | ✅ | – | ❌ (ab default) | – | ✅ | ✅ |
-| `verify_ssl` | ✅ | – | ❌ ab never verifies (checkbox hidden) | – | ✅ `-insecure` | ✅ |
-| `vegeta_path` | ❌ | – | ❌ | – | ✅ | ✅ |
-| Latency measured from | send time | – | send time | – | actual send time | actual send time (no coordinated-omission correction) |
-| Generator CPU / saturation check | ✅ one core + event-loop lag | – | ✅ one core (not on Windows) | – | ✅ all cores (not on Windows) | ✅ |
-| Percentiles | exact, all requests | – | ab's table, whole ms | – | exact | exact |
+| Setting | Python | ab | vegeta closed | vegeta open |
+|---|---|---|---|---|
+| Loop type | closed only (by design) | closed only | ✅ (Target rate = 0) | ✅ (Target rate > 0) |
+| `num_requests` | ✅ exact N | ✅ `-n` | ❌ | ❌ |
+| `concurrency` | ✅ workers | ✅ `-c` | ✅ workers | ❌ unused, but still shown and mandatory |
+| `run_seconds` | ❌ | ❌ | ✅ | ✅ |
+| `target_rate` | ❌ | ❌ | ❌ (0) | ✅ |
+| `repeat_runs` | ❌ (forced 1) | ❌ | ✅ | ✅ |
+| `request_timeout` | ✅ | ❌ (ab default) | ✅ | ✅ |
+| `verify_ssl` | ✅ | ❌ ab never verifies (checkbox hidden) | ✅ `-insecure` | ✅ |
+| `vegeta_path` | ❌ | ❌ | ✅ | ✅ |
+| Latency measured from | request start | request start | actual send time | actual send time |
+| Generator CPU / saturation check | ✅ one core + event-loop lag | ✅ one core (not on Windows) | ✅ all cores (not on Windows) | ✅ |
+| Percentiles | exact, all requests | ab's table, whole ms | exact | exact |
 
-- Python and ab only do closed loop. Only vegeta does open loop.
+- The Python generator is closed loop only by design, and ab is closed loop only. Only vegeta does open loop.
 - The ramp is always closed loop. In an open-loop run the ramp still runs closed loop, and the main-run note is a rate note instead of a concurrency note.
 
 ## 3. Ramp on vs off (all generators)
@@ -64,4 +64,3 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 1. **Kubernetes sampling is coarse.** metrics-server refreshes about every 15 s (the collector keeps one sample per refresh and ignores repeated readings), so a 5 s ramp step often has no sample and gets no CPU figure. Raise the ramp step duration to 20 s or more.
 2. **Kubernetes cores are computed but not used for per-request CPU.** Only SSH passes `cores` into that part of the report.
 3. **In an open-loop run, Concurrency is still shown and mandatory**, although it is ignored.
-4. **The Python generator cannot do open loop**, although `run_load` supports a rate. The runnable blocks it.
