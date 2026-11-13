@@ -27,6 +27,7 @@ See [Reading the report](#reading-the-report).
 | Load generator | Python (asyncio) (default), Apache Bench or vegeta. See [Load generators](#load-generators) |
 | Concurrency | Number of simultaneous requests (default 10) |
 | Target rate | Python and vegeta. Requests per second for an open-loop run. Python: empty or 0 means closed loop. vegeta: required (it runs for Requests / rate seconds) |
+| Verify SSL certificate | Shown for https URLs, default on. Untick to test an endpoint with a self-signed or internal-CA certificate. Applies to Python (aiohttp) and vegeta (`-insecure`). Apache Bench never verifies certificates, so it is unaffected. With verification on, a self-signed certificate shows up as failed requests with a certificate error and a tip in the report. The test conditions record whether the certificate was verified |
 | Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive |
 | Request timeout | Python and vegeta. Per-request timeout in seconds (default 60) |
 | vegeta path | vegeta only. Optional full path to the binary if it is not on the DSS host's `PATH` |

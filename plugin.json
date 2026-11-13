@@ -1,6 +1,6 @@
 {
     "id": "benchmark",
-    "version": "0.6.0",
+    "version": "0.6.1",
     "meta": {
         "label": "Benchmark",
         "description": "Evaluate an API endpoint speed and sucess rate using Apache Bench, a built-in Python load generator or vegeta.",

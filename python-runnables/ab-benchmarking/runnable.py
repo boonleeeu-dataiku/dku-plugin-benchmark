@@ -49,6 +49,12 @@ class MyRunnable(Runnable):
         for noisy in ('matplotlib', 'asyncio', 'PIL'):
             logging.getLogger(noisy).setLevel(logging.WARNING)
         logger = logging.getLogger(__name__)
+        logger.info("SETTINGS RECEIVED (plugin %s): load_generator=%r infer_utilization=%r show_advanced=%r "
+                    "ramp_max_concurrency=%r ramp_step_seconds=%r latency_target_ms=%r concurrency=%r num_requests=%r",
+                    self._plugin_version(), self.config.get('load_generator'), self.config.get('infer_utilization'),
+                    self.config.get('show_advanced'), self.config.get('ramp_max_concurrency'),
+                    self.config.get('ramp_step_seconds'), self.config.get('latency_target_ms'),
+                    self.config.get('concurrency'), self.config.get('num_requests'))
 
         generator = self.config.get('load_generator', 'python')
         use_python = generator in ('python', 'vegeta')  # generators returning a lg.summarize() dict
@@ -106,6 +112,10 @@ class MyRunnable(Runnable):
         req_url = url + "/public/api/v1/" + service + "/" + endpoint + "/" + endpoints[endpoint_type]
 
         keep_alive = bool(self.config.get('keep_alive', False))
+        is_https = req_url.lower().startswith('https')
+        verify_ssl = bool(self.config.get('verify_ssl', True))
+        if is_https and not verify_ssl:
+            logger.warning("SSL certificate verification is OFF for this test (generator: %s)", self.config.get('load_generator', 'python'))
 
         def build_ab_args(n, c, csv_path=None, duration=None):
             # Argument list (no shell, so config values cannot inject commands)
@@ -139,8 +149,8 @@ class MyRunnable(Runnable):
         def run_generator(n, c, rate, duration_s=None):
             if generator == 'vegeta':
                 return lg.run_vegeta(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, cwd, vegeta_path,
-                                      ramp_seconds=duration_s or 3, keep_alive=keep_alive)
-            return lg.run_load(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, keep_alive, duration_s)
+                                      ramp_seconds=duration_s or 3, keep_alive=keep_alive, verify_ssl=verify_ssl)
+            return lg.run_load(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, keep_alive, duration_s, verify_ssl)
 
         def ramp_step(c, seconds):
             """One fixed-duration closed-loop run (same duration for every generator) -> dict(rps, latency_ms, failed)."""
@@ -197,6 +207,8 @@ class MyRunnable(Runnable):
             # Generate plot and save it
             results = pd.read_csv(output_path)
             scat  = results.plot.scatter('Percentage served', 'Time in ms')
+            scat.set_xlabel('Requests ranked from fastest to slowest (% of all requests)'); scat.set_ylabel('Response time (ms)')
+            scat.set_title('How long each request took, fastest to slowest')
             fig = scat.get_figure()
             fig.savefig(figure_path)
 
@@ -220,6 +232,17 @@ class MyRunnable(Runnable):
                    "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop}
             summary_html = br.capacity_summary_html(cap, inferred, ctx)
             logger.info(br.capacity_summary_text(cap, inferred, ctx))
+        else:
+            if use_python:
+                pc = py_result['percentiles_ms']
+                main = {"rps": py_result['rps'], "p50": pc[50], "p95": pc[95], "p99": pc[99],
+                        "failed": py_result['failed'], "total": py_result['total']}
+            else:
+                ab_text = text_output.decode('utf-8')
+                main = dict(bc.parse_ab_text(ab_text), **bc.parse_ab_details(ab_text))
+            lines = br.single_run_lines(main, target_ms, target_pct, concurrency, bool(target_rate), target_rate)
+            summary_html = br.single_run_summary_html(lines)
+            logger.info(br.single_run_summary_text(lines))
 
         conditions = [
             ("Date (UTC)", time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())),
@@ -227,13 +250,17 @@ class MyRunnable(Runnable):
             ("Target", req_url),
             ("Load generator", {"python": "Python (asyncio)", "vegeta": "vegeta", "ab": "Apache Bench"}.get(generator, generator)),
             ("Load generator host", "%s (%s CPU cores)" % (platform.node(), os.cpu_count())),
+            ("Load generator usage (main run)", self._generator_usage_text(py_result)),
             ("Connections", "reused (keep-alive)" if keep_alive else "new TCP connection per request"),
+            ("SSL certificate", None if not is_https else (
+                "not checked by Apache Bench (ab never verifies it)" if generator == 'ab' else
+                "verified" if verify_ssl else "NOT verified (verification turned off)")),
             ("Request payload", "%d bytes" % len(json.dumps(data))),
             ("Request timeout", "%s s" % timeout_s if generator != 'ab' else None),
             ("Main run", ("%s requests at %s req/s (open loop)" % (num_requests, target_rate)) if target_rate
                          else "%s requests, concurrency %s (closed loop)" % (num_requests, concurrency)),
             ("Ramp", ("%s s per step after a %s s warm-up, up to concurrency %s; stopped: %s" % (
-                step_s, RAMP_WARMUP_S, max_c, bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled"),
+                step_s, RAMP_WARMUP_S, max_c, bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Infer CPU from a concurrency ramp' is off)"),
             ("Latency target", ("p%d <= %g ms" % (target_pct, float(target_ms))) if target_ms else None),
             ("API node CPU cores (entered)", self.config.get('cpu_cores')),
         ]
@@ -242,19 +269,35 @@ class MyRunnable(Runnable):
         util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end)
 
         # Return HTML: answer first, then the details
-        return (summary_html + report_html + br.main_run_note_html(cap, concurrency) + util_html
+        return (summary_html + report_html + (br.main_run_note_html(cap, concurrency) if cap else br.no_peak_note_html()) + util_html
                 + br.legend_html() + br.conditions_html(conditions))
 
     @staticmethod
     def _plugin_version():
+        """Version from plugin.json. DSS may not expose __file__ for runnables, so also try the plugin's
+        python-lib folder on sys.path and the working directory. Returns None (and logs) if not found."""
         import json
         import os
+        import sys
+        roots = []
         try:
-            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'plugin.json')
-            with open(path) as f:
-                return json.load(f).get('version')
-        except Exception:
-            return None
+            roots.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+        except NameError:
+            pass
+        roots += [os.path.join(p, '..') for p in sys.path if p.rstrip('/').endswith('python-lib')]
+        roots += [os.getcwd(), os.path.join(os.getcwd(), '..', '..')]
+        for root in roots:
+            try:
+                with open(os.path.join(root, 'plugin.json')) as f:
+                    version = json.load(f).get('version')
+                if version:
+                    return version
+            except Exception:
+                continue
+        import logging
+        logging.getLogger(__name__).warning("Could not read the plugin version from plugin.json (looked in %s)",
+                       [os.path.abspath(r) for r in roots])
+        return None
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -300,6 +343,18 @@ class MyRunnable(Runnable):
             parts.append("implied_cpu_ms_per_request=%.1f" % inf['implied_cpu_ms_per_request'])
         return "; ".join(parts)
 
+    @staticmethod
+    def _generator_usage_text(r):
+        """How busy the load generator was during the main run (shown in the test conditions)."""
+        import os
+        if not r or r.get('generator_cpu_pct') is None:
+            return None
+        unit = "of all %d cores" % (os.cpu_count() or 1) if r['generator'] == 'vegeta' else "of one core"
+        text = "CPU %.0f%% %s" % (r['generator_cpu_pct'], unit)
+        if r.get('loop_lag_p99_ms') is not None:
+            text += "; event-loop lag p99 %.1f ms" % r['loop_lag_p99_ms']
+        return text + (" (saturated, see warning)" if r.get('generator_bound') else " (not a limiting factor)")
+
     def _python_report_html(self, r, call_desc, figure_path):
         import base64
         import os
@@ -324,18 +379,15 @@ class MyRunnable(Runnable):
                 "p%s %s ms" % (p, fmt(v)) for p, v in r['service_percentiles_ms'].items()) + "</p>"
         if r['errors']:
             html += "<h3>Errors</h3><pre>" + "\n".join("%s: %d" % kv for kv in r['errors'].items()) + "</pre>"
+            if any(("ertificate" in k or "SSL" in k) for k in list(r['errors']) + list((r.get('error_samples') or {}).values())):
+                html += ("<p><b>Tip:</b> these look like SSL certificate errors. If the endpoint uses a self-signed or "
+                         "internal certificate, untick <b>Verify SSL certificate</b> and run again.</p>")
             samples = r.get('error_samples') or {}
             if samples:
                 html += "<h3>First error response body</h3><pre>" + "\n".join(
                     "%s: %s" % (k, html_escape(v)) for k, v in samples.items()) + "</pre>"
         if r['failed'] == r['total']:
             html += "<p><b>Warning:</b> every request failed, so the latency and requests/s figures are not meaningful.</p>"
-        if r.get('generator_cpu_pct') is not None:
-            unit = "of all %d cores" % (os.cpu_count() or 1) if r['generator'] == 'vegeta' else "of one core"
-            html += "<p>Load generator CPU: %.0f%% %s" % (r['generator_cpu_pct'], unit)
-            if r.get('loop_lag_p99_ms') is not None:
-                html += "; event-loop lag p99 %.1f ms" % r['loop_lag_p99_ms']
-            html += ".</p>"
         if r.get('generator_bound'):
             html += ("<p><b>Warning: generator-bound.</b> The load generator was close to saturated, so throughput may be "
                      "capped by the generator and latencies include client-side delay. The server's real capacity is "
@@ -349,7 +401,8 @@ class MyRunnable(Runnable):
         if lat:
             fig, ax = plt.subplots(figsize=(6, 4))
             ax.plot([100.0 * (i + 1) / len(lat) for i in range(len(lat))], lat)
-            ax.set_xlabel('Percentage served'); ax.set_ylabel('Time in ms')
+            ax.set_xlabel('Requests ranked from fastest to slowest (% of all requests)'); ax.set_ylabel('Response time (ms)')
+            ax.set_title('How long each request took, fastest to slowest')
             fig.savefig(figure_path); plt.close(fig)
             data_uri = base64.b64encode(open(figure_path, 'rb').read()).decode('utf-8').replace('\n', '')
             html += '<img src="data:image/png;base64,{0}">'.format(data_uri)
@@ -401,7 +454,7 @@ class MyRunnable(Runnable):
                 ax2.plot(g.t, g.mem_used_mb, label=node)
             for ax in (ax1, ax2):
                 ax.axvspan(ab_start, ab_end, color='grey', alpha=0.15)
-            ax1.set_ylabel('CPU %'); ax2.set_ylabel('Memory used (MiB)'); ax2.set_xlabel('seconds')
+            ax1.set_ylabel('API node CPU use (%)'); ax2.set_ylabel('API node memory in use (MiB)'); ax2.set_xlabel('Time since the test started (seconds)')
             ax1.legend(fontsize=7)
             buf = io.BytesIO()
             fig.savefig(buf, format='png'); plt.close(fig)

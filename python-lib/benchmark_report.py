@@ -127,6 +127,54 @@ def capacity_summary_text(cap, inf=None, ctx=None):
         "- " + re.sub(r"<[^>]+>", "", t).replace("&amp;", "&") for _, t in capacity_lines(cap, inf, ctx))
 
 
+def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None):
+    """Summary lines for a run without the ramp: what this one run showed, the latency-target verdict and
+    what is missing. main: dict(rps, p50, p95, p99, failed, total)."""
+    how = ("an open-loop rate of %s requests/s" % rate) if open_loop and rate else (
+        "%s concurrent requests" % concurrency if concurrency else "this run")
+    lines = [("info", "<b>Single run, not a capacity test.</b> This is one measurement at %s: about <b>%s requests/s</b> "
+                      "(%s)." % (how, _rps(main.get("rps")), _pcts(main)))]
+    if main.get("failed"):
+        lines.append(("warn", "%s of %s requests failed in this run." % (main["failed"], main.get("total", "?"))))
+    if target_ms:
+        key = "p%d" % target_percentile
+        value = main.get(key)
+        if value is None:
+            lines.append(("info", "Latency target (%s of %g ms): %s was not measured in this run." % (key, target_ms, key)))
+        elif value <= target_ms:
+            lines.append(("ok", "Latency target (%s response time of %g ms): <b>met</b> in this run (%s %s). This says "
+                                "nothing about higher concurrency." % (key, target_ms, key, _ms(value))))
+        else:
+            lines.append(("warn", "Latency target (%s response time of %g ms): <b>exceeded</b> in this run (%s %s). "
+                                  "Try a lower concurrency." % (key, target_ms, key, _ms(value))))
+    lines.append(("info", "Peak throughput, recommended concurrency and the safe ceiling are not available. Tick "
+                          "<b>Infer CPU from a concurrency ramp</b> to get them."))
+    return lines
+
+
+def single_run_summary_html(lines):
+    colors = {"ok": GREEN, "warn": VERMILLION, "info": GREY}
+    items = "".join('<li style="margin:6px 0;border-left:4px solid %s;padding-left:8px;list-style:none">%s</li>'
+                    % (colors[k], t) for k, t in lines)
+    return ('<div style="border:2px solid %s;border-radius:8px;padding:10px 16px;margin:8px 0">'
+            '<h2 style="margin:4px 0 8px 0">Run summary</h2><ul style="padding-left:0;margin:0">%s</ul></div>'
+            % (BLUE, items))
+
+
+def single_run_summary_text(lines):
+    import re
+    return "RUN SUMMARY (no ramp):\n" + "\n".join(
+        "- " + re.sub(r"<[^>]+>", "", t).replace("&amp;", "&") for _, t in lines)
+
+
+def no_peak_note_html():
+    """Shown under the main run when the ramp is off: explains why the tables and plot have no peak."""
+    return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">'
+            '<b>No peak value in this report.</b> Requests/s above is the average over this single run, and Max (ms) is '
+            'the slowest single response, not a throughput peak. A peak (and the recommended concurrency) needs the '
+            'concurrency ramp: tick <b>Infer CPU from a concurrency ramp</b> and run again.</p>' % GREY)
+
+
 def main_run_note_html(cap, main_concurrency):
     """Warn when the main run used a concurrency above the tested safe ceiling."""
     safe = cap.get("max_safe") if cap else None
@@ -179,7 +227,7 @@ def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95):
     xs = [s["concurrency"] for s in steps]
     fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(7, 5.6))
     ax1.plot(xs, [s["rps"] for s in steps], marker="o", color=BLUE, lw=2)
-    ax1.set_ylabel("Requests per second")
+    ax1.set_ylabel("Throughput (requests per second)")
     ax1.set_ylim(bottom=0)
     if cap:
         pk = cap["peak"]
@@ -200,7 +248,7 @@ def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95):
                      textcoords="offset points", xytext=(4, 4), fontsize=9, color=GREY)
     ax2.set_yscale("log")
     ax2.set_ylabel("Response time (ms, log scale)")
-    ax2.set_xlabel("Concurrent requests")
+    ax2.set_xlabel("Concurrency (requests in flight at the same time)")
     ax2.legend(fontsize=8, loc="upper left")
     ax2.set_xscale("log", base=2)
     ax2.set_xticks(xs)

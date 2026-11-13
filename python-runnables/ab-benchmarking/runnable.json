@@ -96,6 +96,14 @@
             "description":"Not necessary unless endpoint is protected by Basic Auth"
         },
         {
+            "name": "verify_ssl",
+            "label": "Verify SSL certificate",
+            "type": "BOOLEAN",
+            "defaultValue": true,
+            "description": "Shown for https URLs. Untick to test an endpoint with a self-signed or internal certificate. Apache Bench never verifies certificates, so this applies to Python and vegeta.",
+            "visibilityCondition": "model.url && model.url.indexOf('https') == 0"
+        },
+        {
             "name": "post_variables",
             "label": "JSON Payload to send to endpoint",
             "type": "TEXTAREA",
@@ -164,8 +172,7 @@
             "name": "latency_target_ms",
             "label": "Latency target (ms)",
             "type": "INT",
-            "description": "Optional. The report then states the best tested concurrency and the throughput that keep the chosen latency percentile under this target.",
-            "visibilityCondition": "model.infer_utilization"
+            "description": "Optional. With the ramp, the report states the best tested concurrency and throughput that keep the chosen percentile under this target. Without it, the report says whether the main run met the target."
         },
         {
             "name": "latency_target_percentile",
@@ -177,7 +184,7 @@
                 {"value": "p95", "label": "p95"},
                 {"value": "p99", "label": "p99"}
             ],
-            "visibilityCondition": "model.infer_utilization && model.latency_target_ms"
+            "visibilityCondition": "model.latency_target_ms"
         },
         {
             "name": "show_advanced",

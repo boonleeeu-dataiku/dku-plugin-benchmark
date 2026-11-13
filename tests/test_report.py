@@ -93,3 +93,26 @@ def test_generator_limited_ramp_does_not_claim_a_node_peak():
     assert "limited by the load generator, not the node" in t and "at least 575 requests/s" in t
     assert "Peak throughput" not in t and "Recommended concurrency" not in t and "Safe ceiling" not in t
     assert "Latency target" in t  # target and single-request lines are still reported
+
+
+def test_single_run_summary_without_ramp():
+    main = {"rps": 106.0, "p50": 163.0, "p95": 237.0, "p99": 272.0, "failed": 0, "total": 5000}
+    lines = br.single_run_lines(main, 200, 95, concurrency=16)
+    text = " ".join(t for _, t in lines)
+    assert "Single run" in text and "106 requests/s" in text and "16 concurrent requests" in text
+    assert [k for k, t in lines if "Latency target" in t] == ["warn"] and "exceeded" in text
+    assert "Tick" in lines[-1][1]  # tells the user how to get the capacity summary
+    ok = br.single_run_lines(main, 300, 95, concurrency=16)
+    assert [k for k, t in ok if "Latency target" in t] == ["ok"]
+    none = br.single_run_lines(dict(main, p95=None), 300, 95, concurrency=16)
+    assert "not measured" in " ".join(t for _, t in none)
+    assert not any("Latency target" in t for _, t in br.single_run_lines(main, None))
+    assert any(k == "warn" and "failed" in t for k, t in br.single_run_lines(dict(main, failed=3), None))
+    assert "open-loop rate of 50" in br.single_run_lines(main, None, 95, 4, True, 50)[0][1]
+    assert br.single_run_summary_text(lines).startswith("RUN SUMMARY (no ramp):")
+    assert "Run summary" in br.single_run_summary_html(lines)
+
+
+def test_no_peak_note_points_to_the_ramp():
+    note = br.no_peak_note_html()
+    assert "No peak value" in note and "Infer CPU from a concurrency ramp" in note

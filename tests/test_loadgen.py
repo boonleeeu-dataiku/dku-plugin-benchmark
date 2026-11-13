@@ -214,3 +214,38 @@ def test_run_vegeta_plumbing(tmp_path):
     args = (tmp_path / "args.txt").read_text().split("\n")
     assert "-rate=50" in args and "-duration=2.000s" in args  # 100 requests at 50/s
     assert s["generator"] == "vegeta" and s["mode"] == "open" and s["total"] == 4
+
+
+def test_vegeta_insecure_flag_only_when_not_verifying():
+    a = lg.build_vegeta_attack_args("/bin/vegeta", "/tmp/b.json", 50, 2.0, 30)
+    assert "-insecure" not in a
+    b = lg.build_vegeta_attack_args("/bin/vegeta", "/tmp/b.json", 50, 2.0, 30, verify_ssl=False)
+    assert "-insecure" in b
+
+
+@pytest.fixture
+def https_server(tmp_path):
+    pytest.importorskip("aiohttp")
+    import shutil
+    import ssl
+    import subprocess
+    if not shutil.which("openssl"):
+        pytest.skip("openssl not available")
+    cert, key = str(tmp_path / "c.pem"), str(tmp_path / "k.pem")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
+                    "-days", "1", "-subj", "/CN=localhost"], check=True, capture_output=True)
+    _Handler.delay, _Handler.status, _Handler.seen, _Handler.reply = 0.0, 200, [], b"{}"
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cert, key)
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield "https://127.0.0.1:%d/x" % srv.server_address[1]
+    srv.shutdown()
+
+
+def test_self_signed_https_fails_unless_verification_is_off(https_server):
+    strict = lg.run_load(https_server, "{}", n=3, concurrency=1)
+    assert strict["failed"] == 3  # self-signed certificate is rejected by default
+    relaxed = lg.run_load(https_server, "{}", n=3, concurrency=1, verify_ssl=False)
+    assert relaxed["failed"] == 0 and relaxed["total"] == 3
