@@ -158,7 +158,15 @@
             "label": "Infer CPU from a concurrency ramp",
             "type": "BOOLEAN",
             "defaultValue": true,
-            "description": "Black-box estimate: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4... up to the value above. Needs no access to the API node."
+            "description": "Black-box estimate: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Needs no access to the API node."
+        },
+        {
+            "name": "ramp_max_concurrency",
+            "label": "Ramp: maximum concurrency",
+            "type": "INT",
+            "defaultValue": 128,
+            "description": "Safety cap. The ramp doubles concurrency until the knee is confirmed and normally stops well before this. It also stops early if requests fail or the load generator saturates.",
+            "visibilityCondition": "model.infer_utilization"
         },
         {
             "name": "ramp_step_seconds",

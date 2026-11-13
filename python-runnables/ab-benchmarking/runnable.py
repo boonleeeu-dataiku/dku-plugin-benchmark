@@ -3,6 +3,7 @@ from dataiku.runnables import Runnable
 from dataiku.customrecipe import *
 
 DEFAULT_RAMP_STEP_S = 5   # seconds per black-box ramp step
+DEFAULT_RAMP_MAX_C = 128   # safety cap for the adaptive ramp (it normally stops earlier)
 RAMP_WARMUP_S = 2          # discarded warm-up before the first ramp step
 
 
@@ -147,19 +148,15 @@ class MyRunnable(Runnable):
                         'gen_cpu_pct': r['generator_cpu_pct'], 'gen_bound': r['generator_bound']}
             return bc.parse_ab_text(subprocess.check_output(build_ab_args(0, c, duration=seconds)).decode('utf-8'))
 
-        # Optional ramp (black-box inference): fixed-duration runs at increasing concurrency, after a warm-up
-        ramp = []
+        # Optional ramp (black-box inference): fixed-duration runs at concurrency 1, 2, 4, ... after a warm-up,
+        # until the throughput knee is confirmed (or a safety stop / the maximum is reached)
+        ramp, ramp_stop = [], None
         if self.config.get('infer_utilization', True):
             step_s = max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S))
-            ramp_step(min(2, int(concurrency)), RAMP_WARMUP_S)  # discarded: warms server caches/workers and our client
-            c = 1
-            while c <= int(concurrency):
-                step = ramp_step(c, step_s)
-                step['concurrency'] = c
-                ramp.append(step)
-                if c == int(concurrency):
-                    break
-                c = min(c * 2, int(concurrency))
+            max_c = int(self.config.get('ramp_max_concurrency') or DEFAULT_RAMP_MAX_C)
+            ramp_step(min(2, max_c), RAMP_WARMUP_S)  # discarded: warms server caches/workers and our client
+            ramp, ramp_stop = bc.adaptive_ramp(lambda c: ramp_step(c, step_s), max_c)
+            logger.info("Ramp stopped at concurrency %d: %s", ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
 
         # Start the agentless collectors (if any) around the main run
         collectors = self._build_collectors(bc)
@@ -185,7 +182,7 @@ class MyRunnable(Runnable):
 
         if use_python:
             main_rps = py_result['rps']
-            logger.info(self._python_summary_text(py_result, ramp))
+            logger.info(self._python_summary_text(py_result, ramp, ramp_stop))
             report_html = self._python_report_html(py_result, call_desc, figure_path)
         else:
             # Generate plot and save it
@@ -202,14 +199,14 @@ class MyRunnable(Runnable):
                            + text_output.decode('utf-8') + "</pre>" + img_tag)
 
         # Utilization section
-        util_html = self._utilization_html(bc, collectors, ramp, main_rps, ab_start, ab_end)
+        util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, main_rps, ab_start, ab_end)
 
         # Return HTML
         return report_html + util_html
 
     # ------------------------------------------------------------------
     @staticmethod
-    def _python_summary_text(r, ramp):
+    def _python_summary_text(r, ramp, ramp_stop=None):
         """Plain-text digest of the run for the macro log (survives truncation of the HTML result)."""
         def f(v):
             return "n/a" if v is None else "%.2f" % v
@@ -228,6 +225,8 @@ class MyRunnable(Runnable):
             lines.append("Ramp c=%s: rps=%s latency=%sms failed=%s gen_cpu=%s%% gen_bound=%s" % (
                 step.get('concurrency'), f(step.get('rps')), f(step.get('latency_ms')), step.get('failed'),
                 f(step.get('gen_cpu_pct')), step.get('gen_bound')))
+        if ramp_stop:
+            lines.append("Ramp stopped: %s" % ramp_stop)
         return "\n".join(lines)
 
     def _python_report_html(self, r, call_desc, figure_path):
@@ -304,7 +303,7 @@ class MyRunnable(Runnable):
                                     self.config.get('k8s_context'))]
         return []
 
-    def _utilization_html(self, bc, collectors, ramp, main_rps, ab_start, ab_end):
+    def _utilization_html(self, bc, collectors, ramp, ramp_stop, main_rps, ab_start, ab_end):
         import io
         import base64
         import pandas as pd
@@ -350,6 +349,8 @@ class MyRunnable(Runnable):
                 ramp_df['gen_cpu_pct'] = ramp_df['gen_cpu_pct'].round(0)
                 cols.append('gen_cpu_pct')
             html += ramp_df[cols].to_html(index=False)
+            if ramp_stop:
+                html += "<p>Ramp stopped at concurrency %d: %s.</p>" % (ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
             if any(step.get('gen_bound') for step in ramp):
                 html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see gen_cpu_pct), "
                          "so the throughput plateau and CPU estimate below may reflect the generator, not the server.</p>")

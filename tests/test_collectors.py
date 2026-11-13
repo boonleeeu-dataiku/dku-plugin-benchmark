@@ -69,6 +69,44 @@ def test_cpu_estimate_is_not_clamped_and_reports_implied_cpu_time():
     assert abs(r["implied_cpu_ms_per_request"] - 2000.0 / 372) < 1e-6
 
 
+def _server(cap_rps, per_c=100, **extra):
+    def step(c):
+        d = {"rps": min(per_c * c, cap_rps), "latency_ms": 10.0, "failed": 0}
+        d.update(extra)
+        return d
+    return step
+
+
+def test_adaptive_ramp_stops_when_knee_confirmed():
+    seen = []
+
+    def step(c):
+        seen.append(c)
+        return _server(400)(c)
+    steps, why = bc.adaptive_ramp(step, 128)
+    # 100, 200, 400, 400, 400: knee at 4 confirmed by the two flat steps 8 and 16
+    assert why == "knee_confirmed" and seen == [1, 2, 4, 8, 16]
+    assert [s["concurrency"] for s in steps] == seen
+
+
+def test_adaptive_ramp_respects_max_concurrency():
+    steps, why = bc.adaptive_ramp(_server(10 ** 9), 10)  # scales forever
+    assert why == "max_concurrency" and [s["concurrency"] for s in steps] == [1, 2, 4, 8, 10]
+
+
+def test_adaptive_ramp_stops_on_errors_and_saturated_generator():
+    steps, why = bc.adaptive_ramp(lambda c: {"rps": 100, "latency_ms": 5, "failed": 3 if c == 4 else 0}, 128)
+    assert why == "errors" and steps[-1]["concurrency"] == 4
+    steps, why = bc.adaptive_ramp(lambda c: {"rps": 100 * c, "latency_ms": 5, "failed": 0, "gen_bound": c >= 8}, 128)
+    assert why == "generator_bound" and steps[-1]["concurrency"] == 8
+
+
+def test_adaptive_ramp_result_feeds_inference():
+    steps, why = bc.adaptive_ramp(_server(400), 128)
+    r = bc.infer_utilization(steps, main_rps=400, cores=2)
+    assert r["saturation_concurrency"] == 4 and r["saturation_confirmed"] is True
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

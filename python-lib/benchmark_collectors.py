@@ -273,6 +273,38 @@ def find_knee(steps, gain=1.10):
     return None, False
 
 
+RAMP_STOP_TEXT = {
+    "knee_confirmed": "the throughput knee was confirmed by two later flat steps",
+    "max_concurrency": "the maximum ramp concurrency was reached without confirming a knee (raise it, or the server may scale further)",
+    "errors": "a step had failed requests, so higher concurrency was not tried (see the failed column)",
+    "generator_bound": "the load generator became saturated, so higher concurrency would only measure the generator",
+}
+
+
+def adaptive_ramp(step_fn, max_concurrency, gain=1.10):
+    """Run steps at concurrency 1, 2, 4, ... until the knee is confirmed, a step fails or saturates the
+    load generator, or max_concurrency is reached. step_fn(c) -> dict(rps, latency_ms, failed[, gen_bound]).
+
+    Returns (steps, stop_reason) with stop_reason in RAMP_STOP_TEXT. Each step gets its 'concurrency' set.
+    """
+    max_concurrency = max(1, int(max_concurrency))
+    steps, c = [], 1
+    while True:
+        step = step_fn(c)
+        step["concurrency"] = c
+        steps.append(step)
+        if step.get("failed"):
+            return steps, "errors"
+        if step.get("gen_bound"):
+            return steps, "generator_bound"
+        usable = [r for r in steps if r.get("rps")]
+        if len(usable) >= 3 and find_knee(usable, gain)[1]:
+            return steps, "knee_confirmed"
+        if c >= max_concurrency:
+            return steps, "max_concurrency"
+        c = min(c * 2, max_concurrency)
+
+
 def infer_utilization(ramp, main_rps, cores):
     """Estimate CPU% via the utilization law U = X * S / cores.
 
