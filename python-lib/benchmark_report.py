@@ -130,7 +130,9 @@ def capacity_lines(cap, inf=None, ctx=None):
                         "(typical response %s)." % (_rps(peak["rps"]), peak["concurrency"], _pcts(peak))))
     if rec["concurrency"] == peak["concurrency"]:
         lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches 90%% of the peak "
-                            "throughput; going higher only adds waiting." % rec["concurrency"]))
+                            "throughput; %s." % (rec["concurrency"],
+                                                 "going higher makes things worse, see the safe ceiling below"
+                                                 if cap["degraded_at"] else "going higher only adds waiting")))
     else:
         lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches 90%% of the peak "
                             "throughput (%s requests/s there, response %s); going higher adds latency for little gain."

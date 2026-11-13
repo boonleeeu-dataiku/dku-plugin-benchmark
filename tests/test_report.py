@@ -198,3 +198,10 @@ def test_headroom_collapse_and_measured_cpu_table():
     assert "CPU stayed high" not in _text(cap, None, {"node_cpu_by_c": by_c})   # no cores (e.g. Kubernetes): no claim
     d = br.measured_cpu_details_html(ramp, 2)
     assert "CPU per request" in d and "<td>16</td>" in d and br.measured_cpu_details_html(ramp, None) == ""
+
+
+def test_recommended_line_wording_depends_on_collapse():
+    collapsed = bc.analyze_capacity(RUN2P)
+    assert "going higher makes things worse" in _text(collapsed, None, {})
+    flat = bc.analyze_capacity([s for s in RUN2P if s["concurrency"] <= 8])
+    assert "going higher only adds waiting" in _text(flat, None, {})
