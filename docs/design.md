@@ -1,0 +1,43 @@
+[Docs index](README.md)
+
+# Design objectives
+
+What the plugin is for, and the principles the code follows. This describes the current behaviour; it is not a roadmap.
+
+## Goal
+
+Answer, for a Dataiku API node endpoint: how many requests per second can it handle, at what concurrency, and with what response times, without anyone having to read raw load-test output. The report leads with a plain-language capacity summary and keeps the detail underneath.
+
+## Principles
+
+1. **Works with nothing installed.** The Python (asyncio) generator and the black-box ramp need no binary and no access to the API node. Apache Bench, vegeta, SSH and Kubernetes are optional upgrades.
+2. **Agentless.** Nothing is installed or left on the API node. CPU and memory come from `/proc` over SSH or from metrics-server.
+3. **Black-box first.** The concurrency ramp finds the throughput knee from outside the node. Measured node CPU (SSH or Kubernetes) is added when available, and replaces the timing-based estimate rather than sitting beside a contradicting one.
+4. **Comparable across generators.** All generators use the same defaults where possible: a new connection per request, the same timed ramp steps, the same failure rules. Compare runs only against runs with the same generator and connection setting.
+5. **Honest about limits.** The report says when a result is tentative, when the load generator rather than the node was the bottleneck, when the node's CPU estimate is only an upper bound, and when a single run is not a capacity test.
+6. **Monitoring never breaks the benchmark.** Collector failures become warnings in the report. They never fail the run.
+7. **Settings you can't use are hidden.** The macro hides parameters that have no effect for the chosen generator, loop type, ramp setting or test mode (see the [settings matrix](settings-matrix.md)).
+8. **Safe by construction.** `ab` and `vegeta` are launched with argument lists, not a shell, so configuration values cannot inject commands. Self-signed certificates are an explicit opt-out, recorded in the test conditions.
+
+## Parameter layout
+
+The order follows the decisions a user makes: what to test (target), how to load it (generator, then test mode, then connections and run size), what to learn (ramp, latency target, CPU cores), and only then rarely changed advanced settings. Test mode sits directly after the load generator because it is the second big decision.
+
+## Closed vs open loop
+
+Closed loop (N workers, each waits for its response) measures capacity but a slow server slows the sender and hides overload. Open loop (fixed arrival rate) shows queueing, latency and errors at a given load. Only vegeta offers open loop. The ramp is always closed loop, because its job is to find capacity.
+
+## Code layout
+
+| File | Role |
+|---|---|
+| `python-runnables/ab-benchmarking/runnable.json` | Macro parameters and visibility rules |
+| `python-runnables/ab-benchmarking/runnable.py` | Orchestration: build the call, start collectors, ramp, main run, assemble the report |
+| `python-lib/benchmark_loadgen.py` | Python asyncio and vegeta load generators, statistics |
+| `python-lib/benchmark_collectors.py` | SSH and Kubernetes collectors, `ab` output parsing, ramp, knee and utilization inference |
+| `python-lib/benchmark_report.py` | Summary text, tables, charts and conditions HTML |
+| `tests/` | Unit tests for the three library modules |
+
+## Testing
+
+Unit tests cover the statistics, parsing, ramp and report wording. The vegeta integration has been tested with a stub binary only; check it against your installed vegeta on first use.

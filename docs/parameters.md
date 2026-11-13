@@ -1,0 +1,55 @@
+[Docs index](README.md)
+
+# Parameter reference
+
+Parameters appear in the macro in this order. For which parameters take effect under each generator, test mode and loop type, see the [settings matrix](settings-matrix.md).
+
+## Target
+
+| Parameter | Description |
+|---|---|
+| URL and port | Base URL of the API node (use `127.0.0.1` for localhost). Default `http://127.0.0.1:11050` |
+| Service ID | Service name as listed on the API node |
+| Endpoint ID | Endpoint name as listed on the API node |
+| Endpoint type | Prediction, code, query or dataset lookup endpoint |
+| API key | Optional. Only needed if the endpoint is protected by Basic Auth |
+| Verify SSL certificate | Shown for https URLs with the Python or vegeta generator, default on. Untick to test an endpoint with a self-signed or internal-CA certificate (Python uses aiohttp's `ssl=False`, vegeta uses `-insecure`). Not shown for Apache Bench, which never verifies certificates. With verification on, a self-signed certificate shows up as failed requests with a certificate error and a tip in the report. The test conditions record whether the certificate was verified |
+| JSON payload | Body POSTed to the endpoint |
+
+## Load
+
+| Parameter | Description |
+|---|---|
+| Load generator | Python (asyncio) (default), Apache Bench or vegeta. See [Load generators](load-generators.md) |
+| Test mode | Black-box (default), SSH or Kubernetes. See [Test modes](test-modes.md). Selecting SSH or Kubernetes shows the connection fields directly below |
+| Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive |
+| Requests | Python and Apache Bench only. Total number of requests to send (default 100). Hidden for vegeta, which runs for Run length |
+| Concurrency | Number of simultaneous requests (default 10). Not used in a vegeta open-loop run |
+| Run length (s) | vegeta only. Length of the main run, closed or open loop (default 30). Requests is not used with vegeta |
+| Target rate | vegeta only. 0 or empty (default) means closed loop: Concurrency workers send as fast as the server answers. Above 0, open loop at that fixed rate (Concurrency is not used) for Run length seconds |
+| Repeat main run (times) | vegeta only, with or without the ramp. Runs the main run 1 to 10 times (default 1, 5 s pause between runs) and reports how many runs had failures. One clean run does not prove a rate is sustainable, because stalls on a node can be intermittent. The ramp runs once |
+
+## Capacity test
+
+| Parameter | Description |
+|---|---|
+| Run a concurrency ramp | Default on. Runs the ramp that produces the capacity summary (peak throughput, recommended concurrency), chart and table. Useful in every test mode; in black-box mode it also estimates node CPU |
+| Latency target (ms) | Optional. With the ramp, the summary reports the best tested concurrency and throughput that keep the chosen percentile under this target. Without the ramp, it says whether the main run met it |
+| Latency target percentile | p50, p95 (default) or p99. Shown when a latency target is set |
+| CPU cores of the API node | Optional. Shown when the ramp is on and the test mode is not SSH. Lets the report estimate node CPU from the ramp results; without it there is no CPU estimate. SSH reads the real core count from the node, and Kubernetes uses the pods' CPU limits or requests when set, so this value is only a fallback there |
+
+## Advanced (tick "Show advanced settings")
+
+| Parameter | Description |
+|---|---|
+| Request timeout (s) | Python and vegeta. Per-request timeout (default 60). Not used by Apache Bench |
+| vegeta path | vegeta only. Optional full path to the binary if it is not on the DSS host's `PATH` |
+| Ramp: maximum concurrency | Safety cap for the ramp (default 128). The ramp normally stops earlier |
+| Ramp step duration (s) | Length of each ramp step (default 5), the same for every generator |
+
+## Test mode connection fields
+
+| Test mode | Fields |
+|---|---|
+| SSH | Host(s) (comma-separated), port (default 22), user, authentication (private key or password), key file path or pasted key, passphrase, password |
+| Kubernetes | Namespace (default `default`), pod label selector, kubeconfig path (optional), kubeconfig context (optional) |

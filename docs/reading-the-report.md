@@ -1,0 +1,19 @@
+[Docs index](README.md)
+
+# Reading the report
+
+All figures are measured from the DSS host, so response times include network time to the node. Concurrency means requests in flight at once. The true peak can fall between tested levels.
+
+**Capacity summary** (top box, needs the ramp):
+- **Peak throughput**: the highest requests/s seen, at which concurrency, with the latency at that point.
+- **Recommended concurrency**: the lowest tested level reaching 90% of the peak. Going higher mostly adds waiting.
+- **Safe ceiling and collapse**: if throughput falls below 80% of the peak at higher concurrency, the report names the level where it degrades. If it only flattens, it says so. Erratic results (a degraded step followed by a large recovery) are called out as unstable.
+- **Latency target**: with a target set, the best tested level that meets it and its throughput, or the lowest level that already exceeds it, or a note that every tested level meets it.
+- **Single-request time**: latency at concurrency 1.
+- **Warnings**: failed requests, a generator-bound result, a main run above the safe ceiling.
+
+**Ramp chart and table**: requests/s and p50/p95/p99 (log scale) per concurrency, the target line, and shading for degraded levels. The table adds mean, failed requests and generator CPU, and a Note column marking the peak, recommended and degraded rows.
+
+**Collapsed sections**: the indicative CPU estimate, a "How to read this report" legend, and the test conditions (date in UTC, plugin version, target URL, generator and host, connection mode, payload size, timeout, main run, ramp settings, latency target, cores entered).
+
+The macro log also contains plain-text `BENCHMARK SUMMARY`, `CAPACITY SUMMARY` and `BLACK-BOX INFERENCE` blocks, which are handy to copy because the log screen truncates HTML.
