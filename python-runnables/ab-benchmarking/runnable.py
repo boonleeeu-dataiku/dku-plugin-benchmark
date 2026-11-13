@@ -37,7 +37,7 @@ class MyRunnable(Runnable):
         import matplotlib
         matplotlib.use('Agg')
 
-        generator = self.config.get('load_generator', 'ab')
+        generator = self.config.get('load_generator', 'python')
         use_python = generator in ('python', 'vegeta')  # generators returning a lg.summarize() dict
 
         # Prerequisites: apache bench installed on your machine (only for the ab generator)

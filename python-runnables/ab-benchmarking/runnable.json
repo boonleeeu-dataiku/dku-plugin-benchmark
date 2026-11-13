@@ -87,11 +87,11 @@
             "name": "load_generator",
             "label": "Load generator",
             "type": "SELECT",
-            "defaultValue": "ab",
-            "description": "Apache Bench needs 'ab' installed on the DSS host. Python (asyncio) needs nothing installed. vegeta needs its binary on the DSS host.",
+            "defaultValue": "python",
+            "description": "Python (asyncio) needs nothing installed. Apache Bench needs 'ab' installed on the DSS host. vegeta needs its binary on the DSS host.",
             "selectChoices": [
-                {"value": "ab", "label": "Apache Bench (ab)"},
                 {"value": "python", "label": "Python (asyncio)"},
+                {"value": "ab", "label": "Apache Bench (ab)"},
                 {"value": "vegeta", "label": "vegeta"}
             ]
         },

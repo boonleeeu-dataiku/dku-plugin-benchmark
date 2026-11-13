@@ -21,7 +21,7 @@ The plugin provides one macro (Python runnable), **Benchmarking**. It sends a co
 | Endpoint type | Prediction, code, query or dataset lookup endpoint |
 | JSON payload | Body POSTed to the endpoint |
 | Requests | Total number of requests to send (default 100) |
-| Load generator | Apache Bench (default), Python (asyncio) or vegeta. See [Load generators](#load-generators) |
+| Load generator | Python (asyncio) (default), Apache Bench or vegeta. See [Load generators](#load-generators) |
 | Concurrency | Number of simultaneous requests (default 10) |
 | Target rate | Python and vegeta. Requests per second for an open-loop run. Python: empty or 0 means closed loop. vegeta: required (it runs for Requests / rate seconds) |
 | Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive |
@@ -56,7 +56,7 @@ Three load generators are available. All send the same POST payload and feed the
 
 | If you need... | Use |
 |---|---|
-| A quick sanity check, or numbers comparable with earlier `ab` runs | Apache Bench |
+| A quick sanity check with a tool you may already have | Apache Bench |
 | To run with nothing installed on the DSS host (locked-down or managed hosts) | Python (asyncio) |
 | Tail latency (p99, p99.9) that is not distorted by a slow server | Python (open loop) or vegeta |
 | To answer "does the endpoint hold N requests/s?" | Python (open loop) or vegeta |
@@ -66,7 +66,7 @@ Three load generators are available. All send the same POST payload and feed the
 | The least client-side measurement noise | vegeta |
 | The CPU inference ramp without installing anything | Python (asyncio) |
 
-Rule of thumb: start with Python (asyncio) because it needs no setup. Switch to vegeta when you need high rates or the cleanest numbers, and keep Apache Bench for comparison with older results.
+Rule of thumb: start with Python (asyncio) because it needs no setup. Switch to vegeta when you need high rates or the cleanest numbers. Use Apache Bench if you already have it and want a quick check. Whichever you pick, compare runs only against earlier runs made with the same generator and the same connection setting.
 
 ### Notes
 
