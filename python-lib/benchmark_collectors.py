@@ -137,25 +137,49 @@ _SSH_CMD = ("head -n1 /proc/stat; grep -E '^(MemTotal|MemAvailable|MemFree):' /p
             "grep -c '^processor' /proc/cpuinfo")
 
 
+_DASHES = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"   # look-alike hyphens that copy/paste can introduce
+
+
 def normalize_key_text(text):
     """Repair pasted private key text. The DSS password box is a single line, so the line breaks of a key are often
-    lost (turned into spaces) or typed as a literal backslash-n. Rebuilds the PEM/OpenSSH layout; leaves text that
-    already has line breaks (or an encrypted legacy-PEM header block) alone."""
-    text = (text or "").strip().strip('"').strip("'").replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n")
-    m = re.match(r"^(-----BEGIN [A-Z0-9 ]+-----)(.*?)(-----END [A-Z0-9 ]+-----)$", text, re.S)
+    lost (turned into spaces) or typed as a literal backslash-n; copy/paste can also swap the dashes for look-alike
+    characters or drop the END line. Rebuilds a clean PEM/OpenSSH layout; text that is already well formed (real line
+    breaks, or an encrypted legacy-PEM header block) is left as it is."""
+    text = (text or "").strip().strip('"').strip("'")
+    for d in _DASHES:
+        text = text.replace(d, "-")
+    text = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
+    m = re.match(r"^-{3,}\s*BEGIN ([A-Z0-9 ]+?)\s*-{3,}(.*?)(?:-{3,}\s*END [A-Z0-9 ]+?\s*-{3,})?$", text, re.S)
     if not m:
         return text
-    head, body, foot = m.groups()
-    if "\n" in body.strip() or "Proc-Type" in body:
+    kind, body = m.groups()
+    head, foot = "-----BEGIN %s-----" % kind, "-----END %s-----" % kind
+    if "Proc-Type" in body:
         return text
+    if "\n" in body.strip():
+        body = "\n".join(line.strip() for line in body.strip().split("\n") if line.strip())
+        return head + "\n" + body + "\n" + foot + "\n"
     body = "".join(body.split())
     return head + "\n" + "\n".join(body[i:i + 64] for i in range(0, len(body), 64)) + "\n" + foot + "\n"
+
+
+def describe_key_text(text):
+    """Safe description of pasted key text for error messages: shape only, never the secret body."""
+    lines = [l for l in (text or "").strip().splitlines() if l.strip()]
+    if not lines:
+        return "the pasted key text is empty"
+    first, last = lines[0].strip(), lines[-1].strip()
+    show = lambda l: ("'%s'" % l[:45]) if l.startswith("-") else "(not a '-----' line)"
+    return "pasted text: %d characters, %d lines, first line %s, last line %s%s" % (
+        len(text), len(lines), show(first), show(last),
+        ", contains non-ASCII characters" if any(ord(c) > 127 for c in text) else "")
 
 
 def load_private_key(paramiko, key_path=None, key_text=None, passphrase=None):
     """Load a private key (any paramiko-supported type) from a file path or pasted text."""
     classes = [getattr(paramiko, n) for n in ("Ed25519Key", "ECDSAKey", "RSAKey", "DSSKey")
                if hasattr(paramiko, n)]
+    raw_text = key_text
     key_text = normalize_key_text(key_text) if key_text else key_text
     errors = []
     for cls in classes:
@@ -167,8 +191,8 @@ def load_private_key(paramiko, key_path=None, key_text=None, passphrase=None):
             errors.append("%s: %s" % (cls.__name__, e))
     hint = ""
     if key_text:
-        hint = (" Check the pasted text: it must be the whole key including the BEGIN and END lines, and a passphrase "
-                "must be entered if the key has one.")
+        hint = (" After repair, %s. The key must be the whole key including the BEGIN and END lines, and a passphrase "
+                "must be entered if the key has one." % describe_key_text(key_text))
     raise ValueError("could not load private key (%s).%s" % ("; ".join(errors), hint))
 
 

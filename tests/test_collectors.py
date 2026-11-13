@@ -225,5 +225,18 @@ def test_normalize_key_text_repairs_flattened_keys():
     flat = "-----BEGIN RSA PRIVATE KEY----- " + body[:64] + " " + body[64:] + " -----END RSA PRIVATE KEY-----"
     assert bc.normalize_key_text(flat) == good
     assert bc.normalize_key_text(flat.replace(" ", "\\n")).count("\n") >= 3     # literal backslash-n
-    assert bc.normalize_key_text(good.strip()) == good.strip()                 # already fine: untouched
+    assert bc.normalize_key_text(good.strip()) == good                         # already fine: same key
     assert bc.normalize_key_text("not a key") == "not a key"
+
+
+def test_normalize_key_text_tolerates_lookalike_dashes_and_missing_end():
+    body = "B" * 70
+    good = "-----BEGIN RSA PRIVATE KEY-----\n" + body[:64] + "\n" + body[64:] + "\n-----END RSA PRIVATE KEY-----\n"
+    fancy = "–––––BEGIN RSA PRIVATE KEY––––– " + body + " –––––END RSA PRIVATE KEY–––––"
+    assert bc.normalize_key_text(fancy) == good
+    no_end = "-----BEGIN RSA PRIVATE KEY----- " + body
+    assert bc.normalize_key_text(no_end) == good                     # END line lost: added back
+    multi = "-----BEGIN RSA PRIVATE KEY-----\r\n  " + body[:64] + "  \r\n" + body[64:] + "\r\n-----END RSA PRIVATE KEY-----"
+    assert bc.normalize_key_text(multi) == good                      # real line breaks, stray spaces and CRLF
+    d = bc.describe_key_text(good)
+    assert "first line '-----BEGIN RSA PRIVATE KEY-----'" in d and body not in d
