@@ -158,7 +158,15 @@
             "label": "Infer CPU from a concurrency ramp",
             "type": "BOOLEAN",
             "defaultValue": true,
-            "description": "Black-box estimate: short runs at concurrency 1, 2, 4... up to the value above. Needs no access to the API node."
+            "description": "Black-box estimate: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4... up to the value above. Needs no access to the API node."
+        },
+        {
+            "name": "ramp_step_seconds",
+            "label": "Ramp step duration (s)",
+            "type": "INT",
+            "defaultValue": 5,
+            "description": "Length of each concurrency step, the same for every load generator. Longer steps are more stable; total ramp time is about steps x duration.",
+            "visibilityCondition": "model.infer_utilization"
         },
         {
             "name": "cpu_cores",

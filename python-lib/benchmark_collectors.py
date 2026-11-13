@@ -262,23 +262,36 @@ def parse_ab_text(text):
             "failed": int(failed.group(1)) if failed else None}
 
 
+def find_knee(steps, gain=1.10):
+    """Concurrency after which throughput stops scaling: the first step i such that no later step reaches
+    gain x its rps. Returns (concurrency or None, confirmed). confirmed needs >= 2 later steps that all
+    stay flat; with only one later step the knee is reported as tentative (confirmed False)."""
+    for i, cur in enumerate(steps[:-1]):
+        later = steps[i + 1:]
+        if all(r["rps"] < cur["rps"] * gain for r in later):
+            return cur["concurrency"], len(later) >= 2
+    return None, False
+
+
 def infer_utilization(ramp, main_rps, cores):
     """Estimate CPU% via the utilization law U = X * S / cores.
 
     ramp: list of dicts(concurrency, rps, latency_ms) ordered by concurrency; the
     first step (concurrency 1) gives the service time S. Returns dict or None.
+    The estimate is NOT clamped: above 100 means S includes non-CPU time (network, connection setup)
+    or the real core count is higher. implied_cpu_ms_per_request assumes the node is saturated at the
+    observed plateau (U = 1 at max throughput) and so gives CPU time per request = cores / max_rps.
     """
     steps = [r for r in ramp if r.get("rps") and r.get("latency_ms")]
     if not steps or steps[0]["concurrency"] != 1:
         return None
     service_s = steps[0]["latency_ms"] / 1000.0
-    knee = None
-    for prev, cur in zip(steps, steps[1:]):
-        if cur["rps"] < prev["rps"] * 1.10:
-            knee = prev["concurrency"]
-            break
+    knee, confirmed = find_knee(steps)
     out = {"service_time_ms": steps[0]["latency_ms"], "saturation_concurrency": knee,
+           "saturation_confirmed": confirmed,
            "cores": cores, "max_rps": max(r["rps"] for r in steps)}
     if cores and main_rps:
-        out["cpu_pct_estimate"] = min(100.0, 100.0 * main_rps * service_s / cores)
+        out["cpu_pct_estimate"] = 100.0 * main_rps * service_s / cores
+    if cores and knee:
+        out["implied_cpu_ms_per_request"] = 1000.0 * cores / out["max_rps"]
     return out

@@ -128,6 +128,12 @@ def test_vegeta_error_body_is_decoded():
     assert records[0]["body"] == "bad feature"
 
 
+def test_closed_loop_duration_limited(server):
+    s = lg.run_load(server, "{}", n=0, concurrency=2, duration_s=0.5)
+    assert 0.45 <= s["wall_s"] < 1.0  # runs for the time limit, not a request count
+    assert s["total"] > 10 and s["failed"] == 0
+
+
 def test_generator_load_flags_saturation():
     low = lg.generator_load(0.3, 1.0)
     assert abs(low["generator_cpu_pct"] - 30.0) < 1e-9 and not low["generator_bound"]

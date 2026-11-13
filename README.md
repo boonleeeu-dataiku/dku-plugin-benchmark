@@ -73,7 +73,7 @@ Rule of thumb: start with Python (asyncio) because it needs no setup. Switch to 
 - **Closed vs open loop.** In a closed loop each connection waits for its response before sending again, so a slow server slows the sender and hides overload. In an open loop requests are sent on a fixed schedule whatever the server does, so overload shows up as growing latency and failures.
 - **Failures.** Python and vegeta count timeouts, connection errors and HTTP status 300 and above as failures and exclude them from the latency statistics.
 - **Python generator limits.** It runs in one process. A "could not keep to its schedule" warning means the load generator, not the API node, is the bottleneck: lower the rate or concurrency, or switch to vegeta.
-- **vegeta specifics.** The macro runs `vegeta attack` then `vegeta encode --to json` and computes the statistics itself. The concurrency ramp (CPU inference) runs each step for 3 seconds with `-rate=0 -max-workers=<concurrency>`, which needs a recent vegeta 12.x. The vegeta integration has been unit-tested with a stub binary; check it against your installed version on first use.
+- **vegeta specifics.** The macro runs `vegeta attack` then `vegeta encode --to json` and computes the statistics itself. The concurrency ramp (CPU inference) runs each step for "Ramp step duration" seconds (default 5) with `-rate=0 -max-workers=<concurrency>`, which needs a recent vegeta 12.x. The vegeta integration has been unit-tested with a stub binary; check it against your installed version on first use.
 - **Connections.** By default every request opens a new TCP connection, for all three generators, so their results are comparable. Tick "Reuse connections (keep-alive)" to reuse connections instead (`ab -k`, a pooled Python session, vegeta's default). Match it to your real clients: new connections suit many independent or short-lived callers, or when you want the TCP (and TLS) setup cost included; reuse suits a service calling the node through a connection pool. At high rates, new connections can exhaust the load generator's ephemeral ports (TIME_WAIT), and the failures then come from the client, not the API node; tick reuse or lower the rate. vegeta's `-keepalive=false` flag has not been checked against the real binary.
 - **Placement.** Run the load generator from a host other than the API node when you can, so the two do not compete for CPU.
 
@@ -93,8 +93,12 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 
 **Black-box inference (no setup)**
 1. Leave "Infer CPU from a concurrency ramp" ticked.
-2. Set Concurrency to the highest level you want to probe (e.g. 16). The ramp runs 1, 2, 4, 8, 16 with up to 200 requests per step.
-3. Optional: enter "CPU cores of the API node" to get a CPU % estimate. Without it you still get the throughput curve and saturation point.
+2. Set Concurrency to the highest level you want to probe (e.g. 16). After a discarded 2-second warm-up, the ramp runs 1, 2, 4, 8, 16 for "Ramp step duration" seconds each (default 5, the same for every load generator, so total ramp time is about steps x duration).
+3. Read the result:
+   - **Throughput knee.** The concurrency after which throughput stops scaling. It is "confirmed" when at least two later steps stay within 10%; otherwise it is "tentative" (raise Concurrency so the ramp goes past the knee).
+   - **CPU estimate.** U = X x S / cores, not capped at 100%. A value above 100% means the service time S includes non-CPU time (network, connection setup) or the node has more cores than entered, so treat it as an upper bound. The report also gives the CPU time per request implied if the node is saturated at the plateau (cores / max throughput).
+   - **Generator CPU.** Python and vegeta report the load generator's own CPU use per step; if it is near saturation the plateau may be the generator, not the server.
+4. Enter "CPU cores of the API node" to get a CPU % estimate (optional). Without it you still get the throughput curve and saturation point.
 
 **SSH**
 1. Pick a user on the API node that can read `/proc` (any normal user; no root or sudo needed) and make sure the DSS host can reach the node on the SSH port.

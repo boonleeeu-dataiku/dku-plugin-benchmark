@@ -40,6 +40,35 @@ def test_infer():
     assert abs(r["cpu_pct_estimate"] - 50.0) < 1e-6  # 200 * 0.010 / 4
 
 
+def _steps(rps_list):
+    return [{"concurrency": c, "rps": r, "latency_ms": 10} for c, r in zip((1, 2, 4, 8, 16), rps_list)]
+
+
+def test_knee_confirmed_needs_two_flat_steps():
+    # plateau from c=4 on: both later steps stay within 10% -> confirmed
+    assert bc.find_knee(_steps([100, 190, 330, 345, 350])) == (4, True)
+    # keeps climbing then a single flat step at the end -> tentative
+    assert bc.find_knee(_steps([100, 190, 330, 361])) == (4, False)
+    # never flattens
+    assert bc.find_knee(_steps([100, 200, 400, 800, 1600])) == (None, False)
+
+
+def test_knee_ignores_noise_dip_before_real_plateau():
+    # a later step that jumps >10% above an early flat-looking step is not a knee at that step
+    assert bc.find_knee(_steps([100, 105, 300, 310, 312]))[0] == 4
+
+
+def test_cpu_estimate_is_not_clamped_and_reports_implied_cpu_time():
+    ramp = [{"concurrency": 1, "rps": 142, "latency_ms": 7.0},
+            {"concurrency": 2, "rps": 229, "latency_ms": 8.7},
+            {"concurrency": 4, "rps": 330, "latency_ms": 12.0},
+            {"concurrency": 8, "rps": 361, "latency_ms": 21.7},
+            {"concurrency": 10, "rps": 372, "latency_ms": 25.3}]
+    r = bc.infer_utilization(ramp, main_rps=378, cores=2)
+    assert r["cpu_pct_estimate"] > 100  # 378 * 0.007 / 2 = 132%
+    assert abs(r["implied_cpu_ms_per_request"] - 2000.0 / 372) < 1e-6
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

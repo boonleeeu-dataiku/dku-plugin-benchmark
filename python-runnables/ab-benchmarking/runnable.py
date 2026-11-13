@@ -2,6 +2,10 @@
 from dataiku.runnables import Runnable
 from dataiku.customrecipe import *
 
+DEFAULT_RAMP_STEP_S = 5   # seconds per black-box ramp step
+RAMP_WARMUP_S = 2          # discarded warm-up before the first ramp step
+
+
 class MyRunnable(Runnable):
     """The base interface for a Python runnable"""
 
@@ -100,7 +104,7 @@ class MyRunnable(Runnable):
 
         keep_alive = bool(self.config.get('keep_alive', False))
 
-        def build_ab_args(n, c, csv_path=None):
+        def build_ab_args(n, c, csv_path=None, duration=None):
             # Argument list (no shell, so config values cannot inject commands)
             args = ["ab"]
             if csv_path:
@@ -109,7 +113,9 @@ class MyRunnable(Runnable):
                 args += ["-A", api_key + ":"]
             if keep_alive:
                 args.append("-k")
-            args += ["-n", str(n), "-c", str(c), "-l",
+            # duration: ab -t runs for that many seconds (ab caps it at 50000 requests); otherwise exactly n requests
+            args += (["-t", str(duration)] if duration else ["-n", str(n)])
+            args += ["-c", str(c), "-l",
                      "-p", data_path, "-T", "application/json", req_url]
             return args
 
@@ -127,27 +133,28 @@ class MyRunnable(Runnable):
         else:
             call_desc = " ".join(ab_args)
 
-        def run_generator(n, c, rate):
+        def run_generator(n, c, rate, duration_s=None):
             if generator == 'vegeta':
                 return lg.run_vegeta(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, cwd, vegeta_path,
-                                      keep_alive=keep_alive)
-            return lg.run_load(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, keep_alive)
+                                      ramp_seconds=duration_s or 3, keep_alive=keep_alive)
+            return lg.run_load(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, keep_alive, duration_s)
 
-        def ramp_step(n, c):
-            """One short closed-loop run -> dict(rps, latency_ms, failed)."""
+        def ramp_step(c, seconds):
+            """One fixed-duration closed-loop run (same duration for every generator) -> dict(rps, latency_ms, failed)."""
             if use_python:
-                r = run_generator(n, c, None)
+                r = run_generator(0, c, None, seconds)
                 return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed'],
                         'gen_cpu_pct': r['generator_cpu_pct'], 'gen_bound': r['generator_bound']}
-            return bc.parse_ab_text(subprocess.check_output(build_ab_args(n, c)).decode('utf-8'))
+            return bc.parse_ab_text(subprocess.check_output(build_ab_args(0, c, duration=seconds)).decode('utf-8'))
 
-        # Optional ramp (black-box inference): short runs at increasing concurrency
+        # Optional ramp (black-box inference): fixed-duration runs at increasing concurrency, after a warm-up
         ramp = []
         if self.config.get('infer_utilization', True):
-            ramp_n = min(int(num_requests), 200)
+            step_s = max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S))
+            ramp_step(min(2, int(concurrency)), RAMP_WARMUP_S)  # discarded: warms server caches/workers and our client
             c = 1
             while c <= int(concurrency):
-                step = ramp_step(ramp_n, c)
+                step = ramp_step(c, step_s)
                 step['concurrency'] = c
                 ramp.append(step)
                 if c == int(concurrency):
@@ -350,13 +357,27 @@ class MyRunnable(Runnable):
                 html += "<p>Service time at concurrency 1: %.1f ms. Max throughput observed: %.1f req/s. " % (
                     inferred['service_time_ms'], inferred['max_rps'])
                 if inferred['saturation_concurrency']:
-                    html += "Throughput stops scaling after concurrency %d (likely CPU saturation). " % inferred['saturation_concurrency']
+                    html += "Throughput stops scaling after concurrency %d (%s; likely CPU saturation). " % (
+                        inferred['saturation_concurrency'],
+                        "confirmed by the following steps" if inferred['saturation_confirmed']
+                        else "tentative: fewer than two later steps to confirm it, raise Concurrency to check")
                 if 'cpu_pct_estimate' in inferred:
-                    html += "Estimated CPU utilization during the main run (U = X x S / %s cores): ~%.0f%%. " % (
-                        cores, inferred['cpu_pct_estimate'])
+                    est = inferred['cpu_pct_estimate']
+                    html += "Estimated CPU utilization during the main run (U = X x S / %s cores): ~%.0f%%. " % (cores, est)
+                    if est > 100:
+                        html += ("Above 100%% means the service time S includes non-CPU time (network, connection "
+                                 "setup) or the node has more than %s cores, so treat this as an upper bound. " % cores)
                 else:
                     html += "Set 'CPU cores of the API node' to get a CPU estimate. "
-                html += "This is an approximation that assumes no other workload and ignores network time in S.</p>"
+                if 'implied_cpu_ms_per_request' in inferred:
+                    html += ("If the node is saturated at the plateau, CPU time per request is about %.1f ms "
+                             "(cores / max throughput)%s. " % (
+                                 inferred['implied_cpu_ms_per_request'],
+                                 ", so about %.1f ms of the %.1f ms service time is not CPU" % (
+                                     inferred['service_time_ms'] - inferred['implied_cpu_ms_per_request'],
+                                     inferred['service_time_ms'])
+                                 if inferred['service_time_ms'] > inferred['implied_cpu_ms_per_request'] else ""))
+                html += "This is an approximation that assumes no other workload.</p>"
 
         if errors:
             html += "<h3>Collector warnings</h3><pre>" + "\n".join(errors) + "</pre>"
