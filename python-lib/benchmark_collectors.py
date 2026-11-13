@@ -274,7 +274,7 @@ def find_knee(steps, gain=1.10):
 
 
 RAMP_STOP_TEXT = {
-    "knee_confirmed": "the throughput knee was confirmed by two later flat steps",
+    "knee_confirmed": "the throughput knee was confirmed by two later steps that did not scale (flat or lower)",
     "max_concurrency": "the maximum ramp concurrency was reached without confirming a knee (raise it, or the server may scale further)",
     "errors": "a step had failed requests, so higher concurrency was not tried (see the failed column)",
     "generator_bound": "the load generator became saturated, so higher concurrency would only measure the generator",
@@ -305,14 +305,42 @@ def adaptive_ramp(step_fn, max_concurrency, gain=1.10):
         c = min(c * 2, max_concurrency)
 
 
-def infer_utilization(ramp, main_rps, cores):
+COLLAPSE_FRACTION = 0.8   # a step below this fraction of the peak throughput counts as degraded
+RECOVERY_FACTOR = 1.5     # ... and a later step this much above a degraded one makes the curve erratic
+
+
+def analyze_past_knee(steps, knee):
+    """What happens after the knee? Returns dict(collapsed, worst_concurrency, worst_rps, drop_pct, erratic) or None.
+
+    collapsed: some later step fell below COLLAPSE_FRACTION x the peak (overload makes throughput worse, not just flat).
+    erratic: a degraded step is followed by a clearly better one (non-monotonic), so results past the knee
+    are unstable and the ramp should be repeated.
+    """
+    if not knee:
+        return None
+    peak = max(r["rps"] for r in steps)
+    later = [r for r in steps if r["concurrency"] > knee]
+    degraded = [r for r in later if r["rps"] < peak * COLLAPSE_FRACTION]
+    if not degraded:
+        return {"collapsed": False, "erratic": False}
+    worst = min(degraded, key=lambda r: r["rps"])
+    erratic = any(b["rps"] > a["rps"] * RECOVERY_FACTOR
+                  for i, a in enumerate(later) for b in later[i + 1:] if a["rps"] < peak * COLLAPSE_FRACTION)
+    return {"collapsed": True, "worst_concurrency": worst["concurrency"], "worst_rps": worst["rps"],
+            "drop_pct": 100.0 * (1 - worst["rps"] / peak), "erratic": erratic}
+
+
+def infer_utilization(ramp, main_rps, cores, main_concurrency=None):
     """Estimate CPU% via the utilization law U = X * S / cores.
 
     ramp: list of dicts(concurrency, rps, latency_ms) ordered by concurrency; the
     first step (concurrency 1) gives the service time S. Returns dict or None.
-    The estimate is NOT clamped: above 100 means S includes non-CPU time (network, connection setup)
-    or the real core count is higher. implied_cpu_ms_per_request assumes the node is saturated at the
-    observed plateau (U = 1 at max throughput) and so gives CPU time per request = cores / max_rps.
+    Estimates are NOT clamped: above 100 means S includes non-CPU time (network, connection setup)
+    or the real core count is higher.
+    - cpu_pct_at_peak uses the peak ramp throughput (the node is busiest there) and is the meaningful one.
+    - cpu_pct_estimate uses the main run's throughput; main_beyond_knee marks a main run at a concurrency past
+      the knee, whose throughput may be degraded and so understates utilization.
+    - implied_cpu_ms_per_request assumes the node is saturated at the plateau (cores / max_rps).
     """
     steps = [r for r in ramp if r.get("rps") and r.get("latency_ms")]
     if not steps or steps[0]["concurrency"] != 1:
@@ -321,7 +349,11 @@ def infer_utilization(ramp, main_rps, cores):
     knee, confirmed = find_knee(steps)
     out = {"service_time_ms": steps[0]["latency_ms"], "saturation_concurrency": knee,
            "saturation_confirmed": confirmed,
-           "cores": cores, "max_rps": max(r["rps"] for r in steps)}
+           "cores": cores, "max_rps": max(r["rps"] for r in steps),
+           "past_knee": analyze_past_knee(steps, knee),
+           "main_beyond_knee": bool(knee and main_concurrency and int(main_concurrency) > knee)}
+    if cores:
+        out["cpu_pct_at_peak"] = 100.0 * out["max_rps"] * service_s / cores
     if cores and main_rps:
         out["cpu_pct_estimate"] = 100.0 * main_rps * service_s / cores
     if cores and knee:

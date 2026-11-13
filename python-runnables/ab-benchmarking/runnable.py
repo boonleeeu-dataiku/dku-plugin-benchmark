@@ -229,6 +229,25 @@ class MyRunnable(Runnable):
             lines.append("Ramp stopped: %s" % ramp_stop)
         return "\n".join(lines)
 
+    @staticmethod
+    def _inference_summary_text(inf):
+        """Plain-text digest of the black-box inference for the macro log."""
+        parts = ["BLACK-BOX INFERENCE: service_time=%.1fms max_rps=%.1f knee=%s%s" % (
+            inf['service_time_ms'], inf['max_rps'], inf['saturation_concurrency'],
+            "" if inf['saturation_confirmed'] else " (tentative)")]
+        pk = inf.get('past_knee')
+        if pk and pk['collapsed']:
+            parts.append("collapse: %.0f req/s at c=%d (%.0f%% below peak)%s" % (
+                pk['worst_rps'], pk['worst_concurrency'], pk['drop_pct'], ", erratic" if pk['erratic'] else ""))
+        if 'cpu_pct_at_peak' in inf:
+            parts.append("cpu_at_peak=%.0f%% (cores=%s)" % (inf['cpu_pct_at_peak'], inf['cores']))
+        if 'cpu_pct_estimate' in inf:
+            parts.append("cpu_main_run=%.0f%%%s" % (inf['cpu_pct_estimate'],
+                                                   " (main run beyond knee)" if inf['main_beyond_knee'] else ""))
+        if 'implied_cpu_ms_per_request' in inf:
+            parts.append("implied_cpu_ms_per_request=%.1f" % inf['implied_cpu_ms_per_request'])
+        return "; ".join(parts)
+
     def _python_report_html(self, r, call_desc, figure_path):
         import base64
         import os
@@ -340,7 +359,10 @@ class MyRunnable(Runnable):
             html += "<p><i>Shaded area = benchmark run. SSH: whole-host CPU/memory (MemTotal-MemAvailable). " \
                     "Kubernetes: pod usage from metrics-server (coarse resolution, CPU % relative to the pod limit/request).</i></p>"
 
-        inferred = bc.infer_utilization(ramp, main_rps, cores) if ramp else None
+        inferred = bc.infer_utilization(ramp, main_rps, cores, self.config.get('concurrency')) if ramp else None
+        if inferred:
+            import logging
+            logging.getLogger(__name__).info(self._inference_summary_text(inferred))
         if ramp:
             html += "<h3>Black-box inference (no node access)</h3>"
             ramp_df = pd.DataFrame(ramp)
@@ -362,12 +384,28 @@ class MyRunnable(Runnable):
                         inferred['saturation_concurrency'],
                         "confirmed by the following steps" if inferred['saturation_confirmed']
                         else "tentative: fewer than two later steps to confirm it, raise Concurrency to check")
-                if 'cpu_pct_estimate' in inferred:
-                    est = inferred['cpu_pct_estimate']
-                    html += "Estimated CPU utilization during the main run (U = X x S / %s cores): ~%.0f%%. " % (cores, est)
+                pk = inferred.get('past_knee')
+                if pk and pk['collapsed']:
+                    html += ("<b>Throughput fell as concurrency kept rising:</b> it dropped to %.0f req/s at concurrency %d, "
+                             "%.0f%% below the peak. The node degrades under overload (queueing, thread or worker limits, "
+                             "CPU throttling, other load) instead of just plateauing. " % (
+                                 pk['worst_rps'], pk['worst_concurrency'], pk['drop_pct']))
+                    if pk['erratic']:
+                        html += ("The curve is also non-monotonic past the knee (a degraded step is followed by a better one), "
+                                 "so results there are unstable: repeat the ramp and check the node. ")
+                if 'cpu_pct_at_peak' in inferred:
+                    est = inferred['cpu_pct_at_peak']
+                    html += "Estimated CPU utilization at peak throughput (U = X x S / %s cores): ~%.0f%%. " % (cores, est)
                     if est > 100:
                         html += ("Above 100%% means the service time S includes non-CPU time (network, connection "
                                  "setup) or the node has more than %s cores, so treat this as an upper bound. " % cores)
+                    if 'cpu_pct_estimate' in inferred:
+                        html += "During the main run: ~%.0f%%" % inferred['cpu_pct_estimate']
+                        if inferred['main_beyond_knee']:
+                            html += (" (the main run used concurrency %s, beyond the knee at %d, so its throughput is not "
+                                     "representative and may understate utilization; use the peak figure)" % (
+                                         self.config.get('concurrency'), inferred['saturation_concurrency']))
+                        html += ". "
                 else:
                     html += "Set 'CPU cores of the API node' to get a CPU estimate. "
                 if 'implied_cpu_ms_per_request' in inferred:

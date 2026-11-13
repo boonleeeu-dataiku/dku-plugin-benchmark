@@ -107,6 +107,39 @@ def test_adaptive_ramp_result_feeds_inference():
     assert r["saturation_concurrency"] == 4 and r["saturation_confirmed"] is True
 
 
+RUN1 = [(1, 176, 5.68), (2, 287, 6.96), (4, 391, 10.2), (8, 412, 19.4), (16, 91, 175.0)]
+RUN2 = [(1, 209, 4.77), (2, 403, 4.96), (4, 575, 6.95), (8, 698, 11.4), (16, 99, 160.9), (32, 257, 124.2)]
+
+
+def _ramp(rows):
+    return [{"concurrency": c, "rps": r, "latency_ms": l, "failed": 0} for c, r, l in rows]
+
+
+def test_real_ramp_with_collapse_is_flagged_and_cpu_uses_peak():
+    r = bc.infer_utilization(_ramp(RUN2), main_rps=277, cores=2, main_concurrency=32)
+    assert r["saturation_concurrency"] == 8 and r["saturation_confirmed"]
+    pk = r["past_knee"]
+    assert pk["collapsed"] and pk["worst_concurrency"] == 16 and pk["worst_rps"] == 99
+    assert 85 < pk["drop_pct"] < 87
+    assert pk["erratic"]  # c=16 (99) is followed by the much better c=32 (257)
+    assert abs(r["cpu_pct_at_peak"] - 100 * 698 * 0.00477 / 2) < 0.5  # ~166%, not the ~66% main-run figure
+    assert r["cpu_pct_estimate"] < 70 and r["main_beyond_knee"]
+
+
+def test_collapse_without_recovery_is_not_erratic():
+    r = bc.infer_utilization(_ramp(RUN1), main_rps=235, cores=2, main_concurrency=8)
+    assert r["past_knee"]["collapsed"] and not r["past_knee"]["erratic"]
+    assert r["saturation_concurrency"] == 4  # c=8 added only 5% over c=4
+    assert r["main_beyond_knee"]
+    assert not bc.infer_utilization(_ramp(RUN1), main_rps=235, cores=2, main_concurrency=4)["main_beyond_knee"]
+
+
+def test_plain_plateau_is_not_a_collapse():
+    steps = _ramp([(1, 100, 10), (2, 190, 10.5), (4, 330, 12), (8, 345, 25), (16, 350, 45)])
+    r = bc.infer_utilization(steps, main_rps=340, cores=4, main_concurrency=8)
+    assert r["past_knee"] == {"collapsed": False, "erratic": False}
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
