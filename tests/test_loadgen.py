@@ -307,7 +307,19 @@ def test_run_ab_without_child_cpu_support(tmp_path, monkeypatch):
     assert text.strip() == "ab output" and gen is None
 
 
-def test_run_ab_propagates_failure(tmp_path):
-    import subprocess
-    with pytest.raises(subprocess.CalledProcessError):
-        lg.run_ab([_fake_ab(tmp_path, "import sys\nsys.exit(3)")])
+def test_run_ab_failure_message_includes_what_ab_printed(tmp_path):
+    body = "import sys\nsys.stderr.write('apr_socket_recv: Connection reset by peer (54)\\n')\nsys.exit(3)"
+    with pytest.raises(RuntimeError) as e:
+        lg.run_ab([_fake_ab(tmp_path, body)])
+    msg = str(e.value)
+    assert "exit status 3" in msg and "Connection reset by peer (54)" in msg
+
+
+def test_run_ab_failure_without_output_and_long_output(tmp_path):
+    with pytest.raises(RuntimeError) as e:
+        lg.run_ab([_fake_ab(tmp_path, "import sys\nsys.exit(1)")])   # exits before printing anything
+    assert "exit status 1" in str(e.value) and "printed nothing" in str(e.value)
+    msg = lg._ab_failure_message(1, b"", b"y" * 5000)   # long output keeps only the tail
+    assert msg.count("y") == 800 and "It reported: ..." in msg
+    assert "printed nothing" in lg._ab_failure_message(2, b"", b"")
+    assert "boom" in lg._ab_failure_message(2, b"boom", b"")   # falls back to stdout when stderr is empty

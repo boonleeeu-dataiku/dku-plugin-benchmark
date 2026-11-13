@@ -191,15 +191,30 @@ def _children_cpu_s():
         return None
 
 
+def _ab_failure_message(returncode, stdout, stderr, max_chars=800):
+    """Readable error for a failed ab run: exit status plus the tail of what ab printed (stderr first)."""
+    shown = (stderr or b"").decode("utf-8", errors="replace").strip()
+    if not shown:
+        shown = (stdout or b"").decode("utf-8", errors="replace").strip()
+    if len(shown) > max_chars:
+        shown = "..." + shown[-max_chars:]
+    return "Apache Bench (ab) failed with exit status %s.%s" % (
+        returncode, (" It reported: " + shown) if shown else " It printed nothing.")
+
+
 def run_ab(args):
     """Run an Apache Bench command line and return (output text, generator load).
 
     Generator load is generator_load() of the CPU ab used against one core (ab is single-threaded), or None
-    where the CPU of child processes is not available (e.g. Windows). Raises like subprocess.check_output.
+    where the CPU of child processes is not available (e.g. Windows). If ab exits with an error, raises
+    RuntimeError carrying its exit status and what it printed (ab explains connection and URL problems there).
     """
     cpu0, t0 = _children_cpu_s(), time.perf_counter()
-    text = subprocess.check_output(args).decode("utf-8")
+    proc = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     cpu1 = _children_cpu_s()
+    if proc.returncode != 0:
+        raise RuntimeError(_ab_failure_message(proc.returncode, proc.stdout, proc.stderr))
+    text = proc.stdout.decode("utf-8", errors="replace")
     wall = time.perf_counter() - t0
     gen = generator_load(cpu1 - cpu0, wall, 1.0) if (cpu0 is not None and cpu1 is not None) else None
     return text, gen

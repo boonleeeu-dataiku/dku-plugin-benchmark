@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 0.7.17
+- A failed Apache Bench run now reports ab's exit status and what it printed (for example a refused or reset connection), instead of a bare exit status.
+- Concurrency is hidden in a vegeta open-loop run, where it is not used.
+
 ## 0.7.16
 - The `docs/` folder is now included in the plugin zip, so the README's links to it work in the installed plugin.
 

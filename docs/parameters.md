@@ -24,7 +24,7 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Test mode | Black-box (default), SSH or Kubernetes. See [Test modes](test-modes.md). Selecting SSH or Kubernetes shows the connection fields directly below |
 | Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive |
 | Requests | Python and Apache Bench only. Total number of requests to send (default 100). Hidden for vegeta, which runs for Run length |
-| Concurrency | Number of simultaneous requests (default 10). Not used in a vegeta open-loop run |
+| Concurrency | Number of simultaneous requests (default 10). Hidden in a vegeta open-loop run (Target rate above 0), where it is not used |
 | Run length (s) | vegeta only. Length of the main run, closed or open loop (default 30). Requests is not used with vegeta |
 | Target rate | vegeta only. 0 or empty (default) means closed loop: Concurrency workers send as fast as the server answers. Above 0, open loop at that fixed rate (Concurrency is not used) for Run length seconds |
 | Repeat main run (times) | vegeta only, with or without the ramp. Runs the main run 1 to 10 times (default 1, 5 s pause between runs) and reports how many runs had failures. One clean run does not prove a rate is sustainable, because stalls on a node can be intermittent. The ramp runs once |

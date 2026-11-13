@@ -236,8 +236,9 @@
             "label": "Concurrency",
             "type": "INT",
             "mandatory": true,
-            "description":"Number of requests to send at the same time.",
-            "defaultValue": 10
+            "description":"Number of requests to send at the same time. Hidden for a vegeta open-loop run (Target rate above 0), which sends at a fixed rate instead.",
+            "defaultValue": 10,
+            "visibilityCondition": "model.load_generator != 'vegeta' || !(model.target_rate > 0)"
         },
         {
             "name": "run_seconds",

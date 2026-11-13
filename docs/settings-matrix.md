@@ -20,7 +20,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 |---|---|---|---|---|
 | Loop type | closed only (by design) | closed only | ✅ (Target rate = 0) | ✅ (Target rate > 0) |
 | `num_requests` | ✅ exact N | ✅ `-n` | ❌ | ❌ |
-| `concurrency` | ✅ workers | ✅ `-c` | ✅ workers | ❌ unused, but still shown and mandatory |
+| `concurrency` | ✅ workers | ✅ `-c` | ✅ workers | ❌ unused (field hidden) |
 | `run_seconds` | ❌ | ❌ | ✅ | ✅ |
 | `target_rate` | ❌ | ❌ | ❌ (0) | ✅ |
 | `repeat_runs` | ❌ (forced 1) | ❌ | ✅ | ✅ |
@@ -63,4 +63,3 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 
 1. **Kubernetes sampling is coarse.** metrics-server refreshes about every 15 s (the collector keeps one sample per refresh and ignores repeated readings), so a 5 s ramp step often has no sample and gets no CPU figure. Raise the ramp step duration to 20 s or more.
 2. **Kubernetes cores are computed but not used for per-request CPU.** Only SSH passes `cores` into that part of the report.
-3. **In an open-loop run, Concurrency is still shown and mandatory**, although it is ignored.
