@@ -1,0 +1,21 @@
+[Docs index](README.md)
+
+# Changelog
+
+## 0.7.15
+- Documentation: changelog added, report guide mentions load generator CPU in the test conditions.
+
+## 0.7.14
+- The Python generator is closed loop only. Its open-loop code, and the latency fields and report text that only served it, are removed. Open loop remains vegeta only.
+
+## 0.7.13
+- Apache Bench now reports its own CPU use (against one core): ramp table column, test-conditions row, generator-bound warning and early ramp stop.
+- SSH reads the node's core count once instead of on every poll.
+- Kubernetes keeps one sample per metrics-server refresh and times it by the metrics timestamp, so repeated readings no longer skew averages.
+- Error labels are escaped in the report. Figures are built in memory. Dead code and unused macro fields removed. Report percentages follow the constants that drive the logic.
+
+## 0.7.12
+- Test mode (black-box, SSH or Kubernetes) moved directly under Load generator and always visible, with its connection fields.
+- CPU cores of the API node moved out of the advanced settings.
+- Verify SSL certificate shown only for https with Python or vegeta.
+- Documentation split into a short README plus the `docs/` folder.

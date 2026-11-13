@@ -8,5 +8,6 @@
 | [Reading the report](reading-the-report.md) | Interpret the capacity summary, ramp chart and conditions |
 | [Settings matrix](settings-matrix.md) | See which settings apply under each generator, loop type, ramp and test mode |
 | [Design objectives](design.md) | Understand the principles, parameter layout and code layout |
+| [Changelog](changelog.md) | See what changed in each version |
 
 Back to the [project README](../README.md).

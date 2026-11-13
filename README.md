@@ -43,6 +43,7 @@ See [docs/](docs/README.md):
 - [Reading the report](docs/reading-the-report.md)
 - [Settings matrix](docs/settings-matrix.md)
 - [Design objectives](docs/design.md)
+- [Changelog](docs/changelog.md)
 
 ## Building
 

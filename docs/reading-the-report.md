@@ -14,6 +14,6 @@ All figures are measured from the DSS host, so response times include network ti
 
 **Ramp chart and table**: requests/s and p50/p95/p99 (log scale) per concurrency, the target line, and shading for degraded levels. The table adds mean, failed requests and generator CPU, and a Note column marking the peak, recommended and degraded rows.
 
-**Collapsed sections**: the indicative CPU estimate, a "How to read this report" legend, and the test conditions (date in UTC, plugin version, target URL, generator and host, connection mode, payload size, timeout, main run, ramp settings, latency target, cores entered).
+**Collapsed sections**: the indicative CPU estimate, a "How to read this report" legend, and the test conditions (date in UTC, plugin version, target URL, generator and host, load generator CPU use in the main run, connection mode, payload size, timeout, main run, ramp settings, latency target, cores entered).
 
 The macro log also contains plain-text `BENCHMARK SUMMARY`, `CAPACITY SUMMARY` and `BLACK-BOX INFERENCE` blocks, which are handy to copy because the log screen truncates HTML.
