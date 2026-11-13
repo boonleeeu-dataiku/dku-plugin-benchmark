@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.16
+- The `docs/` folder is now included in the plugin zip, so the README's links to it work in the installed plugin.
+
 ## 0.7.15
 - Documentation: changelog added, report guide mentions load generator CPU in the test conditions.
 

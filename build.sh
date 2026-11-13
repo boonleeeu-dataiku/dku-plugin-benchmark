@@ -13,6 +13,7 @@ rm -f "$OUT"
 
 # Only plugin content goes in the bundle; plugin.json must sit at the archive root.
 FILES=(plugin.json README.md python-runnables)
+[ -d docs ] && FILES+=(docs)
 [ -d python-lib ] && FILES+=(python-lib)
 [ -d code-env ] && FILES+=(code-env)
 
