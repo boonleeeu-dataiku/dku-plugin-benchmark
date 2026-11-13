@@ -4,7 +4,7 @@ from dataiku.customrecipe import *
 
 DEFAULT_RAMP_STEP_S = 5   # seconds per black-box ramp step
 DEFAULT_RAMP_MAX_C = 128   # safety cap for the adaptive ramp (it normally stops earlier)
-VEGETA_CLOSED_MAIN_S = 30   # vegeta main run without a target rate: closed loop for this many seconds
+DEFAULT_VEGETA_RUN_S = 30   # vegeta main run length (closed or open loop) when 'Run length' is empty
 RAMP_WARMUP_S = 2          # discarded warm-up before the first ramp step
 
 
@@ -131,15 +131,17 @@ class MyRunnable(Runnable):
             return args
 
         ab_args = build_ab_args(num_requests, concurrency, output_path)
-        target_rate = self.config.get('target_rate') or None
+        # vegeta only: open loop (Target rate) and a timed run (Run length). Python and ab always run closed loop.
+        target_rate = (self.config.get('target_rate') or None) if generator == 'vegeta' else None
+        run_s = max(1, int(self.config.get('run_seconds') or DEFAULT_VEGETA_RUN_S))
         timeout_s = self.config.get('request_timeout') or 60
         if use_python:
             name = "vegeta" if generator == 'vegeta' else "Python asyncio"
             if target_rate:
-                call_desc = "%s, open loop at %s req/s, about %s requests" % (name, target_rate, num_requests)
+                call_desc = "%s, open loop at %s req/s for %s s" % (name, target_rate, run_s)
             elif generator == 'vegeta':
                 call_desc = "%s, closed loop, concurrency %s for %s s (Requests is not used)" % (
-                    name, concurrency, VEGETA_CLOSED_MAIN_S)
+                    name, concurrency, run_s)
             else:
                 call_desc = "%s, closed loop, %s requests, concurrency %s" % (name, num_requests, concurrency)
             call_desc += ", %s" % ("reused (keep-alive) connections" if keep_alive else "a new TCP connection per request")
@@ -192,7 +194,7 @@ class MyRunnable(Runnable):
         try:
             if use_python:
                 py_result = run_generator(num_requests, concurrency, target_rate,
-                                          VEGETA_CLOSED_MAIN_S if (generator == 'vegeta' and not target_rate) else None)
+                                          run_s if generator == 'vegeta' else None)
             else:
                 text_output = subprocess.check_output(ab_args)
         finally:
@@ -238,7 +240,7 @@ class MyRunnable(Runnable):
         # Black-box inference and capacity summary
         cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
         # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
-        open_loop = bool(use_python and target_rate)
+        open_loop = bool(target_rate)
         main_c = None if open_loop else concurrency
         self._main_c = main_c
         inferred = bc.infer_utilization(ramp, main_rps, cores, main_c) if ramp else None
@@ -277,8 +279,8 @@ class MyRunnable(Runnable):
                 "verified" if verify_ssl else "NOT verified (verification turned off)")),
             ("Request payload", "%d bytes" % len(json.dumps(data))),
             ("Request timeout", "%s s" % timeout_s if generator != 'ab' else None),
-            ("Main run", ("%s requests at %s req/s (open loop)" % (num_requests, target_rate)) if target_rate
-                         else ("concurrency %s for %s s (closed loop; Requests is not used)" % (concurrency, VEGETA_CLOSED_MAIN_S)
+            ("Main run", ("%s s at %s req/s (open loop)" % (run_s, target_rate)) if target_rate
+                         else ("concurrency %s for %s s (closed loop; Requests is not used)" % (concurrency, run_s)
                                if generator == 'vegeta' else
                                "%s requests, concurrency %s (closed loop)" % (num_requests, concurrency))),
             ("Ramp", ("%s s per step after a %s s warm-up, up to concurrency %s; stopped: %s" % (

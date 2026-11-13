@@ -138,7 +138,8 @@
             "label": "Requests",
             "type": "INT",
             "mandatory": true,
-            "description":"Total number of requests to send to endpoint.",
+            "description":"Python and ab. Total number of requests to send to endpoint (closed loop). Not used by vegeta, which runs for Run length.",
+            "visibilityCondition": "model.load_generator != 'vegeta'",
             "defaultValue": 100
         },
         {
@@ -150,11 +151,20 @@
             "defaultValue": 10
         },
         {
+            "name": "run_seconds",
+            "label": "Run length (s)",
+            "type": "INT",
+            "defaultValue": 30,
+            "description": "vegeta only. How long the main run lasts, in closed loop and in open loop. Longer runs give steadier averages and percentiles. Requests is not used with vegeta.",
+            "visibilityCondition": "model.load_generator == 'vegeta'"
+        },
+        {
             "name": "target_rate",
             "label": "Target rate (requests/s)",
             "type": "INT",
-            "description": "Python and vegeta. Leave empty or 0 for closed loop (Concurrency workers, as fast as the server answers). Python runs Requests requests; vegeta runs 30 seconds and ignores Requests. If set, requests are sent at this fixed rate regardless of server speed and latency is measured from the intended send time.",
-            "visibilityCondition": "model.load_generator == 'python' || model.load_generator == 'vegeta'"
+            "defaultValue": 0,
+            "description": "vegeta only. 0 or empty (default) = closed loop: Concurrency workers send as fast as the server answers, which measures capacity. Above 0 = open loop: requests are sent at this fixed rate whatever the server does (Concurrency is not used), which shows queueing, latency and errors at a given load. Latency is measured from the actual send time.",
+            "visibilityCondition": "model.load_generator == 'vegeta'"
         },
         {
             "name": "sep_ramp",

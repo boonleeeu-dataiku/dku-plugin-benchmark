@@ -303,11 +303,11 @@ def parse_vegeta_json(text):
 
 
 def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60, workdir=".",
-               vegeta_path=None, ramp_seconds=3, keep_alive=False, verify_ssl=True):
+               vegeta_path=None, ramp_seconds=None, keep_alive=False, verify_ssl=True):
     """Run vegeta and return the summarize() dict.
 
-    rate set    -> open loop at `rate` req/s for n/rate seconds (about n requests).
-    rate falsy  -> closed loop: `concurrency` workers for `ramp_seconds` (used by the ramp).
+    rate set    -> open loop at `rate` req/s for `ramp_seconds` (default n/rate seconds, about n requests).
+    rate falsy  -> closed loop: `concurrency` workers for `ramp_seconds` (default 3).
     """
     vegeta = find_vegeta(vegeta_path)
     body_path = os.path.join(workdir, "vegeta_body.json")
@@ -315,7 +315,7 @@ def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60,
     with open(body_path, "w") as f:
         f.write(body)
     rate = float(rate) if rate else None
-    duration = (int(n) / rate) if rate else float(ramp_seconds)
+    duration = float(ramp_seconds) if ramp_seconds else ((int(n) / rate) if rate else 3.0)
     attack = build_vegeta_attack_args(vegeta, body_path, rate, duration, timeout_s, api_key,
                                       None if rate else concurrency, keep_alive, verify_ssl)
     cpu0, t0 = _children_cpu_s(), time.perf_counter()
