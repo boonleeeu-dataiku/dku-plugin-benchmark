@@ -33,6 +33,7 @@ class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # allow keep-alive
     delay = 0.02
     status = 200
+    reply = b"{}"
     seen = []
 
     def do_POST(self):
@@ -41,9 +42,9 @@ class _Handler(BaseHTTPRequestHandler):
                                 self.rfile.read(n)))
         time.sleep(type(self).delay)
         self.send_response(type(self).status)
-        self.send_header("Content-Length", "2")
+        self.send_header("Content-Length", str(len(type(self).reply)))
         self.end_headers()
-        self.wfile.write(b"{}")
+        self.wfile.write(type(self).reply)
 
     def log_message(self, *a):
         pass
@@ -52,7 +53,7 @@ class _Handler(BaseHTTPRequestHandler):
 @pytest.fixture
 def server():
     pytest.importorskip("aiohttp")
-    _Handler.delay, _Handler.status, _Handler.seen = 0.02, 200, []
+    _Handler.delay, _Handler.status, _Handler.seen, _Handler.reply = 0.02, 200, [], b"{}"
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield "http://127.0.0.1:%d/x" % srv.server_address[1]
@@ -105,6 +106,26 @@ def test_http_errors_are_failures(server):
     _Handler.status = 500
     s = lg.run_load(server, "{}", n=5, concurrency=2)
     assert s["failed"] == 5 and s["errors"] == {"HTTP 500": 5}
+
+
+def test_first_error_body_is_captured(server):
+    _Handler.status = 400
+    _Handler.reply = b'{"error": "missing feature amount"}'
+    s = lg.run_load(server, "{}", n=5, concurrency=2)
+    assert s["error_samples"] == {"HTTP 400": '{"error": "missing feature amount"}'}
+
+
+def test_error_body_is_truncated():
+    assert lg._body_snippet(b"x" * 2000).endswith("...") and len(lg._body_snippet(b"x" * 2000)) == lg.ERROR_BODY_LIMIT + 3
+    assert lg._body_snippet(b"") is None
+
+
+def test_vegeta_error_body_is_decoded():
+    import base64
+    line = json.dumps({"code": 400, "timestamp": "2026-01-01T00:00:00Z", "latency": 1000000, "error": "",
+                       "body": base64.b64encode(b"bad feature").decode()})
+    records, _ = lg.parse_vegeta_json(line)
+    assert records[0]["body"] == "bad feature"
 
 
 def test_connection_refused_is_failure():

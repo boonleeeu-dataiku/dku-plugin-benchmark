@@ -34,8 +34,14 @@ class MyRunnable(Runnable):
         import benchmark_collectors as bc
         import benchmark_loadgen as lg
         import pandas as pd
+        import logging
         import matplotlib
         matplotlib.use('Agg')
+        # DSS runs macros with root logging at DEBUG; matplotlib font lookups and asyncio selector messages
+        # would flood (and truncate) the macro log.
+        for noisy in ('matplotlib', 'asyncio', 'PIL'):
+            logging.getLogger(noisy).setLevel(logging.WARNING)
+        logger = logging.getLogger(__name__)
 
         generator = self.config.get('load_generator', 'python')
         use_python = generator in ('python', 'vegeta')  # generators returning a lg.summarize() dict
@@ -171,6 +177,7 @@ class MyRunnable(Runnable):
 
         if use_python:
             main_rps = py_result['rps']
+            logger.info(self._python_summary_text(py_result, ramp))
             report_html = self._python_report_html(py_result, call_desc, figure_path)
         else:
             # Generate plot and save it
@@ -193,8 +200,27 @@ class MyRunnable(Runnable):
         return report_html + util_html
 
     # ------------------------------------------------------------------
+    @staticmethod
+    def _python_summary_text(r, ramp):
+        """Plain-text digest of the run for the macro log (survives truncation of the HTML result)."""
+        def f(v):
+            return "n/a" if v is None else "%.2f" % v
+        lines = ["BENCHMARK SUMMARY (%s): total=%d failed=%d wall=%.2fs rps=%s mean=%sms min=%sms max=%sms" % (
+            r['generator'], r['total'], r['failed'], r['wall_s'], f(r['rps']), f(r['latency_ms']),
+            f(r['min_ms']), f(r['max_ms']))]
+        lines.append("Percentiles (ms): " + ", ".join("p%s=%s" % (p, f(v)) for p, v in r['percentiles_ms'].items()))
+        if r['errors']:
+            lines.append("Errors: " + ", ".join("%s x%d" % kv for kv in r['errors'].items()))
+            for k, v in (r.get('error_samples') or {}).items():
+                lines.append("First %s response body: %s" % (k, v))
+        for step in ramp or []:
+            lines.append("Ramp c=%s: rps=%s latency=%sms failed=%s" % (
+                step.get('concurrency'), f(step.get('rps')), f(step.get('latency_ms')), step.get('failed')))
+        return "\n".join(lines)
+
     def _python_report_html(self, r, call_desc, figure_path):
         import base64
+        from html import escape as html_escape
         import matplotlib.pyplot as plt
 
         def fmt(v):
@@ -215,6 +241,12 @@ class MyRunnable(Runnable):
                 "p%s %s ms" % (p, fmt(v)) for p, v in r['service_percentiles_ms'].items()) + "</p>"
         if r['errors']:
             html += "<h3>Errors</h3><pre>" + "\n".join("%s: %d" % kv for kv in r['errors'].items()) + "</pre>"
+            samples = r.get('error_samples') or {}
+            if samples:
+                html += "<h3>First error response body</h3><pre>" + "\n".join(
+                    "%s: %s" % (k, html_escape(v)) for k, v in samples.items()) + "</pre>"
+        if r['failed'] == r['total']:
+            html += "<p><b>Warning:</b> every request failed, so the latency and requests/s figures are not meaningful.</p>"
         if r['client_saturated']:
             html += ("<p><b>Warning:</b> the load generator could not keep to its schedule (p99 send delay %.1f ms, "
                      "max %.1f ms). Latencies include client-side delay; lower the rate/concurrency or run from a "

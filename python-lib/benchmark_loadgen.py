@@ -31,6 +31,9 @@ MAX_OPEN_LOOP_CONNECTIONS = 1000
 # Pure statistics (unit-tested)
 # --------------------------------------------------------------------------
 
+ERROR_BODY_LIMIT = 500
+
+
 def percentile(sorted_values, p):
     """Linear-interpolated percentile (0-100) of an already sorted list."""
     if not sorted_values:
@@ -51,9 +54,12 @@ def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generat
     total = len(records)
     ok = [r for r in records if r["ok"]]
     errors = {}
+    error_samples = {}  # first response body seen for each error label
     for r in records:
         if not r["ok"]:
             errors[r["error"]] = errors.get(r["error"], 0) + 1
+            if r.get("body") and r["error"] not in error_samples:
+                error_samples[r["error"]] = r["body"]
     lat = sorted(r["latency_ms"] for r in ok)
     svc = sorted(r["service_ms"] for r in ok)
     lag = sorted(r["lag_ms"] for r in records)
@@ -64,6 +70,7 @@ def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generat
         "total": total,
         "failed": total - len(ok),
         "errors": errors,
+        "error_samples": error_samples,
         "wall_s": wall_s,
         "rps": (total / wall_s) if wall_s > 0 else None,
         "concurrency": concurrency,
@@ -85,14 +92,23 @@ def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generat
 # Load generation
 # --------------------------------------------------------------------------
 
+def _body_snippet(raw, limit=ERROR_BODY_LIMIT):
+    """Response body (bytes) -> short printable text for error reports."""
+    if not raw:
+        return None
+    text = raw.decode("utf-8", errors="replace").strip()
+    return (text[:limit] + "...") if len(text) > limit else (text or None)
+
+
 async def _one_request(session, url, body, headers, intended, records):
     start = time.perf_counter()
-    ok, error = True, None
+    ok, error, err_body = True, None, None
     try:
         async with session.post(url, data=body, headers=headers) as resp:
-            await resp.read()
+            raw = await resp.read()
             if resp.status >= 300:
                 ok, error = False, "HTTP %d" % resp.status
+                err_body = _body_snippet(raw)
     except asyncio.TimeoutError:
         ok, error = False, "timeout"
     except Exception as e:  # connection reset, refused, ...
@@ -101,7 +117,7 @@ async def _one_request(session, url, body, headers, intended, records):
     records.append({"latency_ms": (end - intended) * 1000.0,
                     "service_ms": (end - start) * 1000.0,
                     "lag_ms": (start - intended) * 1000.0,
-                    "ok": ok, "error": error})
+                    "ok": ok, "error": error, "body": err_body})
 
 
 async def _run(url, body, n, concurrency, rate, api_key, timeout_s, keep_alive):
@@ -217,7 +233,14 @@ def parse_vegeta_json(text):
             label = "HTTP %d" % code
         else:
             label = (err or "error")[:60]
-        records.append({"latency_ms": lat_ms, "service_ms": lat_ms, "lag_ms": 0.0, "ok": ok, "error": label})
+        body = None
+        if not ok and r.get("body"):
+            try:
+                body = _body_snippet(base64.b64decode(r["body"]))
+            except Exception:
+                body = None
+        records.append({"latency_ms": lat_ms, "service_ms": lat_ms, "lag_ms": 0.0, "ok": ok, "error": label,
+                        "body": body})
         if r.get("timestamp"):
             t = _parse_ts(r["timestamp"])
             first = t if first is None else min(first, t)
