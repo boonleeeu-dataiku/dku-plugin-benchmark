@@ -115,7 +115,7 @@ def test_single_run_summary_without_ramp():
 
 def test_no_peak_note_points_to_the_ramp():
     note = br.no_peak_note_html()
-    assert "No peak value" in note and "Infer CPU from a concurrency ramp" in note and "single run" in note
+    assert "No peak value" in note and "Run a concurrency ramp" in note and "single run" in note
     rep = br.no_peak_note_html(3)
     assert "worst of the 3 repeated runs" in rep and "single run" not in rep
 

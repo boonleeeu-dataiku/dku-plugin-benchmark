@@ -265,7 +265,8 @@ class MyRunnable(Runnable):
         self._main_c = main_c
         inferred = bc.infer_utilization(ramp, main_rps, cores, main_c) if ramp else None
         if inferred:
-            logger.info(self._inference_summary_text(inferred))
+            measured = [x['cpu_pct'] for col in collectors for x in col.samples if ab_start <= x['t'] <= ab_end]
+            logger.info(self._inference_summary_text(inferred, measured))
         summary_html = ""
         if cap:
             ctx = {"tested": [st['concurrency'] for st in ramp], "step_seconds": step_s,
@@ -289,7 +290,12 @@ class MyRunnable(Runnable):
             else:
                 ab_text = text_output.decode('utf-8')
                 main = dict(bc.parse_ab_text(ab_text), **bc.parse_ab_details(ab_text))
-            lines = br.single_run_lines(main, target_ms, target_pct, concurrency, bool(target_rate), target_rate, repeat)
+            node_cpu = None
+            cpu = [x['cpu_pct'] for col in collectors for x in col.samples if ab_start <= x['t'] <= ab_end]
+            if cpu:
+                node_cpu = {"avg": sum(cpu) / len(cpu), "peak": max(cpu)}
+            lines = br.single_run_lines(main, target_ms, target_pct, concurrency, bool(target_rate), target_rate, repeat,
+                                        node_cpu)
             summary_html = br.single_run_summary_html(lines)
             logger.info(br.single_run_summary_text(lines))
 
@@ -313,7 +319,7 @@ class MyRunnable(Runnable):
                                if generator == 'vegeta' else
                                "%s requests, concurrency %s (closed loop)" % (num_requests, concurrency))),
             ("Ramp", ("%s s per step after a %s s warm-up, up to concurrency %s; stopped: %s" % (
-                step_s, RAMP_WARMUP_S, max_c, bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Infer CPU from a concurrency ramp' is off)"),
+                step_s, RAMP_WARMUP_S, max_c, bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Run a concurrency ramp' is off)"),
             ("Latency target", ("p%d <= %g ms" % (target_pct, float(target_ms))) if target_ms else None),
             ("API node CPU cores (entered)", self.config.get('cpu_cores')),
         ]
@@ -379,20 +385,25 @@ class MyRunnable(Runnable):
         return "\n".join(lines)
 
     @staticmethod
-    def _inference_summary_text(inf):
+    def _inference_summary_text(inf, measured=None):
         """Plain-text digest of the black-box inference for the macro log."""
-        parts = ["BLACK-BOX INFERENCE: service_time=%.1fms max_rps=%.1f knee=%s%s" % (
+        parts = ["BLACK-BOX INFERENCE: single_request_mean=%.1fms max_rps=%.1f knee=%s%s" % (
             inf['service_time_ms'], inf['max_rps'], inf['saturation_concurrency'],
             "" if inf['saturation_confirmed'] else " (tentative)")]
         pk = inf.get('past_knee')
         if pk and pk['collapsed']:
             parts.append("collapse: %.0f req/s at c=%d (%.0f%% below peak)%s" % (
                 pk['worst_rps'], pk['worst_concurrency'], pk['drop_pct'], ", erratic" if pk['erratic'] else ""))
-        if 'cpu_pct_at_peak' in inf:
-            parts.append("cpu_at_peak=%.0f%% (cores=%s)" % (inf['cpu_pct_at_peak'], inf['cores']))
-        if 'cpu_pct_estimate' in inf:
-            parts.append("cpu_main_run=%.0f%%%s" % (inf['cpu_pct_estimate'],
-                                                   " (main run beyond knee)" if inf['main_beyond_knee'] else ""))
+        if measured:
+            parts.append("measured_node_cpu_main_run=%.0f%% avg, %.0f%% peak (from the collector; the timing-based "
+                         "estimates are omitted)" % (sum(measured) / len(measured), max(measured)))
+        else:
+            if 'cpu_pct_at_peak' in inf:
+                parts.append("est_cpu_at_peak=%.0f%% (cores=%s, from timings%s)" % (
+                    inf['cpu_pct_at_peak'], inf['cores'], "; above 100% so only an upper bound" if inf['cpu_pct_at_peak'] > 100 else ""))
+            if 'cpu_pct_estimate' in inf:
+                parts.append("est_cpu_main_run=%.0f%%%s" % (inf['cpu_pct_estimate'],
+                                                           " (main run beyond knee)" if inf['main_beyond_knee'] else ""))
         if 'implied_cpu_ms_per_request' in inf:
             parts.append("implied_cpu_ms_per_request=%.1f" % inf['implied_cpu_ms_per_request'])
         return "; ".join(parts)
@@ -527,7 +538,7 @@ class MyRunnable(Runnable):
             if any(step.get('gen_bound') for step in ramp):
                 html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see the load generator "
                          "CPU column), so those results may reflect the generator, not the node.</p>")
-            html += br.cpu_details_html(inferred, cores, getattr(self, '_main_c', None))
+            html += br.cpu_details_html(inferred, cores, getattr(self, '_main_c', None), measured=bool(samples))
 
         if errors:
             html += "<h3>Collector warnings</h3><pre>" + "\n".join(errors) + "</pre>"

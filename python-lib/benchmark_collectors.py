@@ -5,9 +5,12 @@ queries the metrics-server API. Heavy dependencies (paramiko, kubernetes) are
 imported lazily so the parsers can be unit-tested without them.
 """
 import io
+import logging
 import re
 import threading
 import time
+
+logger = logging.getLogger(__name__)
 
 
 # --------------------------------------------------------------------------
@@ -95,6 +98,7 @@ class Collector(object):
             self._open()
         except Exception as e:  # degrade gracefully
             self.errors.append("%s: could not start (%s)" % (self.label, e))
+            logger.warning("%s: could not start (%s)", self.label, e)
             return
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
@@ -161,6 +165,8 @@ class SSHCollector(Collector):
 
     def _open(self):
         import paramiko
+        for name in ('paramiko', 'paramiko.transport'):  # its DEBUG output floods the log; set the child too in case the host set its level
+            logging.getLogger(name).setLevel(logging.WARNING)
         client = paramiko.SSHClient()
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         kwargs = dict(hostname=self.host, port=self.port, username=self.user, timeout=15,

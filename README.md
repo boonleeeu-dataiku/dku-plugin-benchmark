@@ -34,7 +34,7 @@ See [Reading the report](#reading-the-report).
 | Request timeout | Python and vegeta. Per-request timeout in seconds (default 60) |
 | vegeta path | vegeta only. Optional full path to the binary if it is not on the DSS host's `PATH` |
 | API key | Optional. Only needed if the endpoint is protected by Basic Auth |
-| Infer CPU from a concurrency ramp | Default on. Runs the ramp that produces the capacity summary, chart and table. Related settings (ramp maximum concurrency, step duration, CPU cores) appear when ticked |
+| Run a concurrency ramp | Default on. Runs the ramp that produces the capacity summary (peak throughput, recommended concurrency), chart and table. Useful with or without SSH/Kubernetes; without them it also estimates node CPU. Related settings (ramp maximum concurrency, step duration, CPU cores) appear when ticked |
 | Show advanced settings | Default off. Reveals the request timeout, vegeta path, ramp maximum concurrency, ramp step duration, CPU cores and the CPU/memory collector (SSH, Kubernetes). The defaults suit most runs |
 | Latency target (ms) | Optional. The summary then reports the best tested concurrency and throughput that keep the chosen percentile under this target |
 | Latency target percentile | p50, p95 (default) or p99. Shown when a latency target is set |
@@ -111,7 +111,7 @@ All methods are agentless: nothing is installed or left on the API node. Assumes
 
 | Method | Setting | What it gives | Needs |
 |---|---|---|---|
-| Black-box inference | "Infer CPU from a concurrency ramp" (default on) | Throughput knee and an estimated CPU % (utilization law, U = X x S / cores). Approximate; no memory. | Nothing; optionally the node's core count |
+| Black-box inference | "Run a concurrency ramp" (default on) | Throughput knee and an estimated CPU % (utilization law, U = X x S / cores). Approximate; no memory. | Nothing; optionally the node's core count |
 | SSH | Measure with: SSH | Whole-host CPU % and memory used, sampled every second from `/proc/stat` and `/proc/meminfo`, for one or more hosts | SSH access from the DSS host, by private key (file path or pasted, optional passphrase) or password |
 | Kubernetes | Measure with: Kubernetes | Pod CPU (relative to the pod limit/request) and memory from metrics-server, sampled every 5 s | A kubeconfig (or in-cluster access) and metrics-server. Its resolution is coarse, so use runs longer than ~30 s |
 
@@ -120,7 +120,7 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 ### Setup per option
 
 **Black-box inference (no setup)**
-1. Leave "Infer CPU from a concurrency ramp" ticked.
+1. Leave "Run a concurrency ramp" ticked.
 2. After a discarded 2-second warm-up, the ramp runs concurrency 1, 2, 4, 8, ... for "Ramp step duration" seconds each (default 5, the same for every load generator). It keeps doubling until the throughput knee is confirmed, so you do not have to guess a concurrency level. "Ramp: maximum concurrency" (default 128) is only a safety cap. The ramp also stops early if a step has failed requests or the load generator saturates, and the report says why it stopped.
 3. Read the result:
    - **Throughput knee.** The concurrency after which throughput stops scaling. It is "confirmed" when at least two later steps stay within 10%; otherwise it is "tentative" (this happens only when the ramp hit the maximum concurrency; raise "Ramp: maximum concurrency").

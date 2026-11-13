@@ -181,10 +181,10 @@
         },
         {
             "name": "infer_utilization",
-            "label": "Infer CPU from a concurrency ramp",
+            "label": "Run a concurrency ramp",
             "type": "BOOLEAN",
             "defaultValue": true,
-            "description": "Black-box estimate: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Needs no access to the API node."
+            "description": "Finds peak throughput and recommended concurrency: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Works with or without SSH/Kubernetes access; without it, API node CPU is estimated from throughput."
         },
         {
             "name": "latency_target_ms",

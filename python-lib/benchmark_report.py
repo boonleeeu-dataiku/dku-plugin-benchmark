@@ -184,7 +184,7 @@ def _tail_lines(cap, inf, ctx):
             lines.append(("ok" if t["status"] == "all" or b["concurrency"] >= rec["concurrency"] else "info", text))
     idle = cap.get("idle")
     if idle:
-        lines.append(("info", "One request on its own takes about %s." % _ms(idle.get("p50") or idle.get("latency_ms"))))
+        lines.append(("info", "One request on its own typically (median) takes about %s." % _ms(idle.get("p50") or idle.get("latency_ms"))))
     pk = (inf or {}).get("past_knee")
     if pk and pk.get("erratic"):
         lines.append(("warn", "Throughput past the peak was erratic (a slow step was followed by a faster one), so "
@@ -219,7 +219,7 @@ def capacity_summary_text(cap, inf=None, ctx=None):
 
 
 def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None,
-                     repeat=None):
+                     repeat=None, node_cpu=None):
     """Summary lines for a run without the ramp: what this one run showed, the latency-target verdict and
     what is missing. main: dict(rps, p50, p95, p99, failed, total). repeat: see repeat_line (main is the worst run)."""
     failed, total = main.get("failed") or 0, main.get("total") or 0
@@ -244,6 +244,10 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
         lines.append(("warn", "%s of %s requests failed in this run%s.%s%s" % (
             failed, total or "?", pct, kinds,
             " The node could not sustain this rate without rejecting requests." if open_loop and rate else "")))
+    if node_cpu and node_cpu.get("avg") is not None and node_cpu["avg"] >= 90:
+        lines.append(("warn", "<b>The API node was saturated.</b> Its CPU averaged %.0f%% (peak %.0f%%) during this run, "
+                              "so the rate above is probably close to what the node can serve; more load would mostly "
+                              "add queueing delay." % (node_cpu["avg"], node_cpu.get("peak") or node_cpu["avg"])))
     if target_ms:
         key = "p%d" % target_percentile
         value = main.get(key)
@@ -256,7 +260,7 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
             lines.append(("warn", "Latency target (%s response time of %g ms): <b>exceeded</b> in this run (%s %s). "
                                   "Try a lower concurrency." % (key, target_ms, key, _ms(value))))
     lines.append(("info", "Peak throughput, recommended concurrency and the safe ceiling are not available. Tick "
-                          "<b>Infer CPU from a concurrency ramp</b> to get them."))
+                          "<b>Run a concurrency ramp</b> to get them."))
     return lines
 
 
@@ -281,7 +285,7 @@ def no_peak_note_html(repeats=1):
     return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">'
             '<b>No peak value in this report.</b> Requests/s above is the average over %s, and Max (ms) is '
             'the slowest single response, not a throughput peak. A peak (and the recommended concurrency) needs the '
-            'concurrency ramp: tick <b>Infer CPU from a concurrency ramp</b> and run again.</p>' % (GREY, which))
+            'concurrency ramp: tick <b>Run a concurrency ramp</b> and run again.</p>' % (GREY, which))
 
 
 def main_run_note_html(cap, main_concurrency):
@@ -407,11 +411,14 @@ def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95):
 # Details sections
 # ---------------------------------------------------------------------------
 
-def cpu_details_html(inf, cores, main_concurrency=None):
+def cpu_details_html(inf, cores, main_concurrency=None, measured=False):
     """Collapsed, heavily caveated CPU section (black-box: derived from timings, not measured on the node)."""
     if not inf:
         return ""
     body = ""
+    if measured:
+        body += ("<p><b>CPU was measured on the node in this run (see the API node utilization table). Prefer those "
+                 "figures; the estimate below is only derived from timings and can disagree with them.</b></p>")
     if 'cpu_pct_at_peak' in inf:
         est = inf['cpu_pct_at_peak']
         body += ("<p>At peak throughput the node would be using about <b>%.0f%%</b> of its %s CPU cores "
@@ -433,7 +440,8 @@ def cpu_details_html(inf, cores, main_concurrency=None):
                 inf['service_time_ms'] - inf['implied_cpu_ms_per_request'], inf['service_time_ms'])
         body += "</p>"
     body += "<p><i>This is inferred from timings from outside the node and assumes no other workload on it.</i></p>"
-    return "<details><summary><b>Indicative CPU estimate</b> (black-box, read with care)</summary>%s</details>" % body
+    return "<details><summary><b>Indicative CPU estimate</b> (%s, read with care)</summary>%s</details>" % (
+        "from timings; measured CPU is reported separately" if measured else "black-box", body)
 
 
 def legend_html(open_loop=False):
