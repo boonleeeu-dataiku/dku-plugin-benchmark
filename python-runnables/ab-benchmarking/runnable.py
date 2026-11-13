@@ -252,13 +252,19 @@ class MyRunnable(Runnable):
                    "ramp_stop_text": bc.RAMP_STOP_TEXT.get(ramp_stop),
                    "gen_bound": any(st.get('gen_bound') for st in ramp), "failed_step": ramp_stop == 'errors',
                    "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop}
+            if open_loop and py_result:
+                pc = py_result['percentiles_ms']
+                ctx["open_loop"] = {"rate": target_rate, "rps": py_result['rps'], "p95": pc[95], "p99": pc[99],
+                                    "failed": py_result['failed'], "total": py_result['total'],
+                                    "errors": py_result.get('errors')}
             summary_html = br.capacity_summary_html(cap, inferred, ctx)
             logger.info(br.capacity_summary_text(cap, inferred, ctx))
         else:
             if use_python:
                 pc = py_result['percentiles_ms']
                 main = {"rps": py_result['rps'], "p50": pc[50], "p95": pc[95], "p99": pc[99],
-                        "failed": py_result['failed'], "total": py_result['total']}
+                        "failed": py_result['failed'], "total": py_result['total'],
+                        "errors": py_result.get('errors')}
             else:
                 ab_text = text_output.decode('utf-8')
                 main = dict(bc.parse_ab_text(ab_text), **bc.parse_ab_details(ab_text))
@@ -294,7 +300,7 @@ class MyRunnable(Runnable):
 
         # Return HTML: answer first, then the details
         return (summary_html + report_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c)) if cap else br.no_peak_note_html())) + util_html
-                + br.legend_html() + br.conditions_html(conditions))
+                + br.legend_html(open_loop) + br.conditions_html(conditions))
 
     @staticmethod
     def _plugin_version():

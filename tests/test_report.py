@@ -126,3 +126,11 @@ def test_open_loop_rate_note_compares_with_peak():
     assert "below the peak" in br.main_rate_note_html(cap, 300) and "failed" not in br.main_rate_note_html(cap, 300)
     assert "overloaded" in br.main_rate_note_html(cap, peak * 2)
     assert br.main_rate_note_html(cap, None) == "" and br.main_rate_note_html(None, 300) == ""
+
+
+def test_open_loop_line_in_capacity_summary():
+    ol = {"rate": 300, "rps": 300.0, "p95": 146.0, "p99": 291.0, "failed": 181, "total": 9000, "errors": {"HTTP 503": 181}}
+    kind, text = br.open_loop_line(ol, 770)
+    assert kind == "warn" and "2.0% of requests failed" in text and "HTTP 503 x181" in text and "below the closed-loop peak" in text
+    kind, text = br.open_loop_line(dict(ol, failed=0, errors=None), 770)
+    assert kind == "ok" and "no failures" in text

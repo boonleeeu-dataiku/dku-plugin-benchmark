@@ -27,6 +27,27 @@ def _pcts(step):
 # Capacity summary (top of the report)
 # ---------------------------------------------------------------------------
 
+def open_loop_line(ol, peak_rps=None):
+    """One summary line for an open-loop main run (fixed rate). ol: dict(rate, rps, p95, p99, failed, total, errors)."""
+    total, failed = ol.get("total") or 0, ol.get("failed") or 0
+    served = (ol.get("rps") or 0) * (total - failed) / total if total else None
+    text = "<b>Open-loop test at %s requests/s:</b> " % ol.get("rate")
+    if failed:
+        errs = ol.get("errors") or {}
+        kinds = (" (%s)" % ", ".join("%s x%s" % (k, v) for k, v in sorted(errs.items(), key=lambda kv: -kv[1]))
+                 if errs else "")
+        text += ("<b>%.1f%% of requests failed</b>%s, and the node served about %s requests/s. p95 %s, p99 %s. "
+                 "The node could not sustain this rate without rejecting requests"
+                 % (100.0 * failed / total, kinds, _rps(served), _ms(ol.get("p95")), _ms(ol.get("p99"))))
+        if peak_rps and float(ol.get("rate") or 0) < peak_rps:
+            text += ", although it is below the closed-loop peak. Plan real traffic below this rate."
+        else:
+            text += "."
+        return ("warn", text)
+    text += "no failures; p95 %s, p99 %s. The node sustained this rate during the run." % (_ms(ol.get("p95")), _ms(ol.get("p99")))
+    return ("ok", text)
+
+
 def capacity_lines(cap, inf=None, ctx=None):
     """List of (kind, text) lines in plain language; kind in ok/warn/info. Shared by the HTML box and the log."""
     ctx = ctx or {}
@@ -73,6 +94,9 @@ def _tail_lines(cap, inf, ctx):
     """Latency target, single-request time and warnings (shown for every outcome)."""
     rec = cap["recommended"]
     lines = []
+    ol = ctx.get("open_loop")
+    if ol:
+        lines.append(open_loop_line(ol, (cap.get("peak") or {}).get("rps")))
     t = cap.get("target")
     if t:
         label = "p%d response time of %s" % (t["percentile"], _ms(t["ms"]))
@@ -130,12 +154,24 @@ def capacity_summary_text(cap, inf=None, ctx=None):
 def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None):
     """Summary lines for a run without the ramp: what this one run showed, the latency-target verdict and
     what is missing. main: dict(rps, p50, p95, p99, failed, total)."""
-    how = ("an open-loop rate of %s requests/s" % rate) if open_loop and rate else (
-        "%s concurrent requests" % concurrency if concurrency else "this run")
-    lines = [("info", "<b>Single run, not a capacity test.</b> This is one measurement at %s: about <b>%s requests/s</b> "
-                      "(%s)." % (how, _rps(main.get("rps")), _pcts(main)))]
-    if main.get("failed"):
-        lines.append(("warn", "%s of %s requests failed in this run." % (main["failed"], main.get("total", "?"))))
+    failed, total = main.get("failed") or 0, main.get("total") or 0
+    if open_loop and rate:
+        served = (main.get("rps") or 0) * (total - failed) / total if total else None
+        lines = [("info", "<b>Single run, not a capacity test.</b> This is one measurement at an open-loop rate of %s "
+                          "requests/s (the rate we sent). The node served about <b>%s requests/s</b> successfully (%s)."
+                          % (rate, _rps(served), _pcts(main)))]
+    else:
+        how = "%s concurrent requests" % concurrency if concurrency else "this run"
+        lines = [("info", "<b>Single run, not a capacity test.</b> This is one measurement at %s: about "
+                          "<b>%s requests/s</b> (%s)." % (how, _rps(main.get("rps")), _pcts(main)))]
+    if failed:
+        errs = main.get("errors") or {}
+        kinds = (" Errors: %s." % ", ".join("%s x%s" % (k, v) for k, v in sorted(errs.items(), key=lambda kv: -kv[1]))
+                 if errs else "")
+        pct = (" (%.1f%%)" % (100.0 * failed / total)) if total else ""
+        lines.append(("warn", "%s of %s requests failed in this run%s.%s%s" % (
+            failed, total or "?", pct, kinds,
+            " The node could not sustain this rate without rejecting requests." if open_loop and rate else "")))
     if target_ms:
         key = "p%d" % target_percentile
         value = main.get(key)
@@ -327,10 +363,14 @@ def cpu_details_html(inf, cores, main_concurrency=None):
     return "<details><summary><b>Indicative CPU estimate</b> (black-box, read with care)</summary>%s</details>" % body
 
 
-def legend_html():
-    return ("<details><summary><b>How to read this report</b></summary><ul>"
-            "<li><b>Concurrent requests (concurrency)</b>: how many requests are in flight at the same time. Each simulated "
-            "client sends a request, waits for the answer, then sends the next.</li>"
+def legend_html(open_loop=False):
+    extra = ("<li><b>Open-loop main run</b>: requests are sent at a fixed rate whether or not earlier ones have finished, so "
+             "Concurrency is not used. If the node stalls, requests pile up and its queue can fill (HTTP 503). Requests/s in "
+             "the first table is the rate we sent; subtract the failed requests to get what the node served.</li>"
+             if open_loop else "")
+    return ("<details><summary><b>How to read this report</b></summary><ul>" + extra +
+            "<li><b>Concurrent requests (concurrency)</b>: how many requests are in flight at the same time. In closed-loop "
+            "runs (and the ramp) each simulated client sends a request, waits for the answer, then sends the next.</li>"
             "<li><b>Requests/s</b>: how many answers the node returns per second.</li>"
             "<li><b>p50 / p95 / p99</b>: response time that 50%, 95% or 99% of requests beat. p95 = 95 of 100 requests were "
             "at least that fast. Use p95/p99 for what users feel in the worst cases.</li>"
