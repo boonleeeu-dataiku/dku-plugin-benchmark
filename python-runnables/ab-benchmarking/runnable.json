@@ -100,8 +100,8 @@
             "label": "Verify SSL certificate",
             "type": "BOOLEAN",
             "defaultValue": true,
-            "description": "Shown for https URLs. Untick to test an endpoint with a self-signed or internal certificate. Apache Bench never verifies certificates, so this applies to Python and vegeta.",
-            "visibilityCondition": "model.url && model.url.indexOf('https') == 0"
+            "description": "Shown for https URLs with the Python or vegeta load generator. Untick to test an endpoint with a self-signed or internal certificate. Not shown for Apache Bench, which never verifies certificates.",
+            "visibilityCondition": "model.url && model.url.toLowerCase().indexOf('https') == 0 && model.load_generator != 'ab'"
         },
         {
             "name": "post_variables",
@@ -127,145 +127,16 @@
             ]
         },
         {
-            "name": "keep_alive",
-            "label": "Reuse connections (keep-alive)",
-            "type": "BOOLEAN",
-            "defaultValue": false,
-            "description": "Off (default): every request opens a new TCP connection, for all load generators. On: connections are reused, like a client with a connection pool."
-        },
-        {
-            "name": "num_requests",
-            "label": "Requests",
-            "type": "INT",
-            "mandatory": true,
-            "description":"Python and ab. Total number of requests to send to endpoint (closed loop). Not used by vegeta, which runs for Run length.",
-            "visibilityCondition": "model.load_generator != 'vegeta'",
-            "defaultValue": 100
-        },
-        {
-            "name": "concurrency",
-            "label": "Concurrency",
-            "type": "INT",
-            "mandatory": true,
-            "description":"Number of requests to send at the same time.",
-            "defaultValue": 10
-        },
-        {
-            "name": "run_seconds",
-            "label": "Run length (s)",
-            "type": "INT",
-            "defaultValue": 30,
-            "description": "vegeta only. How long the main run lasts, in closed loop and in open loop. Longer runs give steadier averages and percentiles. Requests is not used with vegeta.",
-            "visibilityCondition": "model.load_generator == 'vegeta'"
-        },
-        {
-            "name": "target_rate",
-            "label": "Target rate (requests/s)",
-            "type": "INT",
-            "defaultValue": 0,
-            "description": "vegeta only. 0 or empty (default) = closed loop: Concurrency workers send as fast as the server answers, which measures capacity. Above 0 = open loop: requests are sent at this fixed rate whatever the server does (Concurrency is not used), which shows queueing, latency and errors at a given load. Latency is measured from the actual send time.",
-            "visibilityCondition": "model.load_generator == 'vegeta'"
-        },
-        {
-            "name": "repeat_runs",
-            "label": "Repeat main run (times)",
-            "type": "INT",
-            "defaultValue": 1,
-            "description": "vegeta only. Runs the main run this many times (1 to 10, with a 5 s pause between runs) and reports how many runs had failures. One clean run does not prove a rate is sustainable, because stalls on a node can be intermittent. The ramp runs once.",
-            "visibilityCondition": "model.load_generator == 'vegeta'"
-        },
-        {
-            "name": "sep_ramp",
-            "type": "SEPARATOR",
-            "label": "Capacity test (concurrency ramp)"
-        },
-        {
-            "name": "infer_utilization",
-            "label": "Run a concurrency ramp",
-            "type": "BOOLEAN",
-            "defaultValue": true,
-            "description": "Finds peak throughput and recommended concurrency: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Works with or without SSH/Kubernetes access; without it, API node CPU is estimated from throughput."
-        },
-        {
-            "name": "latency_target_ms",
-            "label": "Latency target (ms)",
-            "type": "INT",
-            "description": "Optional. With the ramp, the report states the best tested concurrency and throughput that keep the chosen percentile under this target. Without it, the report says whether the main run met the target."
-        },
-        {
-            "name": "latency_target_percentile",
-            "label": "Latency target percentile",
-            "type": "SELECT",
-            "defaultValue": "p95",
-            "selectChoices": [
-                {"value": "p50", "label": "p50 (median)"},
-                {"value": "p95", "label": "p95"},
-                {"value": "p99", "label": "p99"}
-            ],
-            "visibilityCondition": "model.latency_target_ms"
-        },
-        {
-            "name": "show_advanced",
-            "label": "Show advanced settings",
-            "type": "BOOLEAN",
-            "defaultValue": false,
-            "description": "Ramp limits, request timeout, vegeta path, CPU cores and CPU/memory collectors. Defaults are fine for most runs."
-        },
-        {
-            "name": "sep_adv",
-            "type": "SEPARATOR",
-            "label": "Advanced",
-            "visibilityCondition": "model.show_advanced"
-        },
-        {
-            "name": "request_timeout",
-            "label": "Request timeout (s)",
-            "type": "INT",
-            "defaultValue": 60,
-            "visibilityCondition": "model.show_advanced && (model.load_generator == 'python' || model.load_generator == 'vegeta')"
-        },
-        {
-            "name": "vegeta_path",
-            "label": "vegeta path",
-            "type": "STRING",
-            "description": "Optional. Full path to the vegeta binary if it is not on the PATH of the DSS host.",
-            "visibilityCondition": "model.show_advanced && (model.load_generator == 'vegeta')"
-        },
-        {
-            "name": "ramp_max_concurrency",
-            "label": "Ramp: maximum concurrency",
-            "type": "INT",
-            "defaultValue": 128,
-            "description": "Safety cap. The ramp doubles concurrency until the knee is confirmed and normally stops well before this. It also stops early if requests fail or the load generator saturates.",
-            "visibilityCondition": "model.show_advanced && (model.infer_utilization)"
-        },
-        {
-            "name": "ramp_step_seconds",
-            "label": "Ramp step duration (s)",
-            "type": "INT",
-            "defaultValue": 5,
-            "description": "Length of each concurrency step, the same for every load generator. Longer steps are more stable; total ramp time is about steps x duration.",
-            "visibilityCondition": "model.show_advanced && (model.infer_utilization)"
-        },
-        {
-            "name": "cpu_cores",
-            "label": "CPU cores of the API node",
-            "type": "INT",
-            "description": "Used by the inference when no collector reports it. Optional.",
-            "visibilityCondition": "model.show_advanced && (model.infer_utilization)"
-        },
-        {
             "name": "collector",
-            "label": "Measure CPU / memory with",
+            "label": "Test mode",
             "type": "SELECT",
             "defaultValue": "none",
-            "description": "Agentless: nothing is installed on the API node.",
+            "description": "Black-box needs no access to the API node (CPU is estimated from throughput). SSH or Kubernetes also measure the node's real CPU and memory. Agentless: nothing is installed on the API node.",
             "selectChoices": [
-                {"value": "none", "label": "Nothing"},
+                {"value": "none", "label": "Black-box (no node access)"},
                 {"value": "ssh", "label": "SSH (reads /proc)"},
                 {"value": "kubernetes", "label": "Kubernetes (metrics-server)"}
-            ],
-            "visibilityCondition": "model.show_advanced"
+            ]
         },
         {
             "name": "ssh_hosts",
@@ -352,6 +223,134 @@
             "type": "STRING",
             "description": "Optional",
             "visibilityCondition": "model.collector == 'kubernetes'"
+        },
+        {
+            "name": "keep_alive",
+            "label": "Reuse connections (keep-alive)",
+            "type": "BOOLEAN",
+            "defaultValue": false,
+            "description": "Off (default): every request opens a new TCP connection, for all load generators. On: connections are reused, like a client with a connection pool."
+        },
+        {
+            "name": "num_requests",
+            "label": "Requests",
+            "type": "INT",
+            "mandatory": true,
+            "description":"Python and ab. Total number of requests to send to endpoint (closed loop). Not used by vegeta, which runs for Run length.",
+            "visibilityCondition": "model.load_generator != 'vegeta'",
+            "defaultValue": 100
+        },
+        {
+            "name": "concurrency",
+            "label": "Concurrency",
+            "type": "INT",
+            "mandatory": true,
+            "description":"Number of requests to send at the same time.",
+            "defaultValue": 10
+        },
+        {
+            "name": "run_seconds",
+            "label": "Run length (s)",
+            "type": "INT",
+            "defaultValue": 30,
+            "description": "vegeta only. How long the main run lasts, in closed loop and in open loop. Longer runs give steadier averages and percentiles. Requests is not used with vegeta.",
+            "visibilityCondition": "model.load_generator == 'vegeta'"
+        },
+        {
+            "name": "target_rate",
+            "label": "Target rate (requests/s)",
+            "type": "INT",
+            "defaultValue": 0,
+            "description": "vegeta only. 0 or empty (default) = closed loop: Concurrency workers send as fast as the server answers, which measures capacity. Above 0 = open loop: requests are sent at this fixed rate whatever the server does (Concurrency is not used), which shows queueing, latency and errors at a given load. Latency is measured from the actual send time.",
+            "visibilityCondition": "model.load_generator == 'vegeta'"
+        },
+        {
+            "name": "repeat_runs",
+            "label": "Repeat main run (times)",
+            "type": "INT",
+            "defaultValue": 1,
+            "description": "vegeta only. Runs the main run this many times (1 to 10, with a 5 s pause between runs) and reports how many runs had failures. One clean run does not prove a rate is sustainable, because stalls on a node can be intermittent. The ramp runs once.",
+            "visibilityCondition": "model.load_generator == 'vegeta'"
+        },
+        {
+            "name": "sep_ramp",
+            "type": "SEPARATOR",
+            "label": "Capacity test (concurrency ramp)"
+        },
+        {
+            "name": "infer_utilization",
+            "label": "Run a concurrency ramp",
+            "type": "BOOLEAN",
+            "defaultValue": true,
+            "description": "Finds peak throughput and recommended concurrency: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Works with or without SSH/Kubernetes access; without it, API node CPU is estimated from throughput."
+        },
+        {
+            "name": "latency_target_ms",
+            "label": "Latency target (ms)",
+            "type": "INT",
+            "description": "Optional. With the ramp, the report states the best tested concurrency and throughput that keep the chosen percentile under this target. Without it, the report says whether the main run met the target."
+        },
+        {
+            "name": "latency_target_percentile",
+            "label": "Latency target percentile",
+            "type": "SELECT",
+            "defaultValue": "p95",
+            "selectChoices": [
+                {"value": "p50", "label": "p50 (median)"},
+                {"value": "p95", "label": "p95"},
+                {"value": "p99", "label": "p99"}
+            ],
+            "visibilityCondition": "model.latency_target_ms"
+        },
+        {
+            "name": "cpu_cores",
+            "label": "CPU cores of the API node",
+            "type": "INT",
+            "description": "Optional. Lets the report estimate the API node's CPU use from the ramp results. Without it there is no CPU estimate. Not needed with the SSH collector, which reads the core count from the node.",
+            "visibilityCondition": "model.infer_utilization && model.collector != 'ssh'"
+        },
+        {
+            "name": "show_advanced",
+            "label": "Show advanced settings",
+            "type": "BOOLEAN",
+            "defaultValue": false,
+            "description": "Ramp limits, request timeout, vegeta path. Defaults are fine for most runs."
+        },
+        {
+            "name": "sep_adv",
+            "type": "SEPARATOR",
+            "label": "Advanced",
+            "visibilityCondition": "model.show_advanced"
+        },
+        {
+            "name": "request_timeout",
+            "label": "Request timeout (s)",
+            "type": "INT",
+            "defaultValue": 60,
+            "visibilityCondition": "model.show_advanced && (model.load_generator == 'python' || model.load_generator == 'vegeta')"
+        },
+        {
+            "name": "vegeta_path",
+            "label": "vegeta path",
+            "type": "STRING",
+            "description": "Optional. Full path to the vegeta binary if it is not on the PATH of the DSS host.",
+            "visibilityCondition": "model.show_advanced && (model.load_generator == 'vegeta')"
+        },
+        {
+            "name": "ramp_max_concurrency",
+            "label": "Ramp: maximum concurrency",
+            "type": "INT",
+            "defaultValue": 128,
+            "description": "Safety cap. The ramp doubles concurrency until the knee is confirmed and normally stops well before this. It also stops early if requests fail or the load generator saturates.",
+            "visibilityCondition": "model.show_advanced && (model.infer_utilization)"
+        },
+        {
+            "name": "ramp_step_seconds",
+            "label": "Ramp step duration (s)",
+            "type": "INT",
+            "defaultValue": 5,
+            "description": "Length of each concurrency step, the same for every load generator. Longer steps are more stable; total ramp time is about steps x duration.",
+            "visibilityCondition": "model.show_advanced && (model.infer_utilization)"
         }
     ]
 }

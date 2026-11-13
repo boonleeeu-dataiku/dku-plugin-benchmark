@@ -34,8 +34,8 @@ See [Reading the report](#reading-the-report).
 | Request timeout | Python and vegeta. Per-request timeout in seconds (default 60) |
 | vegeta path | vegeta only. Optional full path to the binary if it is not on the DSS host's `PATH` |
 | API key | Optional. Only needed if the endpoint is protected by Basic Auth |
-| Run a concurrency ramp | Default on. Runs the ramp that produces the capacity summary (peak throughput, recommended concurrency), chart and table. Useful with or without SSH/Kubernetes; without them it also estimates node CPU. Related settings (ramp maximum concurrency, step duration, CPU cores) appear when ticked |
-| Show advanced settings | Default off. Reveals the request timeout, vegeta path, ramp maximum concurrency, ramp step duration, CPU cores and the CPU/memory collector (SSH, Kubernetes). The defaults suit most runs |
+| Run a concurrency ramp | Default on. Runs the ramp that produces the capacity summary (peak throughput, recommended concurrency), chart and table. Useful with or without SSH/Kubernetes; without them it also estimates node CPU. CPU cores of the API node appears when ticked (not needed with SSH) |
+| Show advanced settings | Default off. Reveals the request timeout, vegeta path, ramp maximum concurrency and ramp step duration. The defaults suit most runs |
 | Latency target (ms) | Optional. The summary then reports the best tested concurrency and throughput that keep the chosen percentile under this target |
 | Latency target percentile | p50, p95 (default) or p99. Shown when a latency target is set |
 
@@ -132,7 +132,7 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 1. Pick a user on the API node that can read `/proc` (any normal user; no root or sudo needed) and make sure the DSS host can reach the node on the SSH port.
 2. For key login, create a key pair if you don't have one: `ssh-keygen -t ed25519 -f ~/.ssh/benchmark_key`. Append the `.pub` file to `~/.ssh/authorized_keys` of that user on each API node (`ssh-copy-id -i ~/.ssh/benchmark_key.pub user@node`).
 3. Confirm it works from the DSS host, as the OS user that runs DSS: `ssh -i ~/.ssh/benchmark_key user@node 'head -n1 /proc/stat'`.
-4. In the macro: set "Measure CPU / memory with" to SSH, enter the host(s) (comma-separated for several API nodes), port and user.
+4. In the macro: set "Test mode" to SSH, enter the host(s) (comma-separated for several API nodes), port and user.
 5. Choose "Private key" and give either the key file path (readable by the DSS OS user) or paste the key text. Fill the passphrase only if the key is encrypted. Or choose "Password" and enter it.
 6. Make sure the code env includes `paramiko` (it is in `requirements.txt`; update the code env after installing or upgrading the plugin).
 
@@ -140,7 +140,7 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 1. Check metrics-server is installed in the cluster: `kubectl top pods -n <namespace>` should return values.
 2. Give the DSS host access: a kubeconfig file readable by the DSS OS user, or run DSS inside the cluster with a service account. The account needs `get`/`list` on `pods` (core API) and on `pods` in `metrics.k8s.io` in the target namespace.
 3. Find the API node pods' namespace and a label that selects only them: `kubectl get pods -n <namespace> --show-labels` (e.g. `app=my-api-service`).
-4. In the macro: set "Measure CPU / memory with" to Kubernetes, enter namespace and label selector. Kubeconfig path and context are optional; if blank it tries in-cluster config, then `~/.kube/config`.
+4. In the macro: set "Test mode" to Kubernetes, enter namespace and label selector. Kubeconfig path and context are optional; if blank it tries in-cluster config, then `~/.kube/config`.
 5. Set pod CPU and memory limits (or requests) on the deployment so CPU % is meaningful; without them CPU is shown as cores x 100.
 6. Use a run of 30 seconds or more, since metrics-server updates only every 15-60 s.
 7. Make sure the code env includes `kubernetes` (in `requirements.txt`).
