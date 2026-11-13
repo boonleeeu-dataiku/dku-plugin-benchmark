@@ -82,7 +82,11 @@ class MyRunnable(Runnable):
         post_variables = self.config.get('post_variables')
         num_requests   = self.config.get('num_requests'  )
         concurrency    = self.config.get('concurrency'   )
-        api_key        = self.config.get('api_key'       )
+        # The key is used only when "Use an API key" is ticked; configs saved before that checkbox existed
+        # (no value) keep using a key that was filled in.
+        api_key        = self.config.get('api_key'       ) or None
+        if not self.config.get('use_api_key', bool(api_key)):
+            api_key = None
 
         ## endpoint types:
         endpoints = {"prediction"     : "predict", 
@@ -108,9 +112,9 @@ class MyRunnable(Runnable):
 
         keep_alive = bool(self.config.get('keep_alive', False))
         is_https = req_url.lower().startswith('https')
-        verify_ssl = bool(self.config.get('verify_ssl', True))
-        if is_https and not verify_ssl:
-            logger.warning("SSL certificate verification is OFF for this test (generator: %s)", self.config.get('load_generator', 'python'))
+        verify_ssl = bool(self.config.get('verify_ssl', False))
+        if is_https and not verify_ssl and generator != 'ab':   # ab never verifies, whatever the setting
+            logger.info("SSL certificate verification is off for this test (generator: %s)", generator)
 
         def build_ab_args(n, c, csv_path=None, duration=None):
             # Argument list (no shell, so config values cannot inject commands)

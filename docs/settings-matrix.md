@@ -8,9 +8,9 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 
 ## 1. Used by every combination
 
-`url`, `service`, `endpoint`, `endpoint_type`, `post_variables`, `api_key`, `keep_alive`, `latency_target_ms` and `latency_target_percentile`.
+`url`, `service`, `endpoint`, `endpoint_type`, `post_variables`, `keep_alive`, `latency_target_ms` and `latency_target_percentile`.
 
-- `api_key` is sent as `ab -A key:`, as a Basic auth header in Python, and as a header in vegeta.
+- `use_api_key` (default off) gates `api_key`, which is sent as `ab -A key:`, as a Basic auth header in Python, and as a header in vegeta.
 - `keep_alive` is `-k` for ab, `force_close` for Python, and `-keepalive=false` for vegeta.
 - The latency target gives the best tested concurrency under the target when the ramp is on, and a met/exceeded verdict for the main run when it is off.
 

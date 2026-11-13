@@ -79,19 +79,26 @@
             ]
         },
         {
+            "name": "use_api_key",
+            "label": "Use an API key",
+            "type": "BOOLEAN",
+            "defaultValue": false,
+            "description": "Tick if the endpoint is protected by Basic Auth."
+        },
+        {
             "name": "api_key",
             "label": "API Key",
             "type": "STRING",
             "mandatory": false,
             "defaultValue": "",
-            "description":"Not necessary unless endpoint is protected by Basic Auth"
+            "visibilityCondition": "model.use_api_key"
         },
         {
             "name": "verify_ssl",
             "label": "Verify SSL certificate",
             "type": "BOOLEAN",
-            "defaultValue": true,
-            "description": "Shown for https URLs with the Python or vegeta load generator. Untick to test an endpoint with a self-signed or internal certificate. Not shown for Apache Bench, which never verifies certificates.",
+            "defaultValue": false,
+            "description": "Tick to verify the SSL certificate. Not shown for Apache Bench, which never verifies certificates.",
             "visibilityCondition": "model.url && model.url.toLowerCase().indexOf('https') == 0 && model.load_generator != 'ab'"
         },
         {

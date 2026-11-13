@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 0.7.19
+- API key is now behind a "Use an API key" checkbox (off by default); the key box appears when ticked. Saved configs that already had a key keep using it.
+- Verify SSL certificate is now off by default (tick to verify), with a shorter description. The "verification is off" log line is informational and no longer shown for Apache Bench.
+
 ## 0.7.18
 - Plugin metadata: author is now boonleeeu-dataiku and the plugin URL points to the GitHub repository.
 

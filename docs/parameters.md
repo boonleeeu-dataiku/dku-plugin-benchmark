@@ -12,8 +12,9 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Service ID | Service name as listed on the API node |
 | Endpoint ID | Endpoint name as listed on the API node |
 | Endpoint type | Prediction, code, query or dataset lookup endpoint |
-| API key | Optional. Only needed if the endpoint is protected by Basic Auth |
-| Verify SSL certificate | Shown for https URLs with the Python or vegeta generator, default on. Untick to test an endpoint with a self-signed or internal-CA certificate (Python uses aiohttp's `ssl=False`, vegeta uses `-insecure`). Not shown for Apache Bench, which never verifies certificates. With verification on, a self-signed certificate shows up as failed requests with a certificate error and a tip in the report. The test conditions record whether the certificate was verified |
+| Use an API key | Default off. Tick if the endpoint is protected by Basic Auth; the API key box then appears |
+| API key | Shown when "Use an API key" is ticked. Sent as the Basic auth user with an empty password |
+| Verify SSL certificate | Shown for https URLs with the Python or vegeta generator. **Default off**, so self-signed and internal-CA certificates work without setup. Tick to verify the certificate (Python uses aiohttp's default checks, vegeta omits `-insecure`). Not shown for Apache Bench, which never verifies certificates. With verification on, a self-signed certificate shows up as failed requests with a certificate error and a tip in the report. The test conditions record whether the certificate was verified |
 | JSON payload | Body POSTed to the endpoint |
 
 ## Load

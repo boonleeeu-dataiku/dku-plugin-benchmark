@@ -6,7 +6,7 @@ A DSS plugin with one macro, **Benchmarking**, that load-tests a Dataiku API nod
 
 1. Install the plugin and update its code environment.
 2. Run the **Benchmarking** macro from a project.
-3. Fill in the target: URL and port, Service ID, Endpoint ID, Endpoint type and the JSON payload (plus an API key if the endpoint needs one).
+3. Fill in the target: URL and port, Service ID, Endpoint ID, Endpoint type and the JSON payload (tick "Use an API key" if the endpoint needs one).
 4. Pick a **Load generator**. Python needs nothing installed.
 5. Pick a **Test mode**:
    - **Black-box**: no access to the API node. CPU is estimated from throughput.
@@ -23,7 +23,7 @@ A DSS plugin with one macro, **Benchmarking**, that load-tests a Dataiku API nod
 | Requests / Concurrency | Size of the main run. vegeta uses Run length instead of Requests |
 | Run a concurrency ramp | Default on. Finds peak throughput and recommended concurrency |
 | Latency target (ms) | Optional. The summary reports what meets it |
-| Verify SSL certificate | Shown for https with Python or vegeta |
+| Verify SSL certificate | Shown for https with Python or vegeta. Off by default; tick to verify |
 
 All parameters, and which ones apply to which generator, are in the [parameter reference](docs/parameters.md) and the [settings matrix](docs/settings-matrix.md).
 
