@@ -95,8 +95,9 @@ def repeat_line(rep):
     return ("ok", text + " No failures in any run.")
 
 
-def repeat_table_html(runs):
-    """Per-run table for a repeated main run; runs with failures are highlighted."""
+def repeat_table_html(runs, rate=None, concurrency=None):
+    """Per-run table for a repeated main run; runs with failures are highlighted.
+    The heading names the load model: open loop at a rate, or closed loop at a concurrency."""
     head = ["Run", "Requests/s", "Failed", "p50", "p95", "p99", "Max"]
     th = "".join("<th>%s</th>" % h for h in head)
     rows = ""
@@ -106,8 +107,10 @@ def repeat_table_html(runs):
         cells = [str(i), _rps(r.get("rps")), failed, _ms(r.get("p50")), _ms(r.get("p95")), _ms(r.get("p99")),
                  _ms(r.get("max"))]
         rows += "<tr%s>%s</tr>" % (style, "".join('<td style="white-space:nowrap">%s</td>' % c for c in cells))
-    return ("<h3>Main run, one row per repeat</h3><table border='1' cellpadding='4'><tr>%s</tr>%s</table>"
-            "<p>The details above show the worst run (most failures, then highest p99).</p>" % (th, rows))
+    mode = ("open-loop run at %s requests/s" % rate if rate else
+            "closed-loop run at %s concurrent requests" % concurrency if concurrency else "run")
+    return ("<h3>Main %s, one row per repeat</h3><table border='1' cellpadding='4'><tr>%s</tr>%s</table>"
+            "<p>The details above show the worst run (most failures, then highest p99).</p>" % (mode, th, rows))
 
 
 def capacity_lines(cap, inf=None, ctx=None):
@@ -272,12 +275,13 @@ def single_run_summary_text(lines):
         "- " + re.sub(r"<[^>]+>", "", t).replace("&amp;", "&") for _, t in lines)
 
 
-def no_peak_note_html():
+def no_peak_note_html(repeats=1):
     """Shown under the main run when the ramp is off: explains why the tables and plot have no peak."""
+    which = ("the worst of the %d repeated runs" % repeats) if repeats > 1 else "this single run"
     return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">'
-            '<b>No peak value in this report.</b> Requests/s above is the average over this single run, and Max (ms) is '
+            '<b>No peak value in this report.</b> Requests/s above is the average over %s, and Max (ms) is '
             'the slowest single response, not a throughput peak. A peak (and the recommended concurrency) needs the '
-            'concurrency ramp: tick <b>Infer CPU from a concurrency ramp</b> and run again.</p>' % GREY)
+            'concurrency ramp: tick <b>Infer CPU from a concurrency ramp</b> and run again.</p>' % (GREY, which))
 
 
 def main_run_note_html(cap, main_concurrency):

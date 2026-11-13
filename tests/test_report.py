@@ -115,7 +115,9 @@ def test_single_run_summary_without_ramp():
 
 def test_no_peak_note_points_to_the_ramp():
     note = br.no_peak_note_html()
-    assert "No peak value" in note and "Infer CPU from a concurrency ramp" in note
+    assert "No peak value" in note and "Infer CPU from a concurrency ramp" in note and "single run" in note
+    rep = br.no_peak_note_html(3)
+    assert "worst of the 3 repeated runs" in rep and "single run" not in rep
 
 
 def test_open_loop_rate_note_compares_with_peak():
@@ -159,6 +161,8 @@ def test_repeat_line_closed_loop_and_table():
     assert "700" in text and "760" in text
     html = br.repeat_table_html([_run(181, 146, 291), _run(0, 12.6, 26)])
     assert "181 (2.0%)" in html and html.count("#fde8df") == 1 and "worst run" in html
+    assert "open-loop run at 300 requests/s" in br.repeat_table_html(runs, rate=300)
+    assert "closed-loop run at 8 concurrent requests" in br.repeat_table_html(runs, concurrency=8)
 
 
 def test_repeat_in_summaries():

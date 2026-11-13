@@ -224,7 +224,8 @@ class MyRunnable(Runnable):
             repeat = ({"runs": [br.run_stats(r) for r in runs], "run_s": run_s, "rate": target_rate,
                        "concurrency": concurrency} if repeats > 1 else None)
             main_failed = py_result['failed']
-            logger.info(self._python_summary_text(py_result, ramp, ramp_stop))
+            logger.info(("WORST OF %d RUNS (shown in the report details): " % repeats if repeats > 1 else "")
+                        + self._python_summary_text(py_result, ramp, ramp_stop))
             report_html = self._python_report_html(py_result, call_desc, figure_path)
         else:
             repeat = None
@@ -321,8 +322,8 @@ class MyRunnable(Runnable):
         util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end)
 
         # Return HTML: answer first, then the details
-        repeat_html = br.repeat_table_html(repeat["runs"]) if repeat else ""
-        return (summary_html + report_html + repeat_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c)) if cap else br.no_peak_note_html())) + util_html
+        repeat_html = br.repeat_table_html(repeat["runs"], target_rate, concurrency) if repeat else ""
+        return (summary_html + report_html + repeat_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c)) if cap else br.no_peak_note_html(repeats))) + util_html
                 + br.legend_html(open_loop) + br.conditions_html(conditions))
 
     @staticmethod
