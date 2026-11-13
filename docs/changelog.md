@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.18
+- Plugin metadata: author is now boonleeeu-dataiku and the plugin URL points to the GitHub repository.
+
 ## 0.7.17
 - A failed Apache Bench run now reports ab's exit status and what it printed (for example a refused or reset connection), instead of a bare exit status.
 - Concurrency is hidden in a vegeta open-loop run, where it is not used.
