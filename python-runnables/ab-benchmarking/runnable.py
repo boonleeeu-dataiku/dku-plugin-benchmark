@@ -5,6 +5,8 @@ from dataiku.customrecipe import *
 DEFAULT_RAMP_STEP_S = 5   # seconds per black-box ramp step
 DEFAULT_RAMP_MAX_C = 128   # safety cap for the adaptive ramp (it normally stops earlier)
 DEFAULT_VEGETA_RUN_S = 30   # vegeta main run length (closed or open loop) when 'Run length' is empty
+REPEAT_PAUSE_S = 5          # pause between repeated main runs so one run's backlog does not leak into the next
+MAX_REPEATS = 10
 RAMP_WARMUP_S = 2          # discarded warm-up before the first ramp step
 
 
@@ -51,11 +53,13 @@ class MyRunnable(Runnable):
             logging.getLogger(noisy).setLevel(logging.WARNING)
         logger = logging.getLogger(__name__)
         logger.info("SETTINGS RECEIVED (plugin %s): load_generator=%r infer_utilization=%r show_advanced=%r "
-                    "ramp_max_concurrency=%r ramp_step_seconds=%r latency_target_ms=%r concurrency=%r num_requests=%r",
+                    "ramp_max_concurrency=%r ramp_step_seconds=%r latency_target_ms=%r concurrency=%r num_requests=%r "
+                    "run_seconds=%r target_rate=%r repeat_runs=%r",
                     self._plugin_version(), self.config.get('load_generator'), self.config.get('infer_utilization'),
                     self.config.get('show_advanced'), self.config.get('ramp_max_concurrency'),
                     self.config.get('ramp_step_seconds'), self.config.get('latency_target_ms'),
-                    self.config.get('concurrency'), self.config.get('num_requests'))
+                    self.config.get('concurrency'), self.config.get('num_requests'),
+                    self.config.get('run_seconds'), self.config.get('target_rate'), self.config.get('repeat_runs'))
 
         generator = self.config.get('load_generator', 'python')
         use_python = generator in ('python', 'vegeta')  # generators returning a lg.summarize() dict
@@ -134,6 +138,7 @@ class MyRunnable(Runnable):
         # vegeta only: open loop (Target rate) and a timed run (Run length). Python and ab always run closed loop.
         target_rate = (self.config.get('target_rate') or None) if generator == 'vegeta' else None
         run_s = max(1, int(self.config.get('run_seconds') or DEFAULT_VEGETA_RUN_S))
+        repeats = min(MAX_REPEATS, max(1, int(self.config.get('repeat_runs') or 1))) if generator == 'vegeta' else 1
         timeout_s = self.config.get('request_timeout') or 60
         if use_python:
             name = "vegeta" if generator == 'vegeta' else "Python asyncio"
@@ -144,6 +149,8 @@ class MyRunnable(Runnable):
                     name, concurrency, run_s)
             else:
                 call_desc = "%s, closed loop, %s requests, concurrency %s" % (name, num_requests, concurrency)
+            if repeats > 1:
+                call_desc += ", repeated %d times" % repeats
             call_desc += ", %s" % ("reused (keep-alive) connections" if keep_alive else "a new TCP connection per request")
             call_desc += "\nPOST " + req_url
         else:
@@ -190,11 +197,19 @@ class MyRunnable(Runnable):
         ab_start = time.time() - t0
 
         # Run the main load
-        py_result = None
+        py_result, runs = None, []
         try:
             if use_python:
-                py_result = run_generator(num_requests, concurrency, target_rate,
-                                          run_s if generator == 'vegeta' else None)
+                for i in range(repeats):
+                    if i:
+                        time.sleep(REPEAT_PAUSE_S)
+                    runs.append(run_generator(num_requests, concurrency, target_rate,
+                                              run_s if generator == 'vegeta' else None))
+                    if repeats > 1:
+                        logger.info("MAIN RUN %d of %d: %s", i + 1, repeats, self._python_summary_text(runs[-1], [], None))
+                # the details show the worst run: most failures, then highest p99
+                py_result = max(runs, key=lambda r: (br.run_stats(r)['failed'] / max(1, r['total']),
+                                                     br.run_stats(r)['p99'] or 0))
             else:
                 text_output = subprocess.check_output(ab_args)
         finally:
@@ -204,11 +219,15 @@ class MyRunnable(Runnable):
                 col.stop()
 
         if use_python:
-            main_rps = py_result['rps']
+            rates = sorted(r['rps'] for r in runs if r.get('rps'))
+            main_rps = rates[len(rates) // 2] if rates else py_result['rps']   # median over the repeats
+            repeat = ({"runs": [br.run_stats(r) for r in runs], "run_s": run_s, "rate": target_rate,
+                       "concurrency": concurrency} if repeats > 1 else None)
             main_failed = py_result['failed']
             logger.info(self._python_summary_text(py_result, ramp, ramp_stop))
             report_html = self._python_report_html(py_result, call_desc, figure_path)
         else:
+            repeat = None
             # Generate plot and save it
             results = pd.read_csv(output_path)
             scat  = results.plot.scatter('Percentage served', 'Time in ms')
@@ -252,6 +271,7 @@ class MyRunnable(Runnable):
                    "ramp_stop_text": bc.RAMP_STOP_TEXT.get(ramp_stop),
                    "gen_bound": any(st.get('gen_bound') for st in ramp), "failed_step": ramp_stop == 'errors',
                    "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop}
+            ctx["repeat"] = repeat
             if open_loop and py_result:
                 pc = py_result['percentiles_ms']
                 ctx["open_loop"] = {"rate": target_rate, "rps": py_result['rps'], "p95": pc[95], "p99": pc[99],
@@ -268,7 +288,7 @@ class MyRunnable(Runnable):
             else:
                 ab_text = text_output.decode('utf-8')
                 main = dict(bc.parse_ab_text(ab_text), **bc.parse_ab_details(ab_text))
-            lines = br.single_run_lines(main, target_ms, target_pct, concurrency, bool(target_rate), target_rate)
+            lines = br.single_run_lines(main, target_ms, target_pct, concurrency, bool(target_rate), target_rate, repeat)
             summary_html = br.single_run_summary_html(lines)
             logger.info(br.single_run_summary_text(lines))
 
@@ -285,6 +305,8 @@ class MyRunnable(Runnable):
                 "verified" if verify_ssl else "NOT verified (verification turned off)")),
             ("Request payload", "%d bytes" % len(json.dumps(data))),
             ("Request timeout", "%s s" % timeout_s if generator != 'ab' else None),
+            ("Main run repeats", "%d runs, %d s pause between runs (details show the worst run)" % (repeats, REPEAT_PAUSE_S)
+                                 if repeats > 1 else None),
             ("Main run", ("%s s at %s req/s (open loop)" % (run_s, target_rate)) if target_rate
                          else ("concurrency %s for %s s (closed loop; Requests is not used)" % (concurrency, run_s)
                                if generator == 'vegeta' else
@@ -299,7 +321,8 @@ class MyRunnable(Runnable):
         util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end)
 
         # Return HTML: answer first, then the details
-        return (summary_html + report_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c)) if cap else br.no_peak_note_html())) + util_html
+        repeat_html = br.repeat_table_html(repeat["runs"]) if repeat else ""
+        return (summary_html + report_html + repeat_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c)) if cap else br.no_peak_note_html())) + util_html
                 + br.legend_html(open_loop) + br.conditions_html(conditions))
 
     @staticmethod

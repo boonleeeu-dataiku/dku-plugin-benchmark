@@ -133,4 +133,40 @@ def test_open_loop_line_in_capacity_summary():
     kind, text = br.open_loop_line(ol, 770)
     assert kind == "warn" and "2.0% of requests failed" in text and "HTTP 503 x181" in text and "below the closed-loop peak" in text
     kind, text = br.open_loop_line(dict(ol, failed=0, errors=None), 770)
-    assert kind == "ok" and "no failures" in text
+    assert kind == "ok" and "no failures in this run" in text and "repeat the run" in text
+
+
+def _run(failed, p95, p99, total=9000, errors=None):
+    return {"rps": 300.0, "p50": 4.2, "p95": p95, "p99": p99, "max": 400.0, "failed": failed, "total": total,
+            "errors": errors or ({"HTTP 503": failed} if failed else {})}
+
+
+def test_repeat_line_open_loop_verdicts():
+    runs = [_run(181, 146, 291), _run(447, 318, 482), _run(0, 12.6, 26), _run(129, 36.7, 249)]
+    kind, text = br.repeat_line({"runs": runs, "run_s": 30, "rate": 300})
+    assert kind == "warn" and "3 of 4 runs rejected requests" in text and "HTTP 503 x757" in text
+    assert "1.4% to 5.0%" in text and "not reliably sustainable" in text
+    kind, text = br.repeat_line({"runs": [_run(5, 10, 20)] * 2, "run_s": 30, "rate": 300})
+    assert kind == "warn" and "every run rejected requests" in text and "not sustainable" in text
+    kind, text = br.repeat_line({"runs": [_run(0, 10, 20), _run(0, 14, 31)], "run_s": 30, "rate": 150})
+    assert kind == "ok" and "all 2 runs had no failures" in text and "sustainable" in text
+
+
+def test_repeat_line_closed_loop_and_table():
+    runs = [dict(_run(0, 10, 20), rps=700.0), dict(_run(0, 12, 22), rps=760.0)]
+    kind, text = br.repeat_line({"runs": runs, "run_s": 30, "rate": None, "concurrency": 8})
+    assert kind == "ok" and "concurrent requests, 2 runs of 30 s" in text and "No failures in any run" in text
+    assert "700" in text and "760" in text
+    html = br.repeat_table_html([_run(181, 146, 291), _run(0, 12.6, 26)])
+    assert "181 (2.0%)" in html and html.count("#fde8df") == 1 and "worst run" in html
+
+
+def test_repeat_in_summaries():
+    cap = bc.analyze_capacity(RUN2P)
+    rep = {"runs": [_run(0, 10, 20), _run(3, 50, 90)], "run_s": 30, "rate": 300}
+    text = " ".join(t for _, t in br.capacity_lines(cap, None, {"repeat": rep, "open_loop": {"rate": 300}}))
+    assert "1 of 2 runs rejected requests" in text
+    main = {"rps": 300, "p50": 4, "p95": 50, "p99": 90, "failed": 3, "total": 9000}
+    lines = br.single_run_lines(main, None, 95, 4, True, 300, rep)
+    joined = " ".join(t for _, t in lines)
+    assert "worst of 2 runs" in joined and "1 of 2 runs rejected requests" in joined

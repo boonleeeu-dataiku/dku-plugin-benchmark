@@ -28,6 +28,7 @@ See [Reading the report](#reading-the-report).
 | Concurrency | Number of simultaneous requests (default 10) |
 | Run length (s) | vegeta only. Length of the main run, closed or open loop (default 30). Requests is not used with vegeta |
 | Target rate | vegeta only. 0 or empty (default) means closed loop: Concurrency workers send as fast as the server answers. Above 0, open loop at that fixed rate (Concurrency is not used) for Run length seconds |
+| Repeat main run (times) | vegeta only, with or without the ramp. Runs the main run 1 to 10 times (default 1, 5 s pause between runs) and reports how many runs had failures. One clean run does not prove a rate is sustainable, because stalls on a node can be intermittent. The ramp runs once |
 | Verify SSL certificate | Shown for https URLs, default on. Untick to test an endpoint with a self-signed or internal-CA certificate. Applies to Python (aiohttp) and vegeta (`-insecure`). Apache Bench never verifies certificates, so it is unaffected. With verification on, a self-signed certificate shows up as failed requests with a certificate error and a tip in the report. The test conditions record whether the certificate was verified |
 | Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive |
 | Request timeout | Python and vegeta. Per-request timeout in seconds (default 60) |

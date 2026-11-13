@@ -167,6 +167,14 @@
             "visibilityCondition": "model.load_generator == 'vegeta'"
         },
         {
+            "name": "repeat_runs",
+            "label": "Repeat main run (times)",
+            "type": "INT",
+            "defaultValue": 1,
+            "description": "vegeta only. Runs the main run this many times (1 to 10, with a 5 s pause between runs) and reports how many runs had failures. One clean run does not prove a rate is sustainable, because stalls on a node can be intermittent. The ramp runs once.",
+            "visibilityCondition": "model.load_generator == 'vegeta'"
+        },
+        {
             "name": "sep_ramp",
             "type": "SEPARATOR",
             "label": "Capacity test (concurrency ramp)"

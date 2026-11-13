@@ -44,8 +44,70 @@ def open_loop_line(ol, peak_rps=None):
         else:
             text += "."
         return ("warn", text)
-    text += "no failures; p95 %s, p99 %s. The node sustained this rate during the run." % (_ms(ol.get("p95")), _ms(ol.get("p99")))
+    text += ("no failures in this run; p95 %s, p99 %s. This is one run: stalls on a node can be intermittent, so repeat "
+             "the run to confirm the rate is sustainable." % (_ms(ol.get("p95")), _ms(ol.get("p99"))))
     return ("ok", text)
+
+
+def run_stats(r):
+    """The few numbers of one main run kept for the repeat summary. r: a load generator result dict."""
+    pc = r.get("percentiles_ms") or {}
+    return {"rps": r.get("rps"), "p50": pc.get(50), "p95": pc.get(95), "p99": pc.get(99), "max": r.get("max_ms"),
+            "failed": r.get("failed") or 0, "total": r.get("total") or 0, "errors": r.get("errors") or {}}
+
+
+def _fail_pct(run):
+    return 100.0 * run["failed"] / run["total"] if run.get("total") else 0.0
+
+
+def repeat_line(rep):
+    """One summary line for a main run repeated several times. rep: dict(runs=[run_stats...], run_s, rate, concurrency).
+    Open loop (rate set) answers 'is this rate sustainable?'; closed loop reports the spread."""
+    runs = rep["runs"]
+    n = len(runs)
+    bad = [r for r in runs if r["failed"]]
+    worst_p95 = max((r["p95"] for r in runs if r.get("p95") is not None), default=None)
+    worst_p99 = max((r["p99"] for r in runs if r.get("p99") is not None), default=None)
+    errs = {}
+    for r in bad:
+        for k, v in r["errors"].items():
+            errs[k] = errs.get(k, 0) + v
+    kinds = (" (%s)" % ", ".join("%s x%s" % (k, v) for k, v in sorted(errs.items(), key=lambda kv: -kv[1]))
+             if errs else "")
+    pcts = [_fail_pct(r) for r in bad]
+    spread = ("%.1f%%" % pcts[0] if len(pcts) == 1 or min(pcts) == max(pcts)
+              else "%.1f%% to %.1f%%" % (min(pcts), max(pcts))) if pcts else ""
+    if rep.get("rate"):
+        head = "<b>Open-loop test at %s requests/s, %d runs of %s s:</b> " % (rep["rate"], n, rep.get("run_s"))
+        if not bad:
+            return ("ok", head + "all %d runs had no failures. Worst p95 %s, worst p99 %s. This rate looks sustainable."
+                    % (n, _ms(worst_p95), _ms(worst_p99)))
+        who = "<b>every run rejected requests</b>" if len(bad) == n else "<b>%d of %d runs rejected requests</b>" % (len(bad), n)
+        verdict = ("This rate is not sustainable" if len(bad) == n else "This rate is not reliably sustainable")
+        return ("warn", head + "%s%s, with %s of requests failing. Worst p99 %s. %s; plan real traffic below it."
+                % (who, kinds, spread, _ms(worst_p99), verdict))
+    rates = [r["rps"] for r in runs if r.get("rps")]
+    head = "<b>Main run at %s concurrent requests, %d runs of %s s:</b> " % (rep.get("concurrency"), n, rep.get("run_s"))
+    text = head + "throughput %s to %s requests/s, worst p95 %s." % (
+        _rps(min(rates)) if rates else "n/a", _rps(max(rates)) if rates else "n/a", _ms(worst_p95))
+    if bad:
+        return ("warn", text + " <b>%d of %d runs had failed requests</b>%s (%s of requests)." % (len(bad), n, kinds, spread))
+    return ("ok", text + " No failures in any run.")
+
+
+def repeat_table_html(runs):
+    """Per-run table for a repeated main run; runs with failures are highlighted."""
+    head = ["Run", "Requests/s", "Failed", "p50", "p95", "p99", "Max"]
+    th = "".join("<th>%s</th>" % h for h in head)
+    rows = ""
+    for i, r in enumerate(runs, 1):
+        style = ' style="background:#fde8df;color:#111"' if r["failed"] else ""
+        failed = ("%d (%.1f%%)" % (r["failed"], _fail_pct(r))) if r["failed"] else "0"
+        cells = [str(i), _rps(r.get("rps")), failed, _ms(r.get("p50")), _ms(r.get("p95")), _ms(r.get("p99")),
+                 _ms(r.get("max"))]
+        rows += "<tr%s>%s</tr>" % (style, "".join('<td style="white-space:nowrap">%s</td>' % c for c in cells))
+    return ("<h3>Main run, one row per repeat</h3><table border='1' cellpadding='4'><tr>%s</tr>%s</table>"
+            "<p>The details above show the worst run (most failures, then highest p99).</p>" % (th, rows))
 
 
 def capacity_lines(cap, inf=None, ctx=None):
@@ -95,7 +157,9 @@ def _tail_lines(cap, inf, ctx):
     rec = cap["recommended"]
     lines = []
     ol = ctx.get("open_loop")
-    if ol:
+    if ctx.get("repeat"):
+        lines.append(repeat_line(ctx["repeat"]))
+    elif ol:
         lines.append(open_loop_line(ol, (cap.get("peak") or {}).get("rps")))
     t = cap.get("target")
     if t:
@@ -151,9 +215,10 @@ def capacity_summary_text(cap, inf=None, ctx=None):
         "- " + re.sub(r"<[^>]+>", "", t).replace("&amp;", "&") for _, t in capacity_lines(cap, inf, ctx))
 
 
-def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None):
+def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None,
+                     repeat=None):
     """Summary lines for a run without the ramp: what this one run showed, the latency-target verdict and
-    what is missing. main: dict(rps, p50, p95, p99, failed, total)."""
+    what is missing. main: dict(rps, p50, p95, p99, failed, total). repeat: see repeat_line (main is the worst run)."""
     failed, total = main.get("failed") or 0, main.get("total") or 0
     if open_loop and rate:
         served = (main.get("rps") or 0) * (total - failed) / total if total else None
@@ -164,7 +229,11 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
         how = "%s concurrent requests" % concurrency if concurrency else "this run"
         lines = [("info", "<b>Single run, not a capacity test.</b> This is one measurement at %s: about "
                           "<b>%s requests/s</b> (%s)." % (how, _rps(main.get("rps")), _pcts(main)))]
-    if failed:
+    if repeat:
+        lines[0] = ("info", lines[0][1].replace("Single run, not a capacity test.", "Not a capacity test.")
+                    + " Figures in this line are from the worst of %d runs." % len(repeat["runs"]))
+        lines.append(repeat_line(repeat))
+    elif failed:
         errs = main.get("errors") or {}
         kinds = (" Errors: %s." % ", ".join("%s x%s" % (k, v) for k, v in sorted(errs.items(), key=lambda kv: -kv[1]))
                  if errs else "")
@@ -241,7 +310,7 @@ def main_rate_note_html(cap, rate, failed=None):
     text = ("<p><b>Note:</b> this main run sent a fixed %.0f requests/s, below the peak of about %.0f requests/s found by "
             "the ramp." % (rate, peak_rps))
     if failed:
-        text += (" Even so, %s requests failed. Errors below the average peak rate point to short stalls or queue limits on "
+        text += (" Even so, %s requests failed. Errors at a rate well below the peak point to short stalls or queue limits on "
                  "the node, not a steady overload; look at the error details above." % failed)
     return text + "</p>"
 
