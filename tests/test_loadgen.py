@@ -264,3 +264,56 @@ def test_run_vegeta_closed_loop_uses_duration_and_workers(tmp_path):
     args = (tmp_path / "args.txt").read_text().split("\n")
     assert "-rate=0" in args and "-duration=30.000s" in args and "-max-workers=4" in args
     assert s["generator"] == "vegeta" and s["mode"] == "closed"
+
+
+# ---------------- Apache Bench generator CPU ----------------
+
+def _fake_ab(tmp_path, body):
+    """Executable stand-in for ab: runs `body` as a Python script, then prints a line."""
+    fake = tmp_path / "ab"
+    fake.write_text("#!%s\n%s\nprint('ab output')\n" % (sys.executable, body))
+    fake.chmod(0o755)
+    return str(fake)
+
+
+@pytest.mark.skipif(lg._children_cpu_s() is None, reason="child CPU time not available on this platform")
+def test_run_ab_measures_a_busy_generator(tmp_path):
+    # interpreter start-up counts as wall time, so only assert "clearly busy", not the exact warning threshold
+    busy = "import time\nt=time.process_time()\nwhile time.process_time()-t<1.0: pass"
+    text, gen = lg.run_ab([_fake_ab(tmp_path, busy)])
+    assert text.strip() == "ab output"
+    assert gen["generator_cpu_pct"] > 60
+    assert gen["loop_lag_p99_ms"] is None
+
+
+def test_run_ab_flags_saturation_against_one_core(tmp_path, monkeypatch):
+    cpu = iter([10.0, 10.0 + 0.9 * 1.0])   # placeholders, rescaled below to a known ratio
+    clock = iter([100.0, 101.0])           # 1.0 s wall
+    monkeypatch.setattr(lg.time, "perf_counter", lambda: next(clock))
+    monkeypatch.setattr(lg, "_children_cpu_s", lambda: next(cpu))
+    text, gen = lg.run_ab([_fake_ab(tmp_path, "pass")])
+    assert abs(gen["generator_cpu_pct"] - 90.0) < 1e-6 and gen["generator_bound"] is True   # 0.9 core-s in 1 s > 80%
+    cpu = iter([10.0, 10.5])
+    clock = iter([100.0, 101.0])
+    text, gen = lg.run_ab([_fake_ab(tmp_path, "pass")])
+    assert abs(gen["generator_cpu_pct"] - 50.0) < 1e-6 and gen["generator_bound"] is False
+
+
+@pytest.mark.skipif(lg._children_cpu_s() is None, reason="child CPU time not available on this platform")
+def test_run_ab_idle_generator_is_not_bound(tmp_path):
+    text, gen = lg.run_ab([_fake_ab(tmp_path, "import time\ntime.sleep(0.6)")])
+    assert text.strip() == "ab output"
+    assert gen["generator_cpu_pct"] < 20
+    assert gen["generator_bound"] is False
+
+
+def test_run_ab_without_child_cpu_support(tmp_path, monkeypatch):
+    monkeypatch.setattr(lg, "_children_cpu_s", lambda: None)
+    text, gen = lg.run_ab([_fake_ab(tmp_path, "pass")])
+    assert text.strip() == "ab output" and gen is None
+
+
+def test_run_ab_propagates_failure(tmp_path):
+    import subprocess
+    with pytest.raises(subprocess.CalledProcessError):
+        lg.run_ab([_fake_ab(tmp_path, "import sys\nsys.exit(3)")])

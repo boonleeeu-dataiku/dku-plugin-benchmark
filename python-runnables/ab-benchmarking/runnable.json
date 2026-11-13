@@ -20,15 +20,6 @@
      */
     "resultType": "HTML",
 
-    /* label to use when the runnable's result is not inlined in the UI (ex: for urls) */
-    "resultLabel": "my production",
-
-    /* for FILE resultType, the extension to use for the temp file */
-    "extension": "txt",
-
-    /* for FILE resultType, the type of data stored in the temp file */
-    "mimeType": "text/plain",
-
     /* The field "params" holds a list of all the params
        for wich the user will be prompted for values:
 
@@ -44,7 +35,7 @@
         },
         {
             "name": "url",
-            "label": "URL and port of API endopoint",
+            "label": "URL and port of API endpoint",
             "type": "STRING",
             "description":"If you are running on localhost use 127.0.0.1 instead",
             "defaultValue": "http://127.0.0.1:11050",

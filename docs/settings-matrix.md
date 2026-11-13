@@ -28,7 +28,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | `verify_ssl` | ✅ | – | ❌ ab never verifies (checkbox hidden) | – | ✅ `-insecure` | ✅ |
 | `vegeta_path` | ❌ | – | ❌ | – | ✅ | ✅ |
 | Latency measured from | send time | – | send time | – | actual send time | actual send time (no coordinated-omission correction) |
-| Generator CPU / saturation check | ✅ one core | – | ❌ | – | ✅ all cores | ✅ |
+| Generator CPU / saturation check | ✅ one core + event-loop lag | – | ✅ one core (not on Windows) | – | ✅ all cores (not on Windows) | ✅ |
 | Percentiles | exact, all requests | – | ab's table, whole ms | – | exact | exact |
 
 - Python and ab only do closed loop. Only vegeta does open loop.
@@ -52,7 +52,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | Fields used | none | `ssh_hosts`, `ssh_port`, `ssh_user`, `ssh_auth`, key path, pasted key, passphrase or password | `k8s_namespace`, `k8s_selector`, `k8s_kubeconfig`, `k8s_context` |
 | `cpu_cores` | ✅ the only source of cores | ❌ field hidden; `nproc` from the node wins | ⚠️ fallback only if the pods have no CPU limit or request |
 | CPU% source | **estimated** from timings (utilization law) | **measured**, whole host `/proc/stat` | **measured**, pod CPU relative to its limit |
-| Sampling interval | – | 1 s | 5 s |
+| Sampling interval | – | 1 s | polled every 5 s, one sample kept per metrics-server refresh (typically every 15 s or more) |
 | Memory chart | ❌ | ✅ | ✅ (against the pod limit) |
 | CPU-per-request table (ramp on) | ✅ estimated, "if saturated" | ✅ measured | ❌ not shown |
 | "Estimated CPU" text | ✅ | omitted (measured replaces it) | omitted |
@@ -61,7 +61,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 
 ## Known limitations
 
-1. **Kubernetes sampling is coarse.** The 5 s sample interval equals the default ramp step of 5 s, so most steps get 0 or 1 sample, and steps with no sample get no CPU figure. Raise the ramp step duration.
+1. **Kubernetes sampling is coarse.** metrics-server refreshes about every 15 s (the collector keeps one sample per refresh and ignores repeated readings), so a 5 s ramp step often has no sample and gets no CPU figure. Raise the ramp step duration to 20 s or more.
 2. **Kubernetes cores are computed but not used for per-request CPU.** Only SSH passes `cores` into that part of the report.
 3. **In an open-loop run, Concurrency is still shown and mandatory**, although it is ignored.
 4. **The Python generator cannot do open loop**, although `run_load` supports a rate. The runnable blocks it.

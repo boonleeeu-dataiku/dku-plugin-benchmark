@@ -4,7 +4,10 @@ The report answers one question first: what can this API node handle (concurrenc
 """
 import base64
 import io
+import re
 from html import escape
+
+from benchmark_collectors import COLLAPSE_FRACTION, RECOMMEND_FRACTION
 
 # Okabe-Ito colour-blind-safe palette
 BLUE, GREEN, ORANGE, VERMILLION, GREY = "#0072B2", "#009E73", "#E69F00", "#D55E00", "#6b7280"
@@ -30,6 +33,33 @@ def _pms(step, key):
     return "%.0f ms" % v if v is not None and _whole_ms(step) else _ms(v)
 
 
+def _pct_text(fraction):
+    """0.9 -> '90%' (so the wording follows the constants that drive the logic)."""
+    return "%d%%" % round(100 * fraction)
+
+
+def _error_kinds(errs):
+    """{'HTTP 500': 3, 'timeout': 1} -> 'HTTP 500 x3, timeout x1', most frequent first, escaped for HTML."""
+    return ", ".join("%s x%s" % (escape(str(k)), v) for k, v in sorted(errs.items(), key=lambda kv: -kv[1]))
+
+
+def _strip_tags(text):
+    return re.sub(r"<[^>]+>", "", text).replace("&amp;", "&")
+
+
+_KIND_COLORS = {"ok": GREEN, "warn": VERMILLION, "info": GREY}
+
+
+def _summary_box(title, lines, foot=""):
+    """The boxed list of (kind, text) lines shown at the top of the report."""
+    items = "".join('<li style="margin:6px 0;border-left:4px solid %s;padding-left:8px;list-style:none">%s</li>'
+                    % (_KIND_COLORS[k], t) for k, t in lines)
+    foot = ('<p style="font-size:90%%;margin:8px 0 2px 0;opacity:.8">%s</p>' % foot) if foot else ""
+    return ('<div style="border:2px solid %s;border-radius:8px;padding:10px 16px;margin:8px 0">'
+            '<h2 style="margin:4px 0 8px 0">%s</h2><ul style="padding-left:0;margin:0">%s</ul>%s</div>'
+            % (BLUE, title, items, foot))
+
+
 def _pcts(step):
     parts = ["%s %s" % (k, _pms(step, k)) for k in ("p50", "p95", "p99") if step.get(k) is not None]
     return ", ".join(parts) if parts else "mean %s" % _ms(step.get("latency_ms"))
@@ -46,8 +76,7 @@ def open_loop_line(ol, peak_rps=None):
     text = "<b>Open-loop test at %s requests/s:</b> " % ol.get("rate")
     if failed:
         errs = ol.get("errors") or {}
-        kinds = (" (%s)" % ", ".join("%s x%s" % (k, v) for k, v in sorted(errs.items(), key=lambda kv: -kv[1]))
-                 if errs else "")
+        kinds = " (%s)" % _error_kinds(errs) if errs else ""
         text += ("<b>%.1f%% of requests failed</b>%s, and the node served about %s requests/s. p95 %s, p99 %s. "
                  "The node could not sustain this rate without rejecting requests"
                  % (100.0 * failed / total, kinds, _rps(served), _ms(ol.get("p95")), _ms(ol.get("p99"))))
@@ -84,8 +113,7 @@ def repeat_line(rep):
     for r in bad:
         for k, v in r["errors"].items():
             errs[k] = errs.get(k, 0) + v
-    kinds = (" (%s)" % ", ".join("%s x%s" % (k, v) for k, v in sorted(errs.items(), key=lambda kv: -kv[1]))
-             if errs else "")
+    kinds = " (%s)" % _error_kinds(errs) if errs else ""
     pcts = [_fail_pct(r) for r in bad]
     spread = ("%.1f%%" % pcts[0] if len(pcts) == 1 or min(pcts) == max(pcts)
               else "%.1f%% to %.1f%%" % (min(pcts), max(pcts))) if pcts else ""
@@ -141,14 +169,14 @@ def capacity_lines(cap, inf=None, ctx=None):
     lines.append(("ok", "<b>Peak throughput: about %s requests/s</b>, reached with %d concurrent requests "
                         "(typical response %s)." % (_rps(peak["rps"]), peak["concurrency"], _pcts(peak))))
     if rec["concurrency"] == peak["concurrency"]:
-        lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches 90%% of the peak "
-                            "throughput; %s." % (rec["concurrency"],
+        lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches %s of the peak "
+                            "throughput; %s." % (rec["concurrency"], _pct_text(RECOMMEND_FRACTION),
                                                  "going higher makes things worse, see the safe ceiling below"
                                                  if cap["degraded_at"] else "going higher only adds waiting")))
     else:
-        lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches 90%% of the peak "
+        lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches %s of the peak "
                             "throughput (%s requests/s there, response %s); going higher adds latency for little gain."
-                      % (rec["concurrency"], _rps(rec["rps"]), _pcts(rec))))
+                      % (rec["concurrency"], _pct_text(RECOMMEND_FRACTION), _rps(rec["rps"]), _pcts(rec))))
     nc = (ctx.get("node_cpu_by_c") or {}).get(rec["concurrency"])
     if nc:
         lines.append(("info", "API node CPU at %d concurrent requests (measured): about <b>%.0f%%</b> on average, peak %.0f%%."
@@ -239,23 +267,16 @@ def _tail_lines(cap, inf, ctx):
 
 def capacity_summary_html(cap, inf=None, ctx=None):
     ctx = ctx or {}
-    colors = {"ok": GREEN, "warn": VERMILLION, "info": GREY}
-    items = "".join('<li style="margin:6px 0;border-left:4px solid %s;padding-left:8px;list-style:none">%s</li>'
-                    % (colors[k], t) for k, t in capacity_lines(cap, inf, ctx))
     tested = ", ".join(str(c) for c in ctx.get("tested", []))
     foot = ("Measured from the DSS host in steps of %s s at concurrency levels %s; the true peak can fall between tested "
             "levels. Response times include network time between the DSS host and the node. "
             "Concurrency = requests in flight at the same time." % (ctx.get("step_seconds", "?"), tested))
-    return ('<div style="border:2px solid %s;border-radius:8px;padding:10px 16px;margin:8px 0">'
-            '<h2 style="margin:4px 0 8px 0">Capacity summary</h2><ul style="padding-left:0;margin:0">%s</ul>'
-            '<p style="font-size:90%%;margin:8px 0 2px 0;opacity:.8">%s</p></div>' % (BLUE, items, foot))
+    return _summary_box("Capacity summary", capacity_lines(cap, inf, ctx), foot)
 
 
 def capacity_summary_text(cap, inf=None, ctx=None):
     """The same summary as plain text for the macro log."""
-    import re
-    return "CAPACITY SUMMARY:\n" + "\n".join(
-        "- " + re.sub(r"<[^>]+>", "", t).replace("&amp;", "&") for _, t in capacity_lines(cap, inf, ctx))
+    return "CAPACITY SUMMARY:\n" + "\n".join("- " + _strip_tags(t) for _, t in capacity_lines(cap, inf, ctx))
 
 
 def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None,
@@ -278,8 +299,7 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
         lines.append(repeat_line(repeat))
     elif failed:
         errs = main.get("errors") or {}
-        kinds = (" Errors: %s." % ", ".join("%s x%s" % (k, v) for k, v in sorted(errs.items(), key=lambda kv: -kv[1]))
-                 if errs else "")
+        kinds = " Errors: %s." % _error_kinds(errs) if errs else ""
         pct = (" (%.1f%%)" % (100.0 * failed / total)) if total else ""
         lines.append(("warn", "%s of %s requests failed in this run%s.%s%s" % (
             failed, total or "?", pct, kinds,
@@ -305,18 +325,11 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
 
 
 def single_run_summary_html(lines):
-    colors = {"ok": GREEN, "warn": VERMILLION, "info": GREY}
-    items = "".join('<li style="margin:6px 0;border-left:4px solid %s;padding-left:8px;list-style:none">%s</li>'
-                    % (colors[k], t) for k, t in lines)
-    return ('<div style="border:2px solid %s;border-radius:8px;padding:10px 16px;margin:8px 0">'
-            '<h2 style="margin:4px 0 8px 0">Run summary</h2><ul style="padding-left:0;margin:0">%s</ul></div>'
-            % (BLUE, items))
+    return _summary_box("Run summary", lines)
 
 
 def single_run_summary_text(lines):
-    import re
-    return "RUN SUMMARY (no ramp):\n" + "\n".join(
-        "- " + re.sub(r"<[^>]+>", "", t).replace("&amp;", "&") for _, t in lines)
+    return "RUN SUMMARY (no ramp):\n" + "\n".join("- " + _strip_tags(t) for _, t in lines)
 
 
 def no_peak_note_html(repeats=1):
@@ -456,14 +469,12 @@ def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95):
 # Details sections
 # ---------------------------------------------------------------------------
 
-def cpu_details_html(inf, cores, main_concurrency=None, measured=False):
-    """Collapsed, heavily caveated CPU section (black-box: derived from timings, not measured on the node)."""
+def cpu_details_html(inf, cores, main_concurrency=None):
+    """Collapsed, heavily caveated CPU section (black-box only: derived from timings, not measured on the node;
+    when the node's CPU was measured, measured_cpu_details_html is used instead)."""
     if not inf:
         return ""
     body = ""
-    if measured:
-        body += ("<p><b>CPU was measured on the node in this run (see the API node utilization table). Prefer those "
-                 "figures; the estimate below is only derived from timings and can disagree with them.</b></p>")
     if 'cpu_pct_at_peak' in inf:
         est = inf['cpu_pct_at_peak']
         if est > 100:
@@ -486,12 +497,9 @@ def cpu_details_html(inf, cores, main_concurrency=None, measured=False):
         if inf['service_time_ms'] > inf['implied_cpu_ms_per_request']:
             body += " That leaves about %.1f ms of the %.1f ms mean single-request time as waiting." % (
                 inf['service_time_ms'] - inf['implied_cpu_ms_per_request'], inf['service_time_ms'])
-        # Only meaningful next to measured CPU; black-box reports have no SSH data to compare with.
-        body += (" It can run somewhat above what the measured CPU shows, because the node is rarely fully saturated "
-                 "at the peak.</p>") if measured else "</p>"
+        body += "</p>"
     body += "<p><i>This is inferred from timings from outside the node and assumes no other workload on it.</i></p>"
-    return "<details><summary><b>Indicative CPU estimate</b> (%s, read with care)</summary>%s</details>" % (
-        "from timings; measured CPU is reported separately" if measured else "black-box", body)
+    return "<details><summary><b>Indicative CPU estimate</b> (black-box, read with care)</summary>%s</details>" % body
 
 
 def measured_cpu_details_html(ramp, cores):
@@ -526,9 +534,10 @@ def legend_html(open_loop=False):
             "<li><b>p50 / p95 / p99</b>: response time that 50%, 95% or 99% of requests beat. p95 = 95 of 100 requests were "
             "at least that fast. Use p95/p99 for what users feel in the worst cases.</li>"
             "<li><b>Peak</b>: the tested concurrency with the highest throughput.</li>"
-            "<li><b>Recommended</b>: the lowest concurrency reaching 90% of the peak. Beyond it, throughput barely grows "
-            "while responses get slower.</li>"
-            "<li><b>Degraded</b>: throughput fell below 80% of the peak as concurrency kept rising: the node is overloaded.</li>"
+            "<li><b>Recommended</b>: the lowest concurrency reaching " + _pct_text(RECOMMEND_FRACTION) + " of the peak. "
+            "Beyond it, throughput barely grows while responses get slower.</li>"
+            "<li><b>Degraded</b>: throughput fell below " + _pct_text(COLLAPSE_FRACTION) + " of the peak as concurrency "
+            "kept rising: the node is overloaded.</li>"
             "<li>The ramp doubles the concurrency (1, 2, 4, 8, ...) and stops once throughput stops growing, so the true peak "
             "can lie between two tested levels.</li></ul></details>")
 

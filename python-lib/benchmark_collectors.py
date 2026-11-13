@@ -123,8 +123,9 @@ class Collector(object):
             pass
         return self.samples
 
-    def _add(self, node, cpu_pct, mem_used_mb, mem_total_mb):
-        self.samples.append({"t": time.time() - self._t0, "node": node,
+    def _add(self, node, cpu_pct, mem_used_mb, mem_total_mb, at=None):
+        """Record one sample; at = epoch seconds it was taken (default: now)."""
+        self.samples.append({"t": (time.time() if at is None else at) - self._t0, "node": node,
                              "cpu_pct": cpu_pct, "mem_used_mb": mem_used_mb,
                              "mem_total_mb": mem_total_mb})
 
@@ -133,8 +134,8 @@ class Collector(object):
 # SSH (agentless: reads /proc over one persistent session)
 # --------------------------------------------------------------------------
 
-_SSH_CMD = ("head -n1 /proc/stat; grep -E '^(MemTotal|MemAvailable|MemFree):' /proc/meminfo; "
-            "grep -c '^processor' /proc/cpuinfo")
+_SSH_CMD = "head -n1 /proc/stat; grep -E '^(MemTotal|MemAvailable|MemFree):' /proc/meminfo"
+_SSH_CORES_CMD = "grep -c '^processor' /proc/cpuinfo"   # constant, so read once at start, not every poll
 
 
 _DASHES = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"   # look-alike hyphens that copy/paste can introduce
@@ -179,7 +180,6 @@ def load_private_key(paramiko, key_path=None, key_text=None, passphrase=None):
     """Load a private key (any paramiko-supported type) from a file path or pasted text."""
     classes = [getattr(paramiko, n) for n in ("Ed25519Key", "ECDSAKey", "RSAKey", "DSSKey")
                if hasattr(paramiko, n)]
-    raw_text = key_text
     key_text = normalize_key_text(key_text) if key_text else key_text
     errors = []
     for cls in classes:
@@ -223,17 +223,18 @@ class SSHCollector(Collector):
             kwargs["password"] = self.password
         client.connect(**kwargs)
         self._client = client
-        _, cores = self._read()
-        self.cores = cores
+        self.cores = int(self._run(_SSH_CORES_CMD).split()[0])
+
+    def _run(self, command):
+        _, stdout, _ = self._client.exec_command(command, timeout=10)
+        return stdout.read().decode("utf-8", "replace")
 
     def _read(self):
-        _, stdout, _ = self._client.exec_command(_SSH_CMD, timeout=10)
-        lines = stdout.read().decode("utf-8", "replace").splitlines()
-        stat_line, mem_lines, cores = lines[0], "\n".join(lines[1:-1]), int(lines[-1])
-        return (parse_proc_stat(stat_line), parse_meminfo(mem_lines)), cores
+        lines = self._run(_SSH_CMD).splitlines()
+        return parse_proc_stat(lines[0]), parse_meminfo("\n".join(lines[1:]))
 
     def _poll(self):
-        (cpu, mem), _ = self._read()
+        cpu, mem = self._read()
         if self._prev is not None:
             d_busy, d_total = cpu[0] - self._prev[0], cpu[1] - self._prev[1]
             if d_total > 0:
@@ -249,6 +250,17 @@ class SSHCollector(Collector):
 # Kubernetes (metrics-server; read-only)
 # --------------------------------------------------------------------------
 
+def _metrics_epoch(stamp):
+    """metrics-server RFC3339 timestamp ('2026-11-13T10:45:27Z') -> epoch seconds, or None if missing or unparsable."""
+    if not stamp:
+        return None
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 class K8sCollector(Collector):
     """CPU% is relative to the pod CPU limit (or request); falls back to cores used x100."""
 
@@ -259,6 +271,7 @@ class K8sCollector(Collector):
         self.label = "k8s:%s/%s" % (namespace, selector)
         self._custom = None
         self._limits = {}
+        self._last_stamp = {}   # pod -> timestamp of the last metrics seen
 
     def _open(self):
         from kubernetes import client, config
@@ -291,11 +304,17 @@ class K8sCollector(Collector):
             label_selector=self.selector).get("items", [])
         for item in items:
             name = item["metadata"]["name"]
+            # metrics-server refreshes about every 15 s; polling faster returns the same reading again, which would
+            # inflate the sample count and weight one reading several times. Keep one sample per refresh.
+            stamp = item.get("timestamp")
+            if stamp and self._last_stamp.get(name) == stamp:
+                continue
+            self._last_stamp[name] = stamp
             cpu = sum(parse_cpu_quantity(c["usage"]["cpu"]) for c in item["containers"])
             mem = sum(parse_mem_quantity_mb(c["usage"]["memory"]) for c in item["containers"])
             cpu_lim, mem_lim = self._limits.get(name, (0.0, 0.0))
             cpu_pct = 100.0 * cpu / cpu_lim if cpu_lim else 100.0 * cpu
-            self._add(name, cpu_pct, mem, mem_lim or None)
+            self._add(name, cpu_pct, mem, mem_lim or None, at=_metrics_epoch(stamp))
 
 
 # --------------------------------------------------------------------------
@@ -329,6 +348,8 @@ def parse_ab_details(text):
 
 
 RECOMMEND_FRACTION = 0.9  # recommended concurrency: the lowest level reaching this fraction of the peak throughput
+COLLAPSE_FRACTION = 0.8   # a step below this fraction of the peak throughput counts as degraded
+RECOVERY_FACTOR = 1.5     # ... and a later step this much above a degraded one makes the curve erratic
 
 
 def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
@@ -426,10 +447,6 @@ def adaptive_ramp(step_fn, max_concurrency, gain=1.10):
         if c >= max_concurrency:
             return steps, "max_concurrency"
         c = min(c * 2, max_concurrency)
-
-
-COLLAPSE_FRACTION = 0.8   # a step below this fraction of the peak throughput counts as degraded
-RECOVERY_FACTOR = 1.5     # ... and a later step this much above a degraded one makes the curve erratic
 
 
 def analyze_past_knee(steps, knee):

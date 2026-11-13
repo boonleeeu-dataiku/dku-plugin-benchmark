@@ -239,4 +239,36 @@ def test_idle_line_uses_whole_ms_for_ab_and_ssh_sentence_only_when_measured():
     inf = bc.infer_utilization(RUN2P, 277, 2, 32)
     assert "measured CPU shows" not in br.cpu_details_html(inf, 2, 32)
     assert "SSH" not in br.cpu_details_html(inf, 2, 32)
-    assert "measured CPU shows" in br.cpu_details_html(inf, 2, 32, measured=True)
+    assert "black-box" in br.cpu_details_html(inf, 2, 32)
+
+
+def test_error_labels_are_escaped_in_summary_lines():
+    nasty = "<script>x</script>"
+    main = {"rps": 10, "p50": 5, "p95": 8, "p99": 9, "failed": 2, "total": 10, "errors": {nasty: 2}}
+    lines = br.single_run_lines(main, concurrency=4)
+    text = " ".join(t for _, t in lines)
+    assert nasty not in text and "&lt;script&gt;x&lt;/script&gt; x2" in text
+    kind, line = br.open_loop_line({"rate": 50, "rps": 40, "failed": 2, "total": 10, "errors": {nasty: 2}})
+    assert nasty not in line and "&lt;script&gt;" in line
+    rep = {"runs": [{"rps": 40, "p95": 8, "p99": 9, "failed": 2, "total": 10, "errors": {nasty: 2}}],
+           "run_s": 5, "rate": 50}
+    assert nasty not in br.repeat_line(rep)[1]
+
+
+def test_report_percentages_follow_the_constants(monkeypatch):
+    cap = bc.analyze_capacity(RUN2P)
+    assert "reaches 90% of the peak" in _text(cap)
+    assert "reaching 90% of the peak" in br.legend_html() and "below 80% of the peak" in br.legend_html()
+    monkeypatch.setattr(br, "RECOMMEND_FRACTION", 0.75)
+    monkeypatch.setattr(br, "COLLAPSE_FRACTION", 0.6)
+    assert "reaches 75% of the peak" in _text(cap)
+    assert "reaching 75% of the peak" in br.legend_html() and "below 60% of the peak" in br.legend_html()
+
+
+def test_summary_boxes_share_one_layout():
+    cap = bc.analyze_capacity(RUN2P)
+    html = br.capacity_summary_html(cap, None, {"tested": [1, 2], "step_seconds": 5})
+    assert "<h2" in html and "Capacity summary" in html and "steps of 5 s" in html
+    run = br.single_run_summary_html([("ok", "fine"), ("warn", "careful")])
+    assert "Run summary" in run and "fine" in run and "careful" in run and "steps of" not in run
+    assert br.single_run_summary_text([("ok", "<b>fine</b>")]) == "RUN SUMMARY (no ramp):\n- fine"

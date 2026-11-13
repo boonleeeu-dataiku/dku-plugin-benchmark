@@ -13,7 +13,6 @@ aiohttp is imported lazily so the statistics helpers can be unit-tested without 
 import asyncio
 import base64
 import json
-import math
 import os
 import re
 import shutil
@@ -224,6 +223,20 @@ def _children_cpu_s():
         return u.ru_utime + u.ru_stime
     except ImportError:
         return None
+
+
+def run_ab(args):
+    """Run an Apache Bench command line and return (output text, generator load).
+
+    Generator load is generator_load() of the CPU ab used against one core (ab is single-threaded), or None
+    where the CPU of child processes is not available (e.g. Windows). Raises like subprocess.check_output.
+    """
+    cpu0, t0 = _children_cpu_s(), time.perf_counter()
+    text = subprocess.check_output(args).decode("utf-8")
+    cpu1 = _children_cpu_s()
+    wall = time.perf_counter() - t0
+    gen = generator_load(cpu1 - cpu0, wall, 1.0) if (cpu0 is not None and cpu1 is not None) else None
+    return text, gen
 
 
 def find_vegeta(path=None):

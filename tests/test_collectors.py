@@ -240,3 +240,79 @@ def test_normalize_key_text_tolerates_lookalike_dashes_and_missing_end():
     assert bc.normalize_key_text(multi) == good                      # real line breaks, stray spaces and CRLF
     d = bc.describe_key_text(good)
     assert "first line '-----BEGIN RSA PRIVATE KEY-----'" in d and body not in d
+
+
+# ---------------- collectors: SSH polling and Kubernetes de-duplication ----------------
+
+class _FakeStdout(object):
+    def __init__(self, text):
+        self._text = text
+
+    def read(self):
+        return self._text.encode("utf-8")
+
+
+class _FakeSSHClient(object):
+    """Stands in for paramiko's client: records every command and answers like a Linux node."""
+    def __init__(self):
+        self.commands = []
+
+    def exec_command(self, command, timeout=None):
+        self.commands.append(command)
+        if "cpuinfo" in command:
+            return None, _FakeStdout("4\n"), None
+        return None, _FakeStdout("cpu  100 0 50 800 40 5 5 0 0 0\nMemTotal: 2048000 kB\nMemAvailable: 1024000 kB\n"), None
+
+
+def test_ssh_reads_cores_once_and_polls_without_cpuinfo():
+    col = bc.SSHCollector("h")
+    col._client = _FakeSSHClient()
+    col._t0 = 0.0
+    col.cores = int(col._run(bc._SSH_CORES_CMD).split()[0])
+    assert col.cores == 4
+    col._poll()
+    col._poll()
+    polls = [c for c in col._client.commands if c == bc._SSH_CMD]
+    assert len(polls) == 2 and "cpuinfo" not in bc._SSH_CMD
+    assert sum("cpuinfo" in c for c in col._client.commands) == 1   # only the one-off core count
+    assert abs(col._read()[1][0] - 1000.0) < 1e-6 and abs(col._read()[1][1] - 2000.0) < 1e-6
+
+
+class _FakeMetrics(object):
+    def __init__(self, items):
+        self.items = items
+
+    def list_namespaced_custom_object(self, *args, **kwargs):
+        return {"items": self.items}
+
+
+def _pod_metrics(stamp, cpu="500m"):
+    return {"metadata": {"name": "p1"}, "timestamp": stamp,
+            "containers": [{"usage": {"cpu": cpu, "memory": "256Mi"}}]}
+
+
+def test_k8s_keeps_one_sample_per_metrics_refresh():
+    col = bc.K8sCollector("ns", "app=x")
+    col._t0 = 0.0
+    col._limits = {"p1": (1.0, 512.0)}
+    col._custom = _FakeMetrics([_pod_metrics("2026-11-13T10:00:00Z")])
+    col._poll(); col._poll(); col._poll()          # same refresh seen three times
+    assert len(col.samples) == 1
+    col._custom = _FakeMetrics([_pod_metrics("2026-11-13T10:00:15Z", "800m")])
+    col._poll()                                    # a new refresh
+    assert [round(s["cpu_pct"]) for s in col.samples] == [50, 80]
+    assert col.samples[1]["t"] - col.samples[0]["t"] == 15.0   # timed by the metrics timestamp, not the poll
+    assert abs(col.samples[0]["mem_total_mb"] - 512.0) < 1e-9
+
+
+def test_k8s_without_a_timestamp_still_samples_every_poll():
+    col = bc.K8sCollector("ns", "app=x")
+    col._t0 = 0.0
+    col._custom = _FakeMetrics([_pod_metrics(None)])
+    col._poll(); col._poll()
+    assert len(col.samples) == 2
+
+
+def test_metrics_epoch():
+    assert bc._metrics_epoch("2026-11-13T10:00:15Z") - bc._metrics_epoch("2026-11-13T10:00:00Z") == 15.0
+    assert bc._metrics_epoch(None) is None and bc._metrics_epoch("garbage") is None

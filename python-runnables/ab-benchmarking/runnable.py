@@ -1,6 +1,5 @@
 # This file is the actual code for the Python runnable ab-benchmarking
 from dataiku.runnables import Runnable
-from dataiku.customrecipe import *
 
 DEFAULT_RAMP_STEP_S = 5   # seconds per black-box ramp step
 DEFAULT_RAMP_MAX_C = 128   # safety cap for the adaptive ramp (it normally stops earlier)
@@ -37,7 +36,6 @@ class MyRunnable(Runnable):
         import os
         import base64
         import shutil
-        import subprocess
         import time
         import benchmark_collectors as bc
         import benchmark_loadgen as lg
@@ -47,6 +45,7 @@ class MyRunnable(Runnable):
         import platform
         import matplotlib
         matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
         # DSS runs macros with root logging at DEBUG; matplotlib font lookups and asyncio selector messages
         # would flood (and truncate) the macro log.
         for noisy in ('matplotlib', 'asyncio', 'PIL'):
@@ -91,12 +90,6 @@ class MyRunnable(Runnable):
                      "sql_query"      : "query"  , 
                      "dataset_lookup" : "lookup" }
 
-        # Make it work for Python 2+3 and with Unicode
-        try:
-            to_unicode = unicode
-        except NameError:
-            to_unicode = str
-
         # Define data
         data = json.loads(post_variables)
         
@@ -104,11 +97,11 @@ class MyRunnable(Runnable):
         cwd         = os.getcwd()
         data_path   = os.path.join(cwd, 'data.json')
         output_path = os.path.join(cwd, 'output.csv')
-        figure_path = os.path.join(cwd, 'figure.png')
 
-        # Write JSON file
-        with open(data_path, 'w') as outfile:
-            json.dump(data, outfile)
+        # ab reads the payload from a file; the other generators take it as a string
+        if generator == 'ab':
+            with open(data_path, 'w') as outfile:
+                json.dump(data, outfile)
 
         # Build request URL
         req_url = url + "/public/api/v1/" + service + "/" + endpoint + "/" + endpoints[endpoint_type]
@@ -134,7 +127,7 @@ class MyRunnable(Runnable):
                      "-p", data_path, "-T", "application/json", req_url]
             return args
 
-        ab_args = build_ab_args(num_requests, concurrency, output_path)
+        ab_args = build_ab_args(num_requests, concurrency, output_path) if generator == 'ab' else None
         # vegeta only: open loop (Target rate) and a timed run (Run length). Python and ab always run closed loop.
         target_rate = (self.config.get('target_rate') or None) if generator == 'vegeta' else None
         run_s = max(1, int(self.config.get('run_seconds') or DEFAULT_VEGETA_RUN_S))
@@ -184,9 +177,11 @@ class MyRunnable(Runnable):
                 return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed'], 'total': r['total'],
                         'p50': r['percentiles_ms'][50], 'p95': r['percentiles_ms'][95], 'p99': r['percentiles_ms'][99],
                         'gen_cpu_pct': r['generator_cpu_pct'], 'gen_bound': r['generator_bound']}
-            text = subprocess.check_output(build_ab_args(0, c, duration=seconds)).decode('utf-8')
+            text, gen = lg.run_ab(build_ab_args(0, c, duration=seconds))
             step = bc.parse_ab_text(text)
             step.update(bc.parse_ab_details(text))
+            if gen:   # ab is single-threaded: its budget is one core
+                step['gen_cpu_pct'], step['gen_bound'] = gen['generator_cpu_pct'], gen['generator_bound']
             return step
 
         # Optional ramp (black-box inference): fixed-duration runs at concurrency 1, 2, 4, ... after a warm-up,
@@ -205,7 +200,7 @@ class MyRunnable(Runnable):
         ab_start = time.time() - t0
 
         # Run the main load
-        py_result, runs = None, []
+        py_result, runs, ab_gen = None, [], None
         try:
             if use_python:
                 for i in range(repeats):
@@ -219,7 +214,7 @@ class MyRunnable(Runnable):
                 py_result = max(runs, key=lambda r: (br.run_stats(r)['failed'] / max(1, r['total']),
                                                      br.run_stats(r)['p99'] or 0))
             else:
-                text_output = subprocess.check_output(ab_args)
+                text_output, ab_gen = lg.run_ab(ab_args)
         finally:
             ab_end = time.time() - t0
             time.sleep(baseline)
@@ -244,7 +239,7 @@ class MyRunnable(Runnable):
             main_failed = py_result['failed']
             logger.info(("WORST OF %d RUNS (shown in the report details): " % repeats if repeats > 1 else "")
                         + self._python_summary_text(py_result, ramp, ramp_stop))
-            report_html = self._python_report_html(py_result, call_desc, figure_path)
+            report_html = self._python_report_html(py_result, call_desc)
         else:
             repeat = None
             # Generate plot and save it
@@ -254,34 +249,43 @@ class MyRunnable(Runnable):
             scat.set_title('How long each request took, fastest to slowest'); scat.set_yscale('log')
             scat.set_ylabel('Response time (ms, log scale)')
             fig = scat.get_figure()
-            fig.savefig(figure_path)
+            buf = io.BytesIO()
+            fig.savefig(buf, format='png')
+            plt.close(fig)
 
             # Turn plot into html
-            data_uri = base64.b64encode(open(figure_path, 'rb').read()).decode('utf-8').replace('\n', '')
+            data_uri = base64.b64encode(buf.getvalue()).decode('ascii')
             img_tag = '<img alt="Response time of each request, ranked from fastest to slowest" src="data:image/png;base64,{0}">'.format(data_uri)
-            ab_main = bc.parse_ab_text(text_output.decode('utf-8'))
+            ab_main = bc.parse_ab_text(text_output)
             main_rps = ab_main.get('rps')
             main_failed = ab_main.get('failed')
             report_html = ("<pre> APACHE BENCH CALL: \n" + call_desc + "\n </pre>" + "<pre>"
-                           + text_output.decode('utf-8') + "</pre>")
+                           + text_output + "</pre>")
             if ab_main.get('failed'):
                 report_html += ("<p><b>Warning:</b> %d requests failed or returned an HTTP error (%d non-2xx "
                                 "responses, which ab does not count under \"Failed requests\"). Throughput and "
                                 "latency include them. Apache Bench does not say which status codes; the Python "
                                 "load generator reports them and shows the first error response.</p>" % (
                                     ab_main['failed'], ab_main.get('non_2xx') or 0))
+            if ab_gen and ab_gen['generator_bound']:
+                report_html += ("<p><b>Warning: generator-bound.</b> Apache Bench used %.0f%% of one core (it is "
+                                "single-threaded), so throughput may be capped by ab and latencies include client-side "
+                                "delay. The server's real capacity is likely higher than measured. Lower the concurrency, "
+                                "run from a less loaded host, or use vegeta, which uses all cores.</p>" % ab_gen['generator_cpu_pct'])
             report_html += img_tag
-            ab_det = bc.parse_ab_details(text_output.decode('utf-8'))
+            ab_det = bc.parse_ab_details(text_output)
             logger.info("BENCHMARK SUMMARY (ab): total=%s failed=%s (non-2xx=%s) rps=%s mean=%sms p50=%s p95=%s p99=%s",
                         ab_det.get('total'), ab_main.get('failed'), ab_main.get('non_2xx'), ab_main.get('rps'),
                         ab_main.get('latency_ms'), ab_det.get('p50'), ab_det.get('p95'), ab_det.get('p99'))
+            if ab_gen:
+                logger.info("Generator CPU (ab): %.0f%% of one core, generator_bound=%s",
+                            ab_gen['generator_cpu_pct'], ab_gen['generator_bound'])
 
         # Black-box inference and capacity summary
         cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
         # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
         open_loop = bool(target_rate)
         main_c = None if open_loop else concurrency
-        self._main_c = main_c
         inferred = bc.infer_utilization(ramp, main_rps, cores, main_c) if ramp else None
         if inferred:
             measured = [x['cpu_pct'] for col in collectors for x in col.samples if ab_start <= x['t'] <= ab_end]
@@ -311,8 +315,7 @@ class MyRunnable(Runnable):
                         "failed": py_result['failed'], "total": py_result['total'],
                         "errors": py_result.get('errors')}
             else:
-                ab_text = text_output.decode('utf-8')
-                main = dict(bc.parse_ab_text(ab_text), **bc.parse_ab_details(ab_text))
+                main = dict(bc.parse_ab_text(text_output), **bc.parse_ab_details(text_output))
             node_cpu = None
             cpu = [x['cpu_pct'] for col in collectors for x in col.samples if ab_start <= x['t'] <= ab_end]
             if cpu:
@@ -328,7 +331,8 @@ class MyRunnable(Runnable):
             ("Target", req_url),
             ("Load generator", {"python": "Python (asyncio)", "vegeta": "vegeta", "ab": "Apache Bench"}.get(generator, generator)),
             ("Load generator host", "%s (%s CPU cores)" % (platform.node(), os.cpu_count())),
-            ("Load generator usage (main run)", self._generator_usage_text(py_result)),
+            ("Load generator usage (main run)", self._generator_usage_text(
+                py_result or (dict(ab_gen, generator='ab') if ab_gen else None))),
             ("Connections", "reused (keep-alive)" if keep_alive else "new TCP connection per request"),
             ("SSL certificate", None if not is_https else (
                 "not checked by Apache Bench (ab never verifies it)" if generator == 'ab' else
@@ -348,7 +352,7 @@ class MyRunnable(Runnable):
         ]
 
         # Utilization / ramp sections
-        util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end)
+        util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c)
 
         # Return HTML: answer first, then the details
         repeat_html = br.repeat_table_html(repeat["runs"], target_rate, concurrency) if repeat else ""
@@ -443,9 +447,9 @@ class MyRunnable(Runnable):
             text += "; event-loop lag p99 %.1f ms" % r['loop_lag_p99_ms']
         return text + (" (saturated, see warning)" if r.get('generator_bound') else " (not a limiting factor)")
 
-    def _python_report_html(self, r, call_desc, figure_path):
+    def _python_report_html(self, r, call_desc):
         import base64
-        import os
+        import io
         from html import escape as html_escape
         import matplotlib.pyplot as plt
 
@@ -466,7 +470,8 @@ class MyRunnable(Runnable):
             html += "<p>Service time only (excluding queueing before send): " + ", ".join(
                 "p%s %s ms" % (p, fmt(v)) for p, v in r['service_percentiles_ms'].items()) + "</p>"
         if r['errors']:
-            html += "<h3>Errors</h3><pre>" + "\n".join("%s: %d" % kv for kv in r['errors'].items()) + "</pre>"
+            html += "<h3>Errors</h3><pre>" + "\n".join(
+                "%s: %d" % (html_escape(str(k)), v) for k, v in r['errors'].items()) + "</pre>"
             if any(("ertificate" in k or "SSL" in k) for k in list(r['errors']) + list((r.get('error_samples') or {}).values())):
                 html += ("<p><b>Tip:</b> these look like SSL certificate errors. If the endpoint uses a self-signed or "
                          "internal certificate, untick <b>Verify SSL certificate</b> and run again.</p>")
@@ -492,8 +497,9 @@ class MyRunnable(Runnable):
             ax.set_xlabel('Requests ranked from fastest to slowest (% of all requests)'); ax.set_ylabel('Response time (ms)')
             ax.set_title('How long each request took, fastest to slowest'); ax.set_yscale('log')
             ax.set_ylabel('Response time (ms, log scale)')
-            fig.savefig(figure_path); plt.close(fig)
-            data_uri = base64.b64encode(open(figure_path, 'rb').read()).decode('utf-8').replace('\n', '')
+            buf = io.BytesIO()
+            fig.savefig(buf, format='png'); plt.close(fig)
+            data_uri = base64.b64encode(buf.getvalue()).decode('ascii')
             html += '<img alt="Response time of each request, ranked from fastest to slowest" src="data:image/png;base64,{0}">'.format(data_uri)
         return html
 
@@ -516,7 +522,7 @@ class MyRunnable(Runnable):
                                     self.config.get('k8s_context'))]
         return []
 
-    def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end):
+    def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c=None):
         import io
         import os
         import base64
@@ -582,7 +588,7 @@ class MyRunnable(Runnable):
                 if self.config.get('collector') == 'ssh':
                     html += br.measured_cpu_details_html(ramp, cores)
             else:
-                html += br.cpu_details_html(inferred, cores, getattr(self, '_main_c', None))
+                html += br.cpu_details_html(inferred, cores, main_c)
 
         if errors:
             html += "<h3>Collector warnings</h3><pre>" + "\n".join(errors) + "</pre>"

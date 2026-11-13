@@ -8,7 +8,7 @@ Test mode is chosen right after the load generator. All modes are agentless: not
 |---|---|---|---|
 | Black-box inference | Test mode: Black-box, with "Run a concurrency ramp" (default on) | Throughput knee and an estimated CPU % (utilization law, U = X x S / cores). Approximate; no memory. | Nothing; optionally the node's core count |
 | SSH | Test mode: SSH | Whole-host CPU % and memory used, sampled every second from `/proc/stat` and `/proc/meminfo`, for one or more hosts | SSH access from the DSS host, by private key (file path or pasted, optional passphrase) or password |
-| Kubernetes | Test mode: Kubernetes | Pod CPU (relative to the pod limit/request) and memory from metrics-server, sampled every 5 s | A kubeconfig (or in-cluster access) and metrics-server. Its resolution is coarse, so use runs longer than ~30 s |
+| Kubernetes | Test mode: Kubernetes | Pod CPU (relative to the pod limit/request) and memory from metrics-server, one sample per metrics-server refresh (polled every 5 s, repeated readings dropped) | A kubeconfig (or in-cluster access) and metrics-server. Its resolution is coarse, so use runs longer than ~30 s |
 
 SSH host keys are accepted automatically. Collector failures never fail the benchmark; they appear as warnings in the report.
 
@@ -20,7 +20,7 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 3. Read the result:
    - **Throughput knee.** The concurrency after which throughput stops scaling. It is "confirmed" when at least two later steps stay within 10%; otherwise it is "tentative" (this happens only when the ramp hit the maximum concurrency; raise "Ramp: maximum concurrency").
    - **CPU estimate.** U = X x S / cores, not capped at 100%. A value above 100% means the service time S includes non-CPU time (network, connection setup) or the node has more cores than entered, so treat it as an upper bound. The report also gives the CPU time per request implied if the node is saturated at the plateau (cores / max throughput).
-   - **Generator CPU.** Python and vegeta report the load generator's own CPU use per step. A step is flagged generator-bound when that use exceeds 80% of the generator's CPU budget (one core for Python, all cores for vegeta) or when the event loop wakes more than 20 ms late (p99). The ramp then stops and the report says the result is limited by the load generator, not the node. Small lags of a few ms are ordinary OS jitter and are not flagged.
+   - **Generator CPU.** All three generators report their own CPU use per step (for Apache Bench and vegeta it is the CPU of the child process, so it is not available on Windows). A step is flagged generator-bound when that use exceeds 80% of the generator's CPU budget (one core for Python and Apache Bench, all cores for vegeta) or, for Python, when the event loop wakes more than 20 ms late (p99). The ramp then stops and the report says the result is limited by the load generator, not the node. Small lags of a few ms are ordinary OS jitter and are not flagged.
 4. Enter "CPU cores of the API node" to get a CPU % estimate (optional). Without it you still get the throughput curve and saturation point.
 
 ### SSH
