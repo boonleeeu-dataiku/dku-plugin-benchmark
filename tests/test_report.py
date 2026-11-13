@@ -229,3 +229,14 @@ def test_cpu_estimate_above_100_is_not_headlined():
     inf["cpu_pct_at_peak"] = 189
     cpu = br.cpu_details_html(inf, 2, 32)
     assert "about <b>189%</b>" not in cpu and "above 100%" in cpu and "mean single-request time" in cpu
+
+
+def test_idle_line_uses_whole_ms_for_ab_and_ssh_sentence_only_when_measured():
+    ab = [dict(x, p50=float(round(x["p50"])), p95=float(round(x["p95"])), p99=float(round(x["p99"]))) for x in RUN2P]
+    t = _text(bc.analyze_capacity(ab))
+    assert "takes about 4 ms" in t and "4.0 ms" not in t
+    assert "takes about 4.5 ms" in _text(bc.analyze_capacity(RUN2P))
+    inf = bc.infer_utilization(RUN2P, 277, 2, 32)
+    assert "measured CPU shows" not in br.cpu_details_html(inf, 2, 32)
+    assert "SSH" not in br.cpu_details_html(inf, 2, 32)
+    assert "measured CPU shows" in br.cpu_details_html(inf, 2, 32, measured=True)

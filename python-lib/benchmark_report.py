@@ -216,7 +216,8 @@ def _tail_lines(cap, inf, ctx):
             lines.append(("ok" if t["status"] == "all" or b["concurrency"] >= rec["concurrency"] else "info", text))
     idle = cap.get("idle")
     if idle:
-        lines.append(("info", "One request on its own typically (median) takes about %s." % _ms(idle.get("p50") or idle.get("latency_ms"))))
+        lines.append(("info", "One request on its own typically (median) takes about %s." % (
+            _pms(idle, "p50") if idle.get("p50") is not None else _ms(idle.get("latency_ms")))))
     me = ctx.get("main_errors")
     if me:
         lines.append(("warn", "<b>%d requests in the main run failed or returned an HTTP error</b> (%d non-2xx). Apache "
@@ -485,8 +486,9 @@ def cpu_details_html(inf, cores, main_concurrency=None, measured=False):
         if inf['service_time_ms'] > inf['implied_cpu_ms_per_request']:
             body += " That leaves about %.1f ms of the %.1f ms mean single-request time as waiting." % (
                 inf['service_time_ms'] - inf['implied_cpu_ms_per_request'], inf['service_time_ms'])
-        body += (" It can run somewhat above what SSH measurement shows, because the node is rarely fully saturated "
-                 "at the peak.</p>")
+        # Only meaningful next to measured CPU; black-box reports have no SSH data to compare with.
+        body += (" It can run somewhat above what the measured CPU shows, because the node is rarely fully saturated "
+                 "at the peak.</p>") if measured else "</p>"
     body += "<p><i>This is inferred from timings from outside the node and assumes no other workload on it.</i></p>"
     return "<details><summary><b>Indicative CPU estimate</b> (%s, read with care)</summary>%s</details>" % (
         "from timings; measured CPU is reported separately" if measured else "black-box", body)
