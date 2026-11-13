@@ -24,10 +24,11 @@ from datetime import datetime
 # Client-side scheduling lag above this (ms, p99) means the load generator itself
 # could not keep up, so latencies include client delay.
 CLIENT_LAG_WARN_MS = 5.0
-# Generator is considered saturated above this fraction of its CPU budget (one core for the single-threaded
-# python generator, all cores for vegeta) or when its event loop wakes up this late.
+# Generator is considered saturated above this share of its CPU budget (one core for the single-threaded
+# python generator, all cores for vegeta) or when its event loop wakes up this late. The lag limit is generous on
+# purpose: a few ms of lag is ordinary OS scheduling jitter on a busy host and says nothing about saturation.
 GENERATOR_CPU_WARN_PCT = 80.0
-LOOP_LAG_WARN_MS = 5.0
+LOOP_LAG_WARN_MS = 20.0
 LOOP_PROBE_INTERVAL_S = 0.005
 MAX_OPEN_LOOP_CONNECTIONS = 1000
 

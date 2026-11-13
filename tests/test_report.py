@@ -1,0 +1,95 @@
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python-lib"))
+import benchmark_collectors as bc  # noqa: E402
+import benchmark_report as br  # noqa: E402
+
+RUN2P = [{"concurrency": c, "rps": r, "latency_ms": m, "p50": a, "p95": b, "p99": d, "failed": 0, "gen_cpu_pct": 5.0}
+         for c, r, m, a, b, d in [(1, 209, 4.8, 4.5, 6.5, 9), (2, 403, 5.0, 4.8, 7.0, 11), (4, 575, 6.9, 6.5, 11, 16),
+                                  (8, 698, 11.4, 10.5, 19, 28), (16, 99, 161, 150, 230, 330), (32, 257, 124, 118, 200, 290)]]
+
+
+def _text(cap, inf=None, ctx=None):
+    return br.capacity_summary_text(cap, inf, ctx)
+
+
+def test_summary_states_peak_recommendation_and_ceiling():
+    cap = bc.analyze_capacity(RUN2P)
+    inf = bc.infer_utilization(RUN2P, 277, 2, 32)
+    t = _text(cap, inf, {"ramp_stop_text": "x"})
+    assert "Peak throughput: about 698 requests/s" in t and "8 concurrent requests" in t
+    assert "Recommended concurrency: 8" in t
+    assert "Safe ceiling (tested): 8 concurrent requests" in t and "At 16 concurrent" in t
+    assert "erratic" in t  # c=16 slow, c=32 better
+    assert "<" not in t  # plain text for the log
+
+
+def test_summary_without_degradation_says_limit_may_be_higher():
+    steps = [dict(s) for s in RUN2P[:4]]
+    t = _text(bc.analyze_capacity(steps), None, {"ramp_stop_text": "the maximum ramp concurrency was reached"})
+    assert "No slowdown was seen up to 8 concurrent requests" in t and "maximum ramp concurrency" in t
+
+
+def test_summary_plateau_without_collapse_says_flattened_not_limit_higher():
+    steps = [dict(s) for s in RUN2P[:4]]
+    steps[3]["rps"] = 710  # c=4 575 -> c=8 710 still scaling; add a flat tail
+    steps += [dict(RUN2P[3], concurrency=16, rps=715), dict(RUN2P[3], concurrency=32, rps=712)]
+    cap = bc.analyze_capacity(steps)
+    inf = bc.infer_utilization(steps, 700, 2, 16)
+    t = _text(cap, inf, {"ramp_stop": "knee_confirmed", "ramp_stop_text": "x"})
+    assert "Throughput flattened at about 715 requests/s" in t and "No collapse was seen up to 32" in t
+    assert "real limit may be higher" not in t
+
+
+def test_summary_latency_target_sentences():
+    t = _text(bc.analyze_capacity(RUN2P, 20, 95))
+    assert "Latency target (p95 response time of 20.0 ms)" in t and "best tested level is 8" in t
+    assert "exceeded from 16" in t
+    assert "not met at any tested concurrency" in _text(bc.analyze_capacity(RUN2P, 1, 95))
+    assert "met at every tested level" in _text(bc.analyze_capacity(RUN2P, 10 ** 6, 99))
+
+
+def test_summary_html_box_and_main_run_note():
+    cap = bc.analyze_capacity(RUN2P)
+    html = br.capacity_summary_html(cap, None, {"tested": [1, 2, 4, 8], "step_seconds": 5})
+    assert "Capacity summary" in html and "1, 2, 4, 8" in html and "5 s" in html
+    assert "above the safe ceiling of 8" in br.main_run_note_html(cap, 16)
+    assert br.main_run_note_html(cap, 8) == "" and br.main_run_note_html(None, 16) == ""
+
+
+def test_ramp_table_marks_rows_and_columns():
+    cap = bc.analyze_capacity(RUN2P)
+    html = br.ramp_table_html(RUN2P, cap)
+    assert "peak, recommended" in html and "degraded" in html
+    assert "<th>p95</th>" in html and "<th>Load generator CPU</th>" in html
+    no_gen = br.ramp_table_html([{k: v for k, v in s.items() if k != "gen_cpu_pct"} for s in RUN2P], cap)
+    assert "Load generator CPU" not in no_gen
+
+
+def test_ramp_chart_renders_png():
+    import matplotlib
+    matplotlib.use("Agg")
+    cap = bc.analyze_capacity(RUN2P, 20, 95)
+    html = br.ramp_chart_html(RUN2P, cap, 20, 95)
+    assert html.startswith("<img") and "base64," in html
+    assert br.ramp_chart_html(RUN2P[:1], cap) == ""
+    mean_only = [{k: v for k, v in s.items() if k not in ("p50", "p95", "p99")} for s in RUN2P]
+    assert br.ramp_chart_html(mean_only, bc.analyze_capacity(mean_only)).startswith("<img")
+
+
+def test_details_sections():
+    inf = bc.infer_utilization(RUN2P, 277, 2, 32)
+    cpu = br.cpu_details_html(inf, 2, 32)
+    assert "<details>" in cpu and "upper bound" in cpu and "inferred from timings" in cpu
+    assert "How to read" in br.legend_html()
+    cond = br.conditions_html([("Target", "http://x/<b>"), ("Skipped", None)])
+    assert "http://x/&lt;b&gt;" in cond and "Skipped" not in cond
+
+
+def test_generator_limited_ramp_does_not_claim_a_node_peak():
+    cap = bc.analyze_capacity(RUN2P[:3], 20, 95)
+    t = _text(cap, None, {"generator_limited": True, "gen_bound": True})
+    assert "limited by the load generator, not the node" in t and "at least 575 requests/s" in t
+    assert "Peak throughput" not in t and "Recommended concurrency" not in t and "Safe ceiling" not in t
+    assert "Latency target" in t  # target and single-request lines are still reported

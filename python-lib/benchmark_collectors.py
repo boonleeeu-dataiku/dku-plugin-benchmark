@@ -262,6 +262,71 @@ def parse_ab_text(text):
             "failed": int(failed.group(1)) if failed else None}
 
 
+def parse_ab_details(text):
+    """Percentiles (p50/p95/p99, whole ms) and request count from Apache Bench text output."""
+    pct = {int(p): float(v) for p, v in re.findall(r"^\s*(\d+)%\s+(\d+)", text, flags=re.M)}
+    total = re.search(r"Complete requests:\s+(\d+)", text)
+    return {"p50": pct.get(50), "p95": pct.get(95), "p99": pct.get(99),
+            "total": int(total.group(1)) if total else None}
+
+
+RECOMMEND_FRACTION = 0.9  # recommended concurrency: the lowest level reaching this fraction of the peak throughput
+
+
+def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
+    """Turn ramp steps into a plain capacity picture.
+
+    steps: ordered dicts(concurrency, rps, latency_ms, failed, p50/p95/p99 optional).
+    Returns None or dict(peak, recommended, idle, degraded_at, max_safe, labels, target).
+    - peak: the step with the highest throughput.
+    - recommended: the lowest concurrency reaching RECOMMEND_FRACTION of the peak (beyond it latency grows for little gain).
+    - degraded_at / max_safe: first step past the peak that fell below COLLAPSE_FRACTION of the peak, and the last
+      tested step before it (None when no degradation was seen).
+    - target: for a latency target, the best step that stays within it (status met/all/none/unavailable) and the
+      lowest concurrency that exceeded it.
+    """
+    usable = [s for s in steps if s.get("rps")]
+    if not usable:
+        return None
+    peak = max(usable, key=lambda s: s["rps"])
+    recommended = next(s for s in usable if s["rps"] >= RECOMMEND_FRACTION * peak["rps"])
+    degraded = [s for s in usable
+                if s["concurrency"] > peak["concurrency"] and s["rps"] < COLLAPSE_FRACTION * peak["rps"]]
+    degraded_at = min(degraded, key=lambda s: s["concurrency"]) if degraded else None
+    max_safe = None
+    if degraded_at:
+        before = [s for s in usable if s["concurrency"] < degraded_at["concurrency"]]
+        max_safe = before[-1] if before else None
+    labels = {}
+    for s in usable:
+        tags = []
+        if s["concurrency"] == peak["concurrency"]:
+            tags.append("peak")
+        if s["concurrency"] == recommended["concurrency"]:
+            tags.append("recommended")
+        if any(s["concurrency"] == d["concurrency"] for d in degraded):
+            tags.append("degraded")
+        labels[s["concurrency"]] = ", ".join(tags)
+    target = None
+    if latency_target_ms:
+        key = "p%d" % int(target_percentile)
+        target = {"ms": float(latency_target_ms), "percentile": int(target_percentile), "status": "unavailable",
+                  "best": None, "first_exceeding": None}
+        have = [s for s in usable if s.get(key) is not None]
+        if have:
+            ok = [s for s in have if not s.get("failed") and s[key] <= latency_target_ms]
+            over = [s["concurrency"] for s in have if s[key] > latency_target_ms]
+            target["first_exceeding"] = min(over) if over else None
+            if not ok:
+                target["status"] = "none"
+            else:
+                target["best"] = max(ok, key=lambda s: s["rps"])
+                target["status"] = "all" if len(ok) == len(have) else "met"
+    return {"peak": peak, "recommended": recommended, "idle": usable[0] if usable[0]["concurrency"] == 1 else None,
+            "degraded_at": degraded_at, "max_safe": max_safe, "labels": labels, "target": target,
+            "highest_tested": usable[-1]["concurrency"]}
+
+
 def find_knee(steps, gain=1.10):
     """Concurrency after which throughput stops scaling: the first step i such that no later step reaches
     gain x its rps. Returns (concurrency or None, confirmed). confirmed needs >= 2 later steps that all

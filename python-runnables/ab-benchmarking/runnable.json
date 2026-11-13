@@ -33,10 +33,15 @@
        for wich the user will be prompted for values:
 
        The available parameter types are:
-       STRING, INT, DOUBLE, BOOLEAN, PASSWORD, SELECT, MAP, TEXTAREA
+       STRING, INT, DOUBLE, BOOLEAN, PASSWORD, SELECT, MAP, TEXTAREA, SEPARATOR
     */
 
     "params": [
+        {
+            "name": "sep_target",
+            "type": "SEPARATOR",
+            "label": "Target"
+        },
         {
             "name": "url",
             "label": "URL and port of API endopoint",
@@ -59,7 +64,6 @@
             "description":"Name of the endpoint, as listed on the API node",
             "mandatory": true
         },
-
         {
             "name": "endpoint_type",
             "label": "Endpoint Type",
@@ -84,6 +88,25 @@
             ]
         },
         {
+            "name": "api_key",
+            "label": "API Key",
+            "type": "STRING",
+            "mandatory": false,
+            "defaultValue": "",
+            "description":"Not necessary unless endpoint is protected by Basic Auth"
+        },
+        {
+            "name": "post_variables",
+            "label": "JSON Payload to send to endpoint",
+            "type": "TEXTAREA",
+            "defaultValue": "{\"features\": {\"customerID\": \"eg1hpg\"}}"
+        },
+        {
+            "name": "sep_load",
+            "type": "SEPARATOR",
+            "label": "Load"
+        },
+        {
             "name": "load_generator",
             "label": "Load generator",
             "type": "SELECT",
@@ -101,12 +124,6 @@
             "type": "BOOLEAN",
             "defaultValue": false,
             "description": "Off (default): every request opens a new TCP connection, for all load generators. On: connections are reused, like a client with a connection pool."
-        },
-        {
-            "name": "post_variables",
-            "label": "JSON Payload to send to endpoint",
-            "type": "TEXTAREA",
-            "defaultValue": "{\"features\": {\"customerID\": \"eg1hpg\"}}"
         },
         {
             "name": "num_requests",
@@ -132,26 +149,9 @@
             "visibilityCondition": "model.load_generator == 'python' || model.load_generator == 'vegeta'"
         },
         {
-            "name": "request_timeout",
-            "label": "Request timeout (s)",
-            "type": "INT",
-            "defaultValue": 60,
-            "visibilityCondition": "model.load_generator == 'python' || model.load_generator == 'vegeta'"
-        },
-        {
-            "name": "vegeta_path",
-            "label": "vegeta path",
-            "type": "STRING",
-            "description": "Optional. Full path to the vegeta binary if it is not on the PATH of the DSS host.",
-            "visibilityCondition": "model.load_generator == 'vegeta'"
-        },
-        {
-            "name": "api_key",
-            "label": "API Key",
-            "type": "STRING",
-            "mandatory": false,
-            "defaultValue": "",
-            "description":"Not necessary unless endpoint is protected by Basic Auth"
+            "name": "sep_ramp",
+            "type": "SEPARATOR",
+            "label": "Capacity test (concurrency ramp)"
         },
         {
             "name": "infer_utilization",
@@ -161,12 +161,58 @@
             "description": "Black-box estimate: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Needs no access to the API node."
         },
         {
+            "name": "latency_target_ms",
+            "label": "Latency target (ms)",
+            "type": "INT",
+            "description": "Optional. The report then states the best tested concurrency and the throughput that keep the chosen latency percentile under this target.",
+            "visibilityCondition": "model.infer_utilization"
+        },
+        {
+            "name": "latency_target_percentile",
+            "label": "Latency target percentile",
+            "type": "SELECT",
+            "defaultValue": "p95",
+            "selectChoices": [
+                {"value": "p50", "label": "p50 (median)"},
+                {"value": "p95", "label": "p95"},
+                {"value": "p99", "label": "p99"}
+            ],
+            "visibilityCondition": "model.infer_utilization && model.latency_target_ms"
+        },
+        {
+            "name": "show_advanced",
+            "label": "Show advanced settings",
+            "type": "BOOLEAN",
+            "defaultValue": false,
+            "description": "Ramp limits, request timeout, vegeta path, CPU cores and CPU/memory collectors. Defaults are fine for most runs."
+        },
+        {
+            "name": "sep_adv",
+            "type": "SEPARATOR",
+            "label": "Advanced",
+            "visibilityCondition": "model.show_advanced"
+        },
+        {
+            "name": "request_timeout",
+            "label": "Request timeout (s)",
+            "type": "INT",
+            "defaultValue": 60,
+            "visibilityCondition": "model.show_advanced && (model.load_generator == 'python' || model.load_generator == 'vegeta')"
+        },
+        {
+            "name": "vegeta_path",
+            "label": "vegeta path",
+            "type": "STRING",
+            "description": "Optional. Full path to the vegeta binary if it is not on the PATH of the DSS host.",
+            "visibilityCondition": "model.show_advanced && (model.load_generator == 'vegeta')"
+        },
+        {
             "name": "ramp_max_concurrency",
             "label": "Ramp: maximum concurrency",
             "type": "INT",
             "defaultValue": 128,
             "description": "Safety cap. The ramp doubles concurrency until the knee is confirmed and normally stops well before this. It also stops early if requests fail or the load generator saturates.",
-            "visibilityCondition": "model.infer_utilization"
+            "visibilityCondition": "model.show_advanced && (model.infer_utilization)"
         },
         {
             "name": "ramp_step_seconds",
@@ -174,14 +220,14 @@
             "type": "INT",
             "defaultValue": 5,
             "description": "Length of each concurrency step, the same for every load generator. Longer steps are more stable; total ramp time is about steps x duration.",
-            "visibilityCondition": "model.infer_utilization"
+            "visibilityCondition": "model.show_advanced && (model.infer_utilization)"
         },
         {
             "name": "cpu_cores",
             "label": "CPU cores of the API node",
             "type": "INT",
             "description": "Used by the inference when no collector reports it. Optional.",
-            "visibilityCondition": "model.infer_utilization"
+            "visibilityCondition": "model.show_advanced && (model.infer_utilization)"
         },
         {
             "name": "collector",
@@ -193,7 +239,8 @@
                 {"value": "none", "label": "Nothing"},
                 {"value": "ssh", "label": "SSH (reads /proc)"},
                 {"value": "kubernetes", "label": "Kubernetes (metrics-server)"}
-            ]
+            ],
+            "visibilityCondition": "model.show_advanced"
         },
         {
             "name": "ssh_hosts",

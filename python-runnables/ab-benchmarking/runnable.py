@@ -38,8 +38,10 @@ class MyRunnable(Runnable):
         import time
         import benchmark_collectors as bc
         import benchmark_loadgen as lg
+        import benchmark_report as br
         import pandas as pd
         import logging
+        import platform
         import matplotlib
         matplotlib.use('Agg')
         # DSS runs macros with root logging at DEBUG; matplotlib font lookups and asyncio selector messages
@@ -144,9 +146,13 @@ class MyRunnable(Runnable):
             """One fixed-duration closed-loop run (same duration for every generator) -> dict(rps, latency_ms, failed)."""
             if use_python:
                 r = run_generator(0, c, None, seconds)
-                return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed'],
+                return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed'], 'total': r['total'],
+                        'p50': r['percentiles_ms'][50], 'p95': r['percentiles_ms'][95], 'p99': r['percentiles_ms'][99],
                         'gen_cpu_pct': r['generator_cpu_pct'], 'gen_bound': r['generator_bound']}
-            return bc.parse_ab_text(subprocess.check_output(build_ab_args(0, c, duration=seconds)).decode('utf-8'))
+            text = subprocess.check_output(build_ab_args(0, c, duration=seconds)).decode('utf-8')
+            step = bc.parse_ab_text(text)
+            step.update(bc.parse_ab_details(text))
+            return step
 
         # Optional ramp (black-box inference): fixed-duration runs at concurrency 1, 2, 4, ... after a warm-up,
         # until the throughput knee is confirmed (or a safety stop / the maximum is reached)
@@ -157,6 +163,9 @@ class MyRunnable(Runnable):
             ramp_step(min(2, max_c), RAMP_WARMUP_S)  # discarded: warms server caches/workers and our client
             ramp, ramp_stop = bc.adaptive_ramp(lambda c: ramp_step(c, step_s), max_c)
             logger.info("Ramp stopped at concurrency %d: %s", ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
+        target_ms = self.config.get('latency_target_ms') or None
+        target_pct = int(str(self.config.get('latency_target_percentile') or 'p95').lstrip('p'))
+        cap = bc.analyze_capacity(ramp, target_ms, target_pct) if ramp else None
 
         # Start the agentless collectors (if any) around the main run
         collectors = self._build_collectors(bc)
@@ -198,11 +207,54 @@ class MyRunnable(Runnable):
             report_html = ("<pre> APACHE BENCH CALL: \n" + call_desc + "\n </pre>" + "<pre>"
                            + text_output.decode('utf-8') + "</pre>" + img_tag)
 
-        # Utilization section
-        util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, main_rps, ab_start, ab_end)
+        # Black-box inference and capacity summary
+        cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
+        inferred = bc.infer_utilization(ramp, main_rps, cores, concurrency) if ramp else None
+        if inferred:
+            logger.info(self._inference_summary_text(inferred))
+        summary_html = ""
+        if cap:
+            ctx = {"tested": [st['concurrency'] for st in ramp], "step_seconds": step_s,
+                   "ramp_stop_text": bc.RAMP_STOP_TEXT.get(ramp_stop),
+                   "gen_bound": any(st.get('gen_bound') for st in ramp), "failed_step": ramp_stop == 'errors',
+                   "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop}
+            summary_html = br.capacity_summary_html(cap, inferred, ctx)
+            logger.info(br.capacity_summary_text(cap, inferred, ctx))
 
-        # Return HTML
-        return report_html + util_html
+        conditions = [
+            ("Date (UTC)", time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())),
+            ("Plugin version", self._plugin_version()),
+            ("Target", req_url),
+            ("Load generator", {"python": "Python (asyncio)", "vegeta": "vegeta", "ab": "Apache Bench"}.get(generator, generator)),
+            ("Load generator host", "%s (%s CPU cores)" % (platform.node(), os.cpu_count())),
+            ("Connections", "reused (keep-alive)" if keep_alive else "new TCP connection per request"),
+            ("Request payload", "%d bytes" % len(json.dumps(data))),
+            ("Request timeout", "%s s" % timeout_s if generator != 'ab' else None),
+            ("Main run", ("%s requests at %s req/s (open loop)" % (num_requests, target_rate)) if target_rate
+                         else "%s requests, concurrency %s (closed loop)" % (num_requests, concurrency)),
+            ("Ramp", ("%s s per step after a %s s warm-up, up to concurrency %s; stopped: %s" % (
+                step_s, RAMP_WARMUP_S, max_c, bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled"),
+            ("Latency target", ("p%d <= %g ms" % (target_pct, float(target_ms))) if target_ms else None),
+            ("API node CPU cores (entered)", self.config.get('cpu_cores')),
+        ]
+
+        # Utilization / ramp sections
+        util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end)
+
+        # Return HTML: answer first, then the details
+        return (summary_html + report_html + br.main_run_note_html(cap, concurrency) + util_html
+                + br.legend_html() + br.conditions_html(conditions))
+
+    @staticmethod
+    def _plugin_version():
+        import json
+        import os
+        try:
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'plugin.json')
+            with open(path) as f:
+                return json.load(f).get('version')
+        except Exception:
+            return None
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -322,7 +374,7 @@ class MyRunnable(Runnable):
                                     self.config.get('k8s_context'))]
         return []
 
-    def _utilization_html(self, bc, collectors, ramp, ramp_stop, main_rps, ab_start, ab_end):
+    def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end):
         import io
         import base64
         import pandas as pd
@@ -331,8 +383,6 @@ class MyRunnable(Runnable):
         html = ""
         errors = [e for col in collectors for e in col.errors]
         samples = [s for col in collectors for s in col.samples]
-        cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
-
         if samples:
             df = pd.DataFrame(samples)
             window = df[(df.t >= ab_start) & (df.t <= ab_end)]
@@ -359,64 +409,18 @@ class MyRunnable(Runnable):
             html += "<p><i>Shaded area = benchmark run. SSH: whole-host CPU/memory (MemTotal-MemAvailable). " \
                     "Kubernetes: pod usage from metrics-server (coarse resolution, CPU % relative to the pod limit/request).</i></p>"
 
-        inferred = bc.infer_utilization(ramp, main_rps, cores, self.config.get('concurrency')) if ramp else None
-        if inferred:
-            import logging
-            logging.getLogger(__name__).info(self._inference_summary_text(inferred))
         if ramp:
-            html += "<h3>Black-box inference (no node access)</h3>"
-            ramp_df = pd.DataFrame(ramp)
-            cols = ['concurrency', 'rps', 'latency_ms', 'failed']
-            if 'gen_cpu_pct' in ramp_df and ramp_df['gen_cpu_pct'].notna().any():
-                ramp_df['gen_cpu_pct'] = ramp_df['gen_cpu_pct'].round(0)
-                cols.append('gen_cpu_pct')
-            html += ramp_df[cols].to_html(index=False)
+            import benchmark_report as br
+            t = (cap or {}).get('target')
+            html += "<h3>Ramp results (measured from outside the node)</h3>"
+            html += br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
+            html += br.ramp_table_html(ramp, cap)
             if ramp_stop:
-                html += "<p>Ramp stopped at concurrency %d: %s.</p>" % (ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
+                html += "<p>Ramp stopped at concurrency %d because %s.</p>" % (ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
             if any(step.get('gen_bound') for step in ramp):
-                html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see gen_cpu_pct), "
-                         "so the throughput plateau and CPU estimate below may reflect the generator, not the server.</p>")
-            if inferred:
-                html += "<p>Service time at concurrency 1: %.1f ms. Max throughput observed: %.1f req/s. " % (
-                    inferred['service_time_ms'], inferred['max_rps'])
-                if inferred['saturation_concurrency']:
-                    html += "Throughput stops scaling after concurrency %d (%s; likely CPU saturation). " % (
-                        inferred['saturation_concurrency'],
-                        "confirmed by the following steps" if inferred['saturation_confirmed']
-                        else "tentative: fewer than two later steps to confirm it, raise Concurrency to check")
-                pk = inferred.get('past_knee')
-                if pk and pk['collapsed']:
-                    html += ("<b>Throughput fell as concurrency kept rising:</b> it dropped to %.0f req/s at concurrency %d, "
-                             "%.0f%% below the peak. The node degrades under overload (queueing, thread or worker limits, "
-                             "CPU throttling, other load) instead of just plateauing. " % (
-                                 pk['worst_rps'], pk['worst_concurrency'], pk['drop_pct']))
-                    if pk['erratic']:
-                        html += ("The curve is also non-monotonic past the knee (a degraded step is followed by a better one), "
-                                 "so results there are unstable: repeat the ramp and check the node. ")
-                if 'cpu_pct_at_peak' in inferred:
-                    est = inferred['cpu_pct_at_peak']
-                    html += "Estimated CPU utilization at peak throughput (U = X x S / %s cores): ~%.0f%%. " % (cores, est)
-                    if est > 100:
-                        html += ("Above 100%% means the service time S includes non-CPU time (network, connection "
-                                 "setup) or the node has more than %s cores, so treat this as an upper bound. " % cores)
-                    if 'cpu_pct_estimate' in inferred:
-                        html += "During the main run: ~%.0f%%" % inferred['cpu_pct_estimate']
-                        if inferred['main_beyond_knee']:
-                            html += (" (the main run used concurrency %s, beyond the knee at %d, so its throughput is not "
-                                     "representative and may understate utilization; use the peak figure)" % (
-                                         self.config.get('concurrency'), inferred['saturation_concurrency']))
-                        html += ". "
-                else:
-                    html += "Set 'CPU cores of the API node' to get a CPU estimate. "
-                if 'implied_cpu_ms_per_request' in inferred:
-                    html += ("If the node is saturated at the plateau, CPU time per request is about %.1f ms "
-                             "(cores / max throughput)%s. " % (
-                                 inferred['implied_cpu_ms_per_request'],
-                                 ", so about %.1f ms of the %.1f ms service time is not CPU" % (
-                                     inferred['service_time_ms'] - inferred['implied_cpu_ms_per_request'],
-                                     inferred['service_time_ms'])
-                                 if inferred['service_time_ms'] > inferred['implied_cpu_ms_per_request'] else ""))
-                html += "This is an approximation that assumes no other workload.</p>"
+                html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see the load generator "
+                         "CPU column), so those results may reflect the generator, not the node.</p>")
+            html += br.cpu_details_html(inferred, cores, self.config.get('concurrency'))
 
         if errors:
             html += "<h3>Collector warnings</h3><pre>" + "\n".join(errors) + "</pre>"

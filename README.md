@@ -6,10 +6,13 @@ A Dataiku DSS plugin that measures the speed and success rate of a Dataiku API n
 
 The plugin provides one macro (Python runnable), **Benchmarking**. It sends a configurable load of POST requests to an API endpoint and returns an HTML report containing:
 
-- the exact `ab` command that was run,
-- Apache Bench's text output (requests per second, latency percentiles, failed requests, and so on),
-- a scatter plot of response time against the percentage of requests served,
-- optionally, the API node's CPU and memory utilization (see below).
+- a plain-language **Capacity summary** at the top: peak throughput, recommended concurrency, safe ceiling, latency-target result, warnings,
+- the main run's results (the exact command, throughput, latency percentiles, failed requests) and a plot of response time against the percentage of requests served,
+- the concurrency ramp: a chart and table of throughput and latency per concurrency level, and why the ramp stopped,
+- an indicative CPU estimate, a "How to read this report" legend and the test conditions (collapsed sections),
+- optionally, the API node's CPU and memory utilization from SSH or Kubernetes (see below).
+
+See [Reading the report](#reading-the-report).
 
 ## Parameters
 
@@ -28,6 +31,10 @@ The plugin provides one macro (Python runnable), **Benchmarking**. It sends a co
 | Request timeout | Python and vegeta. Per-request timeout in seconds (default 60) |
 | vegeta path | vegeta only. Optional full path to the binary if it is not on the DSS host's `PATH` |
 | API key | Optional. Only needed if the endpoint is protected by Basic Auth |
+| Infer CPU from a concurrency ramp | Default on. Runs the ramp that produces the capacity summary, chart and table. Related settings (ramp maximum concurrency, step duration, CPU cores) appear when ticked |
+| Show advanced settings | Default off. Reveals the request timeout, vegeta path, ramp maximum concurrency, ramp step duration, CPU cores and the CPU/memory collector (SSH, Kubernetes). The defaults suit most runs |
+| Latency target (ms) | Optional. The summary then reports the best tested concurrency and throughput that keep the chosen percentile under this target |
+| Latency target percentile | p50, p95 (default) or p99. Shown when a latency target is set |
 
 ## Load generators
 
@@ -77,6 +84,24 @@ Rule of thumb: start with Python (asyncio) because it needs no setup. Switch to 
 - **Connections.** By default every request opens a new TCP connection, for all three generators, so their results are comparable. Tick "Reuse connections (keep-alive)" to reuse connections instead (`ab -k`, a pooled Python session, vegeta's default). Match it to your real clients: new connections suit many independent or short-lived callers, or when you want the TCP (and TLS) setup cost included; reuse suits a service calling the node through a connection pool. At high rates, new connections can exhaust the load generator's ephemeral ports (TIME_WAIT), and the failures then come from the client, not the API node; tick reuse or lower the rate. vegeta's `-keepalive=false` flag has not been checked against the real binary.
 - **Placement.** Run the load generator from a host other than the API node when you can, so the two do not compete for CPU.
 
+## Reading the report
+
+All figures are measured from the DSS host, so response times include network time to the node. Concurrency means requests in flight at once. The true peak can fall between tested levels.
+
+**Capacity summary** (top box, needs the ramp):
+- **Peak throughput**: the highest requests/s seen, at which concurrency, with the latency at that point.
+- **Recommended concurrency**: the lowest tested level reaching 90% of the peak. Going higher mostly adds waiting.
+- **Safe ceiling and collapse**: if throughput falls below 80% of the peak at higher concurrency, the report names the level where it degrades. If it only flattens, it says so. Erratic results (a degraded step followed by a large recovery) are called out as unstable.
+- **Latency target**: with a target set, the best tested level that meets it and its throughput, or the lowest level that already exceeds it, or a note that every tested level meets it.
+- **Single-request time**: latency at concurrency 1.
+- **Warnings**: failed requests, a generator-bound result, a main run above the safe ceiling.
+
+**Ramp chart and table**: requests/s and p50/p95/p99 (log scale) per concurrency, the target line, and shading for degraded levels. The table adds mean, failed requests and generator CPU, and a Note column marking the peak, recommended and degraded rows.
+
+**Collapsed sections**: the indicative CPU estimate, a "How to read this report" legend, and the test conditions (date in UTC, plugin version, target URL, generator and host, connection mode, payload size, timeout, main run, ramp settings, latency target, cores entered).
+
+The macro log also contains plain-text `BENCHMARK SUMMARY`, `CAPACITY SUMMARY` and `BLACK-BOX INFERENCE` blocks, which are handy to copy because the log screen truncates HTML.
+
 ## API node CPU and memory utilization
 
 All methods are agentless: nothing is installed or left on the API node. Assumes no other workload on the node.
@@ -97,7 +122,7 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 3. Read the result:
    - **Throughput knee.** The concurrency after which throughput stops scaling. It is "confirmed" when at least two later steps stay within 10%; otherwise it is "tentative" (this happens only when the ramp hit the maximum concurrency; raise "Ramp: maximum concurrency").
    - **CPU estimate.** U = X x S / cores, not capped at 100%. A value above 100% means the service time S includes non-CPU time (network, connection setup) or the node has more cores than entered, so treat it as an upper bound. The report also gives the CPU time per request implied if the node is saturated at the plateau (cores / max throughput).
-   - **Generator CPU.** Python and vegeta report the load generator's own CPU use per step; if it is near saturation the plateau may be the generator, not the server.
+   - **Generator CPU.** Python and vegeta report the load generator's own CPU use per step. A step is flagged generator-bound when that use exceeds 80% of the generator's CPU budget (one core for Python, all cores for vegeta) or when the event loop wakes more than 20 ms late (p99). The ramp then stops and the report says the result is limited by the load generator, not the node. Small lags of a few ms are ordinary OS jitter and are not flagged.
 4. Enter "CPU cores of the API node" to get a CPU % estimate (optional). Without it you still get the throughput curve and saturation point.
 
 **SSH**

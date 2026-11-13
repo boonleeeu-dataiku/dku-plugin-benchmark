@@ -140,6 +140,59 @@ def test_plain_plateau_is_not_a_collapse():
     assert r["past_knee"] == {"collapsed": False, "erratic": False}
 
 
+def _ramp_p(rows):
+    """rows: (c, rps, mean, p50, p95, p99)"""
+    return [{"concurrency": c, "rps": r, "latency_ms": m, "p50": a, "p95": b, "p99": d, "failed": 0}
+            for c, r, m, a, b, d in rows]
+
+
+RUN2P = _ramp_p([(1, 209, 4.8, 4.5, 6.5, 9), (2, 403, 5.0, 4.8, 7.0, 11), (4, 575, 6.9, 6.5, 11, 16),
+                 (8, 698, 11.4, 10.5, 19, 28), (16, 99, 161, 150, 230, 330), (32, 257, 124, 118, 200, 290)])
+
+
+def test_capacity_peak_recommended_and_ceiling():
+    cap = bc.analyze_capacity(RUN2P)
+    assert cap["peak"]["concurrency"] == 8
+    assert cap["recommended"]["concurrency"] == 8  # c=4 gives 575 < 90% of 698
+    assert cap["degraded_at"]["concurrency"] == 16 and cap["max_safe"]["concurrency"] == 8
+    assert cap["labels"][8] == "peak, recommended" and cap["labels"][16] == "degraded" and cap["labels"][32] == "degraded"
+    assert cap["idle"]["concurrency"] == 1
+
+
+def test_capacity_recommended_can_be_lower_than_peak():
+    cap = bc.analyze_capacity(_ramp_p([(1, 100, 10, 10, 12, 14), (2, 190, 10, 10, 12, 14), (4, 340, 12, 12, 15, 18),
+                                        (8, 360, 22, 22, 30, 40), (16, 365, 44, 44, 60, 80)]))
+    assert cap["peak"]["concurrency"] == 16 and cap["recommended"]["concurrency"] == 4  # 340 >= 0.9 * 365 (328)
+    assert cap["degraded_at"] is None and cap["max_safe"] is None
+
+
+def test_latency_target_statuses():
+    met = bc.analyze_capacity(RUN2P, latency_target_ms=20, target_percentile=95)["target"]
+    assert met["status"] == "met" and met["best"]["concurrency"] == 8 and met["first_exceeding"] == 16
+    tight = bc.analyze_capacity(RUN2P, latency_target_ms=10, target_percentile=95)["target"]
+    assert tight["status"] == "met" and tight["best"]["concurrency"] == 2  # p95 6.5 / 7.0 ms pass, 11 ms does not
+    none = bc.analyze_capacity(RUN2P, latency_target_ms=1, target_percentile=95)["target"]
+    assert none["status"] == "none" and none["best"] is None
+    allok = bc.analyze_capacity(RUN2P, latency_target_ms=10000, target_percentile=99)["target"]
+    assert allok["status"] == "all" and allok["best"]["concurrency"] == 8 and allok["first_exceeding"] is None
+    nodata = bc.analyze_capacity(_ramp(RUN2), latency_target_ms=20)["target"]  # steps without percentiles
+    assert nodata["status"] == "unavailable"
+
+
+def test_latency_target_ignores_steps_with_failures():
+    steps = _ramp_p([(1, 100, 10, 10, 12, 14), (2, 190, 10, 10, 12, 14)])
+    steps[1]["failed"] = 2
+    t = bc.analyze_capacity(steps, latency_target_ms=50)["target"]
+    assert t["best"]["concurrency"] == 1
+
+
+def test_parse_ab_details():
+    text = ("Complete requests:      9196\nPercentage of the requests served within a certain time (ms)\n"
+            "  50%      4\n  66%      5\n  75%      5\n  80%      6\n  90%      7\n  95%      9\n  98%     12\n"
+            "  99%     15\n 100%     44 (longest request)\n")
+    assert bc.parse_ab_details(text) == {"p50": 4.0, "p95": 9.0, "p99": 15.0, "total": 9196}
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

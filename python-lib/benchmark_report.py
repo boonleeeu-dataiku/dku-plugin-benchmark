@@ -1,0 +1,280 @@
+"""HTML building blocks for the benchmark report (kept free of any DSS dependency so they can be unit-tested).
+
+The report answers one question first: what can this API node handle (concurrency, requests/s, latency)?
+"""
+import base64
+import io
+from html import escape
+
+# Okabe-Ito colour-blind-safe palette
+BLUE, GREEN, ORANGE, VERMILLION, GREY = "#0072B2", "#009E73", "#E69F00", "#D55E00", "#6b7280"
+
+
+def _ms(v):
+    return "n/a" if v is None else ("%.0f ms" % v if v >= 100 else "%.1f ms" % v)
+
+
+def _rps(v):
+    return "n/a" if v is None else "%.0f" % v
+
+
+def _pcts(step):
+    parts = ["%s %s" % (k, _ms(step.get(k))) for k in ("p50", "p95", "p99") if step.get(k) is not None]
+    return ", ".join(parts) if parts else "mean %s" % _ms(step.get("latency_ms"))
+
+
+# ---------------------------------------------------------------------------
+# Capacity summary (top of the report)
+# ---------------------------------------------------------------------------
+
+def capacity_lines(cap, inf=None, ctx=None):
+    """List of (kind, text) lines in plain language; kind in ok/warn/info. Shared by the HTML box and the log."""
+    ctx = ctx or {}
+    peak, rec = cap["peak"], cap["recommended"]
+    lines = []
+    if ctx.get("generator_limited"):
+        # The ramp stopped because the load generator saturated: the node's own limit was not reached, so a peak /
+        # recommendation / ceiling would describe the generator, not the node.
+        lines.append(("warn", "<b>This result is limited by the load generator, not the node.</b> With %d concurrent "
+                              "requests the node answered at least %s requests/s (response %s) while the generator was "
+                              "close to saturation, so the node's true capacity is higher. Run the test from a stronger "
+                              "machine, or use vegeta." % (peak["concurrency"], _rps(peak["rps"]), _pcts(peak))))
+        return lines + _tail_lines(cap, inf, ctx)
+    lines.append(("ok", "<b>Peak throughput: about %s requests/s</b>, reached with %d concurrent requests "
+                        "(typical response %s)." % (_rps(peak["rps"]), peak["concurrency"], _pcts(peak))))
+    if rec["concurrency"] == peak["concurrency"]:
+        lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches 90%% of the peak "
+                            "throughput; going higher only adds waiting." % rec["concurrency"]))
+    else:
+        lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches 90%% of the peak "
+                            "throughput (%s requests/s there, response %s); going higher adds latency for little gain."
+                      % (rec["concurrency"], _rps(rec["rps"]), _pcts(rec))))
+    deg, safe = cap["degraded_at"], cap["max_safe"]
+    if deg:
+        drop = 100.0 * (1 - deg["rps"] / peak["rps"])
+        lines.append(("warn", "<b>Safe ceiling (tested): %s concurrent requests.</b> At %d concurrent, throughput fell to "
+                              "about %s requests/s (%.0f%% below the peak) and response time rose to %s. Keep real "
+                              "traffic below that point." % (
+                                  safe["concurrency"] if safe else "less than %d" % deg["concurrency"],
+                                  deg["concurrency"], _rps(deg["rps"]), drop, _pcts(deg))))
+    elif ctx.get("ramp_stop") == "knee_confirmed":
+        knee = (inf or {}).get("saturation_concurrency") or rec["concurrency"]
+        lines.append(("info", "<b>Throughput flattened</b> at about %s requests/s: more than %d concurrent requests only "
+                              "adds waiting. No collapse was seen up to %d concurrent requests."
+                      % (_rps(peak["rps"]), knee, cap["highest_tested"])))
+    else:
+        reason = ctx.get("ramp_stop_text")
+        lines.append(("info", "No slowdown was seen up to %d concurrent requests, so the real limit may be higher.%s"
+                      % (cap["highest_tested"], " The ramp stopped because %s." % reason if reason else "")))
+    return lines + _tail_lines(cap, inf, ctx)
+
+
+def _tail_lines(cap, inf, ctx):
+    """Latency target, single-request time and warnings (shown for every outcome)."""
+    rec = cap["recommended"]
+    lines = []
+    t = cap.get("target")
+    if t:
+        label = "p%d response time of %s" % (t["percentile"], _ms(t["ms"]))
+        if t["status"] == "unavailable":
+            lines.append(("info", "Latency target (%s): not available for this load generator." % label))
+        elif t["status"] == "none":
+            lines.append(("warn", "<b>Latency target (%s): not met at any tested concurrency</b>, not even with one "
+                                  "request at a time." % label))
+        else:
+            b = t["best"]
+            text = ("<b>Latency target (%s): best tested level is %d concurrent requests, about %s requests/s</b> "
+                    "(p%d %s there)." % (label, b["concurrency"], _rps(b["rps"]), t["percentile"],
+                                         _ms(b.get("p%d" % t["percentile"]))))
+            if t["status"] == "all":
+                text += " The target was met at every tested level, so latency did not limit the result."
+            elif t["first_exceeding"]:
+                text += " The target was exceeded from %d concurrent requests upward." % t["first_exceeding"]
+            lines.append(("ok" if t["status"] == "all" or b["concurrency"] >= rec["concurrency"] else "info", text))
+    idle = cap.get("idle")
+    if idle:
+        lines.append(("info", "One request on its own takes about %s." % _ms(idle.get("p50") or idle.get("latency_ms"))))
+    pk = (inf or {}).get("past_knee")
+    if pk and pk.get("erratic"):
+        lines.append(("warn", "Throughput past the peak was erratic (a slow step was followed by a faster one), so "
+                              "results above the peak are unstable. Repeat the test to confirm."))
+    if ctx.get("gen_bound"):
+        lines.append(("warn", "The load generator itself was close to saturation in some steps, so those results may "
+                              "understate what the node can do."))
+    if ctx.get("failed_step"):
+        lines.append(("warn", "Some requests failed during the ramp, so it stopped early. See the failed column below."))
+    return lines
+
+
+def capacity_summary_html(cap, inf=None, ctx=None):
+    ctx = ctx or {}
+    colors = {"ok": GREEN, "warn": VERMILLION, "info": GREY}
+    items = "".join('<li style="margin:6px 0;border-left:4px solid %s;padding-left:8px;list-style:none">%s</li>'
+                    % (colors[k], t) for k, t in capacity_lines(cap, inf, ctx))
+    tested = ", ".join(str(c) for c in ctx.get("tested", []))
+    foot = ("Measured from the DSS host in steps of %s s at concurrency levels %s; the true peak can fall between tested "
+            "levels. Response times include network time between the DSS host and the node. "
+            "Concurrency = requests in flight at the same time." % (ctx.get("step_seconds", "?"), tested))
+    return ('<div style="border:2px solid %s;border-radius:8px;padding:10px 16px;margin:8px 0">'
+            '<h2 style="margin:4px 0 8px 0">Capacity summary</h2><ul style="padding-left:0;margin:0">%s</ul>'
+            '<p style="font-size:90%%;margin:8px 0 2px 0;opacity:.8">%s</p></div>' % (BLUE, items, foot))
+
+
+def capacity_summary_text(cap, inf=None, ctx=None):
+    """The same summary as plain text for the macro log."""
+    import re
+    return "CAPACITY SUMMARY:\n" + "\n".join(
+        "- " + re.sub(r"<[^>]+>", "", t).replace("&amp;", "&") for _, t in capacity_lines(cap, inf, ctx))
+
+
+def main_run_note_html(cap, main_concurrency):
+    """Warn when the main run used a concurrency above the tested safe ceiling."""
+    safe = cap.get("max_safe") if cap else None
+    try:
+        main_c = int(main_concurrency)
+    except (TypeError, ValueError):
+        return ""
+    if safe and main_c > safe["concurrency"]:
+        return ("<p><b>Note:</b> this main run used %d concurrent requests, above the safe ceiling of %d found by the ramp. "
+                "Its numbers describe an overloaded node; use the Capacity summary at the top for sizing.</p>"
+                % (main_c, safe["concurrency"]))
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# Ramp table and chart
+# ---------------------------------------------------------------------------
+
+def ramp_table_html(ramp, cap=None):
+    labels = (cap or {}).get("labels", {})
+    has_gen = any(s.get("gen_cpu_pct") is not None for s in ramp)
+    head = ["Concurrent requests", "Requests/s", "Mean", "p50", "p95", "p99", "Failed"]
+    if has_gen:
+        head.append("Load generator CPU")
+    head.append("Note")
+    th = "".join("<th>%s</th>" % h for h in head)
+    rows = ""
+    for s in ramp:
+        note = labels.get(s["concurrency"], "")
+        style = ""
+        if "degraded" in note:
+            style = ' style="background:#fde8df;color:#111"'
+        elif "peak" in note or "recommended" in note:
+            style = ' style="background:#dff3ea;color:#111;font-weight:bold"'
+        cells = [str(s["concurrency"]), _rps(s.get("rps")), _ms(s.get("latency_ms")), _ms(s.get("p50")),
+                 _ms(s.get("p95")), _ms(s.get("p99")), str(s.get("failed", ""))]
+        if has_gen:
+            cells.append("n/a" if s.get("gen_cpu_pct") is None else "%.0f%%" % s["gen_cpu_pct"])
+        cells.append(note)
+        rows += "<tr%s>%s</tr>" % (style, "".join('<td style="white-space:nowrap">%s</td>' % c for c in cells))
+    return "<table border='1' cellpadding='4'><tr>%s</tr>%s</table>" % (th, rows)
+
+
+def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95):
+    """Throughput and latency against concurrency. Returns an <img> tag or '' if there is too little data."""
+    import matplotlib.pyplot as plt
+    steps = [s for s in ramp if s.get("rps")]
+    if len(steps) < 2:
+        return ""
+    xs = [s["concurrency"] for s in steps]
+    fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(7, 5.6))
+    ax1.plot(xs, [s["rps"] for s in steps], marker="o", color=BLUE, lw=2)
+    ax1.set_ylabel("Requests per second")
+    ax1.set_ylim(bottom=0)
+    if cap:
+        pk = cap["peak"]
+        ax1.annotate("peak %s req/s" % _rps(pk["rps"]), (pk["concurrency"], pk["rps"]), textcoords="offset points",
+                     xytext=(0, 10), ha="center", fontsize=9, color=BLUE)
+    series = [("p50", GREEN), ("p95", ORANGE), ("p99", VERMILLION)]
+    plotted = False
+    for key, color in series:
+        pts = [(s["concurrency"], s[key]) for s in steps if s.get(key) is not None]
+        if pts:
+            ax2.plot(*zip(*pts), marker="o", color=color, lw=2, label=key)
+            plotted = True
+    if not plotted:
+        ax2.plot(xs, [s["latency_ms"] for s in steps], marker="o", color=GREEN, lw=2, label="mean")
+    if target_ms:
+        ax2.axhline(target_ms, color=GREY, ls="--", lw=1.2)
+        ax2.annotate("target p%d = %s ms" % (int(target_percentile), "%g" % target_ms), (xs[0], target_ms),
+                     textcoords="offset points", xytext=(4, 4), fontsize=9, color=GREY)
+    ax2.set_yscale("log")
+    ax2.set_ylabel("Response time (ms, log scale)")
+    ax2.set_xlabel("Concurrent requests")
+    ax2.legend(fontsize=8, loc="upper left")
+    ax2.set_xscale("log", base=2)
+    ax2.set_xticks(xs)
+    ax2.set_xticklabels([str(x) for x in xs])
+    ax2.minorticks_off()
+    if cap and cap.get("degraded_at"):
+        d = cap["degraded_at"]["concurrency"]
+        safe = cap["max_safe"]["concurrency"] if cap.get("max_safe") else d / 1.5
+        start = (safe * d) ** 0.5
+        for ax in (ax1, ax2):
+            ax.axvspan(start, max(xs) * 1.15, color=VERMILLION, alpha=0.08)
+        ax1.annotate("degraded", (max(xs), ax1.get_ylim()[1] * 0.9), ha="right", fontsize=9, color=VERMILLION)
+    for ax in (ax1, ax2):
+        ax.grid(True, alpha=0.25)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=100)
+    plt.close(fig)
+    return ('<img alt="Throughput and response time against concurrency" src="data:image/png;base64,%s">'
+            % base64.b64encode(buf.getvalue()).decode("ascii"))
+
+
+# ---------------------------------------------------------------------------
+# Details sections
+# ---------------------------------------------------------------------------
+
+def cpu_details_html(inf, cores, main_concurrency=None):
+    """Collapsed, heavily caveated CPU section (black-box: derived from timings, not measured on the node)."""
+    if not inf:
+        return ""
+    body = ""
+    if 'cpu_pct_at_peak' in inf:
+        est = inf['cpu_pct_at_peak']
+        body += ("<p>At peak throughput the node would be using about <b>%.0f%%</b> of its %s CPU cores "
+                 "(utilization law: throughput x time per request / cores)." % (est, cores))
+        if est > 100:
+            body += (" A value above 100%% means the time per request includes waiting that is not CPU (network, "
+                     "connection setup) or the node has more than %s cores, so read it as an upper bound." % cores)
+        body += "</p>"
+        if 'cpu_pct_estimate' in inf and inf.get('main_beyond_knee'):
+            body += ("<p>The main run used %s concurrent requests, past the peak, so its own figure (~%.0f%%) is not "
+                     "representative; use the one above.</p>" % (main_concurrency, inf['cpu_pct_estimate']))
+    else:
+        body += "<p>Enter 'CPU cores of the API node' in the macro settings to get a CPU estimate.</p>"
+    if 'implied_cpu_ms_per_request' in inf:
+        body += ("<p>If the node is saturated at the peak, each request needs about %.1f ms of CPU (cores / peak "
+                 "throughput)." % inf['implied_cpu_ms_per_request'])
+        if inf['service_time_ms'] > inf['implied_cpu_ms_per_request']:
+            body += " That leaves about %.1f ms of the %.1f ms single-request time as waiting." % (
+                inf['service_time_ms'] - inf['implied_cpu_ms_per_request'], inf['service_time_ms'])
+        body += "</p>"
+    body += "<p><i>This is inferred from timings from outside the node and assumes no other workload on it.</i></p>"
+    return "<details><summary><b>Indicative CPU estimate</b> (black-box, read with care)</summary>%s</details>" % body
+
+
+def legend_html():
+    return ("<details><summary><b>How to read this report</b></summary><ul>"
+            "<li><b>Concurrent requests (concurrency)</b>: how many requests are in flight at the same time. Each simulated "
+            "client sends a request, waits for the answer, then sends the next.</li>"
+            "<li><b>Requests/s</b>: how many answers the node returns per second.</li>"
+            "<li><b>p50 / p95 / p99</b>: response time that 50%, 95% or 99% of requests beat. p95 = 95 of 100 requests were "
+            "at least that fast. Use p95/p99 for what users feel in the worst cases.</li>"
+            "<li><b>Peak</b>: the tested concurrency with the highest throughput.</li>"
+            "<li><b>Recommended</b>: the lowest concurrency reaching 90% of the peak. Beyond it, throughput barely grows "
+            "while responses get slower.</li>"
+            "<li><b>Degraded</b>: throughput fell below 80% of the peak as concurrency kept rising: the node is overloaded.</li>"
+            "<li>The ramp doubles the concurrency (1, 2, 4, 8, ...) and stops once throughput stops growing, so the true peak "
+            "can lie between two tested levels.</li></ul></details>")
+
+
+def conditions_html(conditions):
+    rows = "".join("<tr><td><b>%s</b></td><td>%s</td></tr>" % (escape(str(k)), escape(str(v)))
+                   for k, v in conditions if v not in (None, ""))
+    return ("<details><summary><b>Test conditions</b></summary><table border='1' cellpadding='4'>%s</table></details>"
+            % rows)

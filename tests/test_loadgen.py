@@ -143,6 +143,8 @@ def test_generator_load_flags_saturation():
     assert lg.generator_load(1.9, 1.0, 2.0)["generator_bound"]
     # a late-waking event loop alone marks the generator as bound
     assert lg.generator_load(0.1, 1.0, 1.0, loop_lag_p99_ms=50.0)["generator_bound"]
+    # ordinary scheduling jitter (a few ms) with an idle generator is not saturation
+    assert not lg.generator_load(0.2, 1.0, 1.0, loop_lag_p99_ms=5.0)["generator_bound"]
     assert lg.generator_load(0.1, 0.0)["generator_cpu_pct"] is None
 
 
