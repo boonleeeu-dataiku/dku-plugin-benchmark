@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 0.7.29
+- Apache Bench is not supported with Kubernetes test mode: the form shows a warning when both are selected and the run is rejected before it starts, saying to use the Python generator (with Reuse connections) or vegeta. Apache Bench still works with Black-box and SSH.
+- Removed the Apache Bench ramp note about steps ending at 50,000 requests (it only mattered for the metrics-server CPU readings in Kubernetes mode).
+
 ## 0.7.28
 - Stalled ramp steps: when a step's throughput collapses (below 80% of the best earlier step) while the measured node CPU is under 30%, the node was not busy, so the step says nothing about node capacity. It is marked "stalled (node not busy)" in the ramp table (amber), left out of the peak, recommended concurrency, safe ceiling and the black-box inference, and the Capacity summary gives no peak, recommendation or safe ceiling: it says the steps stalled (not node overload), shows the highest usable step as "not the node's peak", and advises repeating the ramp. Needs a collector (SSH or Kubernetes) to know the CPU.
 - The ramp-stop line says when stalled steps counted towards a "knee", which is then not a real knee.

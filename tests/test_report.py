@@ -335,15 +335,6 @@ def test_no_utilization_note_warns_about_ports_for_new_connections():
     assert "<table" in br.no_utilization_note_html("kubernetes", 2.0, 2484, 32, True, 5, 6, new_conn=False)
 
 
-def test_ramp_ab_cap_note():
-    ramp = [{"concurrency": 1, "total": 20000, "t_start": 0, "t_end": 30},
-            {"concurrency": 8, "total": 50000, "t_start": 30, "t_end": 50.4},
-            {"concurrency": 16, "total": 50000, "t_start": 50, "t_end": 70}]
-    h = br.ramp_ab_cap_note_html(ramp, 30)
-    assert "steps at concurrency 8 (about 20 s), 16 (about 20 s)" in h and "before the 30 s set" in h
-    assert br.ramp_ab_cap_note_html(ramp[:1], 30) == ""
-
-
 def _stalled_cap():
     ramp = [{"concurrency": c, "rps": r, "latency_ms": 2.5, "failed": 0, "node_cpu_avg": cpu}
             for c, r, cpu in [(1, 422, 11), (2, 793, 20), (4, 1549, 42), (8, 3, 13), (16, 350, 1)]]

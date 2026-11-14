@@ -37,7 +37,7 @@ def _ramp():
              "total": 50000, "t_start": 35, "t_end": 55}]
 
 
-@pytest.mark.parametrize("generator", ["ab", "python", "vegeta"])
+@pytest.mark.parametrize("generator", ["python", "vegeta"])
 @pytest.mark.parametrize("with_ramp", [False, True])
 def test_utilization_html_runs_for_every_generator_and_ramp_combination(generator, with_ramp):
     r = runnable.MyRunnable.__new__(runnable.MyRunnable)
@@ -46,7 +46,12 @@ def test_utilization_html_runs_for_every_generator_and_ramp_combination(generato
     html = r._utilization_html(bc, [col], _ramp() if with_ramp else None, None, None, None, 2.0, 58, 110, 32, 2500,
                                generator != "vegeta", 4, 6, False)
     assert "API node utilization" in html
-    if with_ramp and generator == "ab":
-        assert "ramp steps ended early" in html or "ramp step ended early" in html
-    else:
-        assert "ended early" not in html
+    assert "ended early" not in html
+
+
+def test_ab_with_kubernetes_is_rejected():
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": "kubernetes", "load_generator": "ab"}
+    r.project_key = None
+    with pytest.raises(Exception, match="not supported with Kubernetes"):
+        r.run(lambda *_: None)

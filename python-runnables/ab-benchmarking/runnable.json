@@ -137,6 +137,13 @@
             ]
         },
         {
+            "name": "sep_ab_k8s",
+            "type": "SEPARATOR",
+            "label": "Apache Bench is not supported with Kubernetes",
+            "description": "Choose the Python (asyncio) load generator with Reuse connections, or vegeta, or set Test mode to Black-box or SSH. The run is rejected with this combination.",
+            "visibilityCondition": "model.collector == 'kubernetes' && model.load_generator == 'ab'"
+        },
+        {
             "name": "ssh_hosts",
             "label": "SSH host(s)",
             "type": "STRING",

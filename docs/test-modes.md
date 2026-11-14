@@ -32,6 +32,8 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 6. Make sure the code env includes `paramiko` (it is in `requirements.txt`; update the code env after installing or upgrading the plugin).
 
 ### Kubernetes
+
+Apache Bench is not supported in this mode (the run is rejected). Use the Python generator with Reuse connections, or vegeta.
 1. Check metrics-server is installed in the cluster: `kubectl top pods -n <namespace>` should return values.
 2. Give the DSS host access: a kubeconfig file readable by the DSS OS user, or run DSS inside the cluster with a service account. The account needs `get`/`list` on `pods` (core API) and on `pods` in `metrics.k8s.io` in the target namespace.
 3. Find the API node pods' namespace and a label that selects only them: `kubectl get pods -n <namespace> --show-labels` (e.g. `app=my-api-service`).

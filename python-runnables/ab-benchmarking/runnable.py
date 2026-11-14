@@ -64,6 +64,10 @@ class MyRunnable(Runnable):
         generator = self.config.get('load_generator', 'python')
         use_python = generator in ('python', 'vegeta')  # generators returning a lg.summarize() dict
 
+        if generator == 'ab' and self.config.get('collector') == 'kubernetes':
+            raise Exception("Apache Bench (ab) is not supported with Kubernetes test mode. Choose the Python (asyncio) "
+                            "generator with Reuse connections, or vegeta, as the load generator.")
+
         # Prerequisites: apache bench installed on your machine (only for the ab generator)
         if generator == 'ab' and shutil.which("ab") is None:
             raise Exception("Apache Bench (ab) is not installed or not on the PATH of the DSS host. "
@@ -684,8 +688,6 @@ class MyRunnable(Runnable):
             html += "<h3>Ramp results (measured from outside the node)</h3>"
             html += br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
             html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
-            if self.config.get('load_generator') == 'ab':
-                html += br.ramp_ab_cap_note_html(ramp, max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S)))
             if self.config.get('collector') == 'kubernetes':
                 html += br.ramp_cpu_lag_note_html(ramp)
                 html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],

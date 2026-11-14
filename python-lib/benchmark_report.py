@@ -447,21 +447,6 @@ def ramp_cpu_lag_note_html(ramp, min_readings=3):
     return text + "</i></p>"
 
 
-AB_TIMED_RUN_MAX_REQUESTS = 50000   # ab -t stops after this many requests whatever the time limit
-
-
-def ramp_ab_cap_note_html(ramp, step_s):
-    """Apache Bench only: a timed step ends at 50,000 requests, so fast steps are shorter than the step duration set."""
-    capped = [s for s in ramp if (s.get("total") or 0) >= AB_TIMED_RUN_MAX_REQUESTS and s.get("t_start") is not None]
-    if not capped:
-        return ""
-    desc = ", ".join("%s (about %.0f s)" % (s["concurrency"], s["t_end"] - s["t_start"]) for s in capped)
-    return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>Some ramp steps ended early.</b> Apache '
-            'Bench stops a timed run after %d requests, so the step%s at concurrency %s ended before the %s s set. Shorter steps '
-            'give fewer node CPU readings. For full-length steps at this throughput, use the Python load generator '
-            '(with Reuse connections) or vegeta.</p>' % (GREY, AB_TIMED_RUN_MAX_REQUESTS, "" if len(capped) == 1 else "s", desc, step_s))
-
-
 def ramp_no_cpu_note_html(missing, step_s):
     """Kubernetes only: explains empty CPU cells in the ramp table (no metrics-server reading fell inside the step)."""
     if not missing:
