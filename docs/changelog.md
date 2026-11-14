@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.32
+- SSH test mode with no SSH host set is now rejected before the run starts ("Test mode is SSH but no SSH host is set"). Before, the run went ahead as a black-box run with no node CPU readings while the report still said SSH.
+
 ## 0.7.31
 - The warning and error for Apache Bench with Kubernetes now give one reason: ab stops a timed ramp step after 50,000 requests, so fast steps end early and get too few metrics-server CPU readings. The statements about connection reuse and stalled ramps were removed (the cause of the zero keep-alive count was not established).
 

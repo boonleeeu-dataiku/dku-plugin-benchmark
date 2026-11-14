@@ -68,6 +68,10 @@ class MyRunnable(Runnable):
             raise Exception("Apache Bench (ab) is not supported with Kubernetes test mode: it stops a timed ramp step after "
                             "50,000 requests, so fast steps end early and get too few metrics-server CPU readings. Choose the Python (asyncio) generator with Reuse connections, or vegeta, as the load generator.")
 
+        if self.config.get('collector') == 'ssh' and not [h for h in (self.config.get('ssh_hosts') or '').split(',') if h.strip()]:
+            raise Exception("Test mode is SSH but no SSH host is set. Enter the API node host name or IP in 'SSH host(s)' "
+                            "(and the SSH user and key), or set Test mode to Black-box.")
+
         # Prerequisites: apache bench installed on your machine (only for the ab generator)
         if generator == 'ab' and shutil.which("ab") is None:
             raise Exception("Apache Bench (ab) is not installed or not on the PATH of the DSS host. "

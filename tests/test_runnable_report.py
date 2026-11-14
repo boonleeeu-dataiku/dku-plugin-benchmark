@@ -49,6 +49,15 @@ def test_utilization_html_runs_for_every_generator_and_ramp_combination(generato
     assert "ended early" not in html
 
 
+@pytest.mark.parametrize("hosts", [None, "", " , "])
+def test_ssh_without_host_is_rejected(hosts):
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": "ssh", "ssh_hosts": hosts, "load_generator": "python"}
+    r.project_key = None
+    with pytest.raises(Exception, match="no SSH host is set"):
+        r.run(lambda *_: None)
+
+
 def test_ab_with_kubernetes_is_rejected():
     r = runnable.MyRunnable.__new__(runnable.MyRunnable)
     r.config = {"collector": "kubernetes", "load_generator": "ab"}
