@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.31
+- The warning and error for Apache Bench with Kubernetes now give one reason: ab stops a timed ramp step after 50,000 requests, so fast steps end early and get too few metrics-server CPU readings. The statements about connection reuse and stalled ramps were removed (the cause of the zero keep-alive count was not established).
+
 ## 0.7.30
 - The new-connection port warning is now conditional. It says the generator host may run out of ephemeral ports only if the generator closes connections first, shows how to check (`ss -s`, `timewait` count), and no longer withholds the Requests table. In testing against a non-Kubernetes endpoint, 5,000 requests with a new connection each left `timewait` at 266, so the server closed first and no ports were held.
 - Without node CPU readings (black-box), the report no longer says the node is overloaded: the main-run note and the Degraded definition say the cause (CPU overload, or a connection or queue limit) cannot be told. With SSH or Kubernetes readings the overload wording stays.

@@ -65,10 +65,8 @@ class MyRunnable(Runnable):
         use_python = generator in ('python', 'vegeta')  # generators returning a lg.summarize() dict
 
         if generator == 'ab' and self.config.get('collector') == 'kubernetes':
-            raise Exception("Apache Bench (ab) is not supported with Kubernetes test mode: ab sends HTTP/1.0 and could not "
-                            "reuse connections against the API pod, it stops a timed ramp step after 50,000 requests (too few "
-                            "metrics-server CPU readings per step), and its ramps stalled in testing for a cause that was not "
-                            "found. Choose the Python (asyncio) generator with Reuse connections, or vegeta, as the load generator.")
+            raise Exception("Apache Bench (ab) is not supported with Kubernetes test mode: it stops a timed ramp step after "
+                            "50,000 requests, so fast steps end early and get too few metrics-server CPU readings. Choose the Python (asyncio) generator with Reuse connections, or vegeta, as the load generator.")
 
         # Prerequisites: apache bench installed on your machine (only for the ab generator)
         if generator == 'ab' and shutil.which("ab") is None:
