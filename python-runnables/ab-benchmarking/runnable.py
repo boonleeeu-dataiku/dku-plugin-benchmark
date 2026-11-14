@@ -357,8 +357,13 @@ class MyRunnable(Runnable):
         ]
 
         # Utilization / ramp sections
+        if use_python and py_result:
+            main_p50, main_gen_cpu = py_result['percentiles_ms'][50], py_result.get('generator_cpu_pct')
+        else:
+            main_p50 = None if use_python else bc.parse_ab_details(text_output).get('p50')
+            main_gen_cpu = (ab_gen or {}).get('generator_cpu_pct')
         util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c,
-                                           main_rps, generator != 'vegeta')
+                                           main_rps, generator != 'vegeta', main_p50, main_gen_cpu)
 
         # Return HTML: answer first, then the details
         repeat_html = br.repeat_table_html(repeat["runs"], target_rate, concurrency) if repeat else ""
@@ -530,7 +535,7 @@ class MyRunnable(Runnable):
         return []
 
     def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c=None,
-                          main_rps=None, by_requests=True):
+                          main_rps=None, by_requests=True, main_p50=None, main_gen_cpu=None):
         import io
         import os
         import base64
@@ -542,14 +547,14 @@ class MyRunnable(Runnable):
         samples = [s for col in collectors for s in col.samples]
         if collectors and not errors and not samples:
             import benchmark_report as br
-            html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests)
+            html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests, main_p50, main_gen_cpu)
         if samples:
             df = pd.DataFrame(samples)
             window = df[(df.t >= ab_start) & (df.t <= ab_end)]
             in_run = not window.empty
             if not in_run:
                 import benchmark_report as br
-                html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests)
+                html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests, main_p50, main_gen_cpu)
             if in_run:
                 kube = self.config.get('collector') == 'kubernetes'
                 summary = window.groupby('node').agg(avg_cpu=('cpu_pct', 'mean'), peak_cpu=('cpu_pct', 'max'),
@@ -568,34 +573,41 @@ class MyRunnable(Runnable):
                                  "not a share of a limit.")
                 for n in notes:
                     html += "<p><i>%s</i></p>" % n
-            fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(8, 6))
-            for node, g in df.groupby('node'):
-                ax1.plot(g.t, g.cpu_pct, label=node)
-                ax2.plot(g.t, g.mem_used_mb, label=node)
-            for ax in (ax1, ax2):
-                ax.axvspan(ab_start, ab_end, color='grey', alpha=0.15)
-            for i, st in enumerate(ramp or []):   # light bands mark the ramp steps
-                if st.get('t_start') is None:
-                    continue
+            if in_run or ramp:   # a chart with no reading in the run (and no ramp steps) would be empty
+                fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(8, 6))
+                for node, g in df.groupby('node'):
+                    ax1.plot(g.t, g.cpu_pct, label=node)
+                    ax2.plot(g.t, g.mem_used_mb, label=node)
                 for ax in (ax1, ax2):
-                    ax.axvspan(st['t_start'], st['t_end'], color='tab:blue' if i % 2 == 0 else 'tab:orange', alpha=0.08)
-                ax1.text((st['t_start'] + st['t_end']) / 2, 1.01 if i % 2 == 0 else 1.07, "c=%d" % st['concurrency'], fontsize=7, ha='center',
-                         transform=ax1.get_xaxis_transform())
-            ax1.set_ylabel('API node CPU use (%)'); ax2.set_ylabel('API node memory in use (MiB)'); ax2.set_xlabel('Time since the test started (seconds)')
-            ax1.legend(fontsize=7)
-            # Memory axis runs from 0 to the node's total (or limit) so a few MiB of noise does not look like a spike and the
-            # headroom is visible; the dashed line marks that total. Without a known total, fall back to 0..1.15 x peak.
-            totals = df['mem_total_mb'].dropna() if 'mem_total_mb' in df else []
-            total = float(totals.max()) if len(totals) else None
-            if total:
-                ax2.axhline(total, color='grey', linestyle='--', linewidth=1)
-                ax2.text(0.99, 0.94, "total %.0f MiB" % total, transform=ax2.transAxes, fontsize=7, ha='right', va='top')
-            ax2.set_ylim(0, (total or float(df.mem_used_mb.max())) * 1.1)
-            buf = io.BytesIO()
-            fig.savefig(buf, format='png'); plt.close(fig)
-            html += '<img alt="API node CPU and memory over time, with the main run and ramp steps marked" src="data:image/png;base64,{0}">'.format(base64.b64encode(buf.getvalue()).decode('utf-8'))
-            html += "<p><i>Grey area = main run; blue and orange bands = ramp steps (c = concurrent requests). SSH: whole-host CPU/memory (MemTotal-MemAvailable). " \
-                    "Kubernetes: pod usage from metrics-server (coarse resolution, CPU % relative to the pod limit/request).</i></p>"
+                    ax.axvspan(ab_start, ab_end, color='grey', alpha=0.15)
+                for i, st in enumerate(ramp or []):   # light bands mark the ramp steps
+                    if st.get('t_start') is None:
+                        continue
+                    for ax in (ax1, ax2):
+                        ax.axvspan(st['t_start'], st['t_end'], color='tab:blue' if i % 2 == 0 else 'tab:orange', alpha=0.08)
+                    ax1.text((st['t_start'] + st['t_end']) / 2, 1.01 if i % 2 == 0 else 1.07, "c=%d" % st['concurrency'], fontsize=7, ha='center',
+                             transform=ax1.get_xaxis_transform())
+                ax1.set_ylabel('API node CPU use (%)'); ax2.set_ylabel('API node memory in use (MiB)'); ax2.set_xlabel('Time since the test started (seconds)')
+                ax1.legend(fontsize=7)
+                # Memory axis runs from 0 to the node's total (or limit) so a few MiB of noise does not look like a spike and the
+                # headroom is visible; the dashed line marks that total. Without a known total, fall back to 0..1.15 x peak.
+                totals = df['mem_total_mb'].dropna() if 'mem_total_mb' in df else []
+                total = float(totals.max()) if len(totals) else None
+                if total:
+                    ax2.axhline(total, color='grey', linestyle='--', linewidth=1)
+                    ax2.text(0.99, 0.94, "total %.0f MiB" % total, transform=ax2.transAxes, fontsize=7, ha='right', va='top')
+                ax2.set_ylim(0, (total or float(df.mem_used_mb.max())) * 1.1)
+                buf = io.BytesIO()
+                fig.savefig(buf, format='png'); plt.close(fig)
+                html += '<img alt="API node CPU and memory over time, with the main run and ramp steps marked" src="data:image/png;base64,{0}">'.format(base64.b64encode(buf.getvalue()).decode('utf-8'))
+                caption = "Grey area = main run"
+                if ramp:
+                    caption += "; blue and orange bands = ramp steps (c = concurrent requests)"
+                caption += ". " + ("Kubernetes: pod usage from metrics-server (coarse resolution, CPU % relative to the pod limit/request, "
+                                   "or cores used x 100 when the pod has no limit or request)."
+                                   if self.config.get('collector') == 'kubernetes' else
+                                   "SSH: whole-host CPU/memory (MemTotal-MemAvailable).")
+                html += "<p><i>%s</i></p>" % caption
 
         if ramp:
             import benchmark_report as br

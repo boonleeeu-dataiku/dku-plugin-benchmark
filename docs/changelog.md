@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 0.7.22
+- The empty utilization chart is no longer drawn when no reading falls inside the run (unless a ramp ran); its caption only describes what applies (ramp bands only with a ramp, the Kubernetes or SSH explanation for the mode used).
+- The Requests-per-concurrency recommendation is more accurate: below the tested concurrency it uses the typical (p50) response time, and above it caps at what a single-core load generator can send (marked "load generator limit"). It is labelled a rough guide.
+
 ## 0.7.21
 - When no CPU/memory reading falls inside the main run (typical for Kubernetes, where metrics-server refreshes about every 15 s, and for runs shorter than the sampling interval), the utilization table is no longer shown: those figures would be idle readings from before or after the load. The report says so and recommends a run of at least 60 s (Kubernetes) or 30 s (SSH), with an estimate of the Requests needed at several concurrency levels (or Run length for vegeta).
 - Untested against a real cluster so far, apart from the report text.

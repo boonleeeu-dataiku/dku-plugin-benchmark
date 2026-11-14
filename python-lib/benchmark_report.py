@@ -337,15 +337,35 @@ UTIL_REFRESH_TEXT = {"kubernetes": "metrics-server refreshes pod usage only abou
                      "ssh": "the SSH collector samples every 5 s"}
 
 
-def requests_for_run(rps, used_c, c, seconds):
-    """Requests needed to keep concurrency c busy for `seconds`, scaling the measured rps (taken at used_c) linearly with
-    concurrency. An upper bound: a saturated node serves fewer requests/s, so the same time needs fewer requests."""
-    n = rps * (float(c) / used_c) * seconds
+GEN_USABLE_FRACTION = 0.8   # a single-core generator is treated as saturated above this share of the core
+
+
+def requests_for_run(rps, seconds):
+    """Requests to send to keep the run going for `seconds` at an estimated rps, rounded up."""
+    n = rps * seconds
     step = 1000 if n >= 5000 else 100
     return int(-(-n // step) * step)
 
 
-def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_requests=True):
+def estimate_rps(rps, used_c, c, p50_ms=None, gen_cpu_pct=None):
+    """Rough requests/s at concurrency c from one measured run (rps at used_c). Returns (estimate, generator_limited).
+    Below used_c, requests are quicker than in the loaded run, so the typical (p50) latency is used, never above the
+    measured rps. Above used_c, throughput is assumed to scale until the single-core load generator saturates."""
+    if c <= used_c:
+        est = rps * c / float(used_c)
+        if p50_ms:
+            est = max(est, c * 1000.0 / p50_ms)
+        return min(est, rps), False
+    est = rps * c / float(used_c)
+    if gen_cpu_pct:
+        cap = GEN_USABLE_FRACTION * rps * 100.0 / gen_cpu_pct
+        if est > cap:
+            return max(cap, rps), True
+    return est, False
+
+
+def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_requests=True, p50_ms=None,
+                             gen_cpu_pct=None):
     """Shown in place of the utilization table when no collector reading fell inside the main run."""
     need = UTIL_MIN_RUN_S.get(collector, 60)
     html = ('<h3>API node utilization (%s)</h3><p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">'
@@ -356,13 +376,16 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
         return html + " (<b>Run length (s)</b> for vegeta).</p>"
     rows = []
     for c in sorted({1, 4, 16, 64, int(concurrency)}):
-        rows.append("<tr><td>%d%s</td><td>about %d</td><td>%d</td></tr>" % (
-            c, " (this run)" if c == concurrency else "", round(rps * c / float(concurrency)),
-            requests_for_run(rps, concurrency, c, need)))
-    return (html + ". Estimated <b>Requests</b> for that, from this run's %.0f requests/s at concurrency %d:</p>"
-            "<table border='1' cellpadding='4'><tr><th>Concurrency</th><th>Requests/s</th><th>Requests for %d s</th></tr>%s</table>"
-            "<p><i>The estimate assumes throughput grows with concurrency, so it is an upper bound: if the node saturates, "
-            "the same time needs fewer requests.</i></p>" % (rps, concurrency, need, "".join(rows)))
+        est, gen_limited = estimate_rps(rps, concurrency, c, p50_ms, gen_cpu_pct)
+        rows.append("<tr><td>%d%s</td><td>about %d%s</td><td>%d</td></tr>" % (
+            c, " (this run)" if c == concurrency else "", round(est),
+            " (load generator limit)" if gen_limited else "", requests_for_run(est, need)))
+    return (html + ". Rough <b>Requests</b> for that, from this run's %.0f requests/s at concurrency %d:</p>"
+            "<table border='1' cellpadding='4'><tr><th>Concurrency</th><th>Requests/s (estimate)</th>"
+            "<th>Requests for %d s</th></tr>%s</table>"
+            "<p><i>A rough guide only. Below this run's concurrency it uses the typical (p50) response time; above it, it assumes "
+            "throughput keeps growing, which stops when the node or the load generator saturates (then fewer requests are "
+            "needed). If this note appears again, add about 50%% more requests.</i></p>" % (rps, concurrency, need, "".join(rows)))
 
 
 def no_peak_note_html(repeats=1):

@@ -274,15 +274,25 @@ def test_summary_boxes_share_one_layout():
     assert br.single_run_summary_text([("ok", "<b>fine</b>")]) == "RUN SUMMARY (no ramp):\n- fine"
 
 
-def test_requests_for_run_scales_with_concurrency_and_rounds_up():
-    assert br.requests_for_run(1249, 32, 32, 60) == 75000
-    assert br.requests_for_run(1000, 10, 1, 60) == 6000
-    assert br.requests_for_run(100, 10, 1, 60) == 600
+def test_requests_for_run_rounds_up():
+    assert br.requests_for_run(1436, 60) == 87000
+    assert br.requests_for_run(87, 60) == 6000
+    assert br.requests_for_run(45, 60) == 2700
+
+
+def test_estimate_rps_below_uses_p50_above_caps_at_generator():
+    # measured 1436 req/s at c=32, p50 11.5 ms, generator at 52% of one core
+    est, lim = br.estimate_rps(1436, 32, 1, 11.5, 52)
+    assert round(est) == 87 and not lim            # 1 / 11.5 ms, not 1436/32 = 45
+    assert br.estimate_rps(1436, 32, 16, 11.5, 52)[0] <= 1436   # never above the measured rps
+    est, lim = br.estimate_rps(1436, 32, 64, 11.5, 52)
+    assert lim and round(est) == round(0.8 * 1436 * 100 / 52)   # generator-limited, not 2872
+    assert br.estimate_rps(1436, 32, 64, 11.5, None) == (2872.0, False)
 
 
 def test_no_utilization_note_explains_and_recommends_requests():
-    h = br.no_utilization_note_html("kubernetes", 4.0, 1249, 32, True)
+    h = br.no_utilization_note_html("kubernetes", 4.0, 1436, 32, True, 11.5, 52)
     assert "No CPU or memory reading was taken during this run" in h and "about every 15 s" in h
-    assert "at least 60 s" in h and "75000" in h and "(this run)" in h
+    assert "at least 60 s" in h and "87000" in h and "(this run)" in h and "(load generator limit)" in h
     assert "Run length" in br.no_utilization_note_html("kubernetes", 4.0, None, None, False)
     assert "at least 30 s" in br.no_utilization_note_html("ssh", 2.0, 500, 8, True)
