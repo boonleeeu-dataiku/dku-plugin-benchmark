@@ -153,6 +153,27 @@ def repeat_table_html(runs, rate=None, concurrency=None):
             "<p>The details above show the worst run (most failures, then highest p99).</p>" % (mode, th, rows))
 
 
+def _stalled_lines(cap, ctx):
+    """The Capacity summary when ramp steps stalled (throughput collapsed while the node was not busy): no peak or
+    recommendation, because the steps that would define them say nothing about the node."""
+    peak = cap["peak"]
+    lines = [("warn", "<b>Some ramp steps stalled, so no peak, recommendation or safe ceiling is given.</b> At %s, throughput "
+                      "collapsed (%s) while the node's CPU was only %s, so the node was not busy: the requests were not "
+                      "reaching it (connection setup, the network or the load generator) or the service has a limit that is "
+                      "not CPU. This is not node overload. Repeat the ramp, or use the Python load generator with Reuse "
+                      "connections, before trusting this ramp." % (
+                          ", ".join("%d concurrent requests" % st["concurrency"] for st in ctx["stalled"]),
+                          ", ".join("%s requests/s" % _rps(st["rps"]) for st in ctx["stalled"]),
+                          ", ".join("%.0f%%" % st["cpu"] for st in ctx["stalled"])))]
+    text = ("<b>Highest throughput in the usable steps: about %s requests/s</b> with %d concurrent requests (typical response "
+            "%s). That is not the node's peak: the ramp did not reach it." % (_rps(peak["rps"]), peak["concurrency"], _pcts(peak)))
+    nc = (ctx.get("node_cpu_by_c") or {}).get(peak["concurrency"])
+    if nc:
+        text += " Node CPU there: about %.0f%% on average, peak %.0f%%." % (nc["avg"], nc["peak"])
+    lines.append(("info", text))
+    return lines
+
+
 def capacity_lines(cap, inf=None, ctx=None):
     """List of (kind, text) lines in plain language; kind in ok/warn/info. Shared by the HTML box and the log."""
     ctx = ctx or {}
@@ -166,6 +187,8 @@ def capacity_lines(cap, inf=None, ctx=None):
                               "close to saturation, so the node's true capacity is higher. Run the test from a stronger "
                               "machine, or use vegeta." % (peak["concurrency"], _rps(peak["rps"]), _pcts(peak))))
         return lines + _tail_lines(cap, inf, ctx)
+    if ctx.get("stalled"):
+        return _stalled_lines(cap, ctx) + _tail_lines(cap, inf, ctx)
     lines.append(("ok", "<b>Peak throughput: about %s requests/s</b>, reached with %d concurrent requests "
                         "(typical response %s)." % (_rps(peak["rps"]), peak["concurrency"], _pcts(peak))))
     if rec["concurrency"] == peak["concurrency"]:
@@ -459,17 +482,24 @@ def no_peak_note_html(repeats=1):
             'concurrency ramp: tick <b>Run a concurrency ramp</b> and run again.</p>' % (GREY, which))
 
 
-def main_run_note_html(cap, main_concurrency):
-    """Warn when the main run used a concurrency above the tested safe ceiling."""
+def main_run_note_html(cap, main_concurrency, main_rps=None):
+    """Warn when the main run used a concurrency above the tested safe ceiling, or beat the ramp's peak."""
+    peak = (cap or {}).get("peak")
     safe = cap.get("max_safe") if cap else None
     try:
         main_c = int(main_concurrency)
     except (TypeError, ValueError):
         return ""
+    if peak and main_rps and main_c > peak["concurrency"] and main_rps > 1.1 * peak["rps"]:
+        return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>The ramp did not find the node\'s peak.</b> '
+                'This main run reached %s requests/s with %d concurrent requests, %.0f%% above the ramp\'s peak of %s requests/s '
+                'at %d. Treat the Capacity summary\'s peak, recommendation and safe ceiling with care (see any stalled steps in '
+                'the ramp table) and repeat the ramp.</p>' % (
+                    GREY, _rps(main_rps), main_c, 100.0 * (main_rps / peak["rps"] - 1), _rps(peak["rps"]), peak["concurrency"]))
     if safe and main_c > safe["concurrency"]:
         return ("<p><b>Note:</b> this main run used %d concurrent requests, above the safe ceiling of %d found by the ramp. "
-                "Its numbers describe an overloaded node; use the Capacity summary at the top for sizing.</p>"
-                % (main_c, safe["concurrency"]))
+                "Its numbers describe an overloaded node; use the Capacity summary at the top for sizing."
+                "</p>" % (main_c, safe["concurrency"]))
     return ""
 
 
@@ -518,6 +548,8 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
         style = ""
         if "degraded" in note:
             style = ' style="background:#fde8df;color:#111"'
+        elif "stalled" in note:
+            style = ' style="background:#fdf3d0;color:#111"'
         elif "peak" in note or "recommended" in note:
             style = ' style="background:#dff3ea;color:#111;font-weight:bold"'
         cells = [str(s["concurrency"]), _rps(s.get("rps")), _ms(s.get("latency_ms")), _pms(s, "p50"),

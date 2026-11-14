@@ -342,3 +342,28 @@ def test_ramp_ab_cap_note():
     h = br.ramp_ab_cap_note_html(ramp, 30)
     assert "steps at concurrency 8 (about 20 s), 16 (about 20 s)" in h and "before the 30 s set" in h
     assert br.ramp_ab_cap_note_html(ramp[:1], 30) == ""
+
+
+def _stalled_cap():
+    ramp = [{"concurrency": c, "rps": r, "latency_ms": 2.5, "failed": 0, "node_cpu_avg": cpu}
+            for c, r, cpu in [(1, 422, 11), (2, 793, 20), (4, 1549, 42), (8, 3, 13), (16, 350, 1)]]
+    stalled = bc.mark_stalled_steps(ramp)
+    return bc.analyze_capacity(ramp), [{"concurrency": s["concurrency"], "rps": s["rps"], "cpu": s["node_cpu_avg"]} for s in stalled]
+
+
+def test_capacity_summary_reports_stalled_steps_not_overload():
+    cap, stalled = _stalled_cap()
+    t = _text(cap, None, {"ramp_stop": "knee_confirmed", "ramp_stop_text": "x", "stalled": stalled,
+                          "node_cpu_by_c": {4: {"avg": 42.0, "peak": 51.0}}})
+    assert "stalled" in t and "8 concurrent requests, 16 concurrent requests" in t and "not node overload" in t
+    assert "no peak, recommendation or safe ceiling" in t and "not the node's peak" in t and "about 42%" in t
+    assert "Recommended concurrency" not in t and "Safe ceiling (tested)" not in t and "Throughput flattened" not in t
+
+
+def test_main_run_note_flags_ramp_that_missed_the_peak():
+    cap, _ = _stalled_cap()
+    h = br.main_run_note_html(cap, 32, 2466)
+    assert "did not find the node" in h and "59%" in h and "overloaded node" not in h
+    assert br.main_run_note_html(cap, 32, 1500) == ""          # within 10% of the peak and no safe ceiling
+    safe_cap = bc.analyze_capacity(RUN2P)
+    assert "overloaded node" in br.main_run_note_html(safe_cap, 32, 100)   # genuine overload note is unchanged

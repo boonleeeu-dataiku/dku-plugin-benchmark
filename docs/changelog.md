@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 0.7.28
+- Stalled ramp steps: when a step's throughput collapses (below 80% of the best earlier step) while the measured node CPU is under 30%, the node was not busy, so the step says nothing about node capacity. It is marked "stalled (node not busy)" in the ramp table (amber), left out of the peak, recommended concurrency, safe ceiling and the black-box inference, and the Capacity summary gives no peak, recommendation or safe ceiling: it says the steps stalled (not node overload), shows the highest usable step as "not the node's peak", and advises repeating the ramp. Needs a collector (SSH or Kubernetes) to know the CPU.
+- The ramp-stop line says when stalled steps counted towards a "knee", which is then not a real knee.
+- If the main run reaches more than 10% above the ramp's peak at a higher concurrency, the report warns that the ramp did not find the node's peak, instead of calling the main run an overloaded node.
+
 ## 0.7.27
 - Fix: a ramp with Apache Bench failed with "NameError: name 'generator' is not defined" while building the report (introduced in 0.7.26 with the ab step-cap note). The report-building code now has a test that runs every generator and ramp combination.
 

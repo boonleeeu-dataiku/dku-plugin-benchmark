@@ -372,6 +372,26 @@ COLLAPSE_FRACTION = 0.8   # a step below this fraction of the peak throughput co
 RECOVERY_FACTOR = 1.5     # ... and a later step this much above a degraded one makes the curve erratic
 
 
+STALL_CPU_PCT = 30.0   # a collapsed step with node CPU below this was not limited by the node's CPU
+
+
+def mark_stalled_steps(steps):
+    """Flag ramp steps whose throughput collapsed while the node was not busy (measured node CPU below STALL_CPU_PCT):
+    the pod was not CPU-bound, so requests did not reach it (connection setup, network, generator) or the service has a
+    non-CPU limit. Sets step['stalled'] = True and returns the stalled steps. Needs node_cpu_avg, so it only flags
+    steps from a run with a collector. A stalled step does not raise the bar for the next ones."""
+    stalled, best = [], 0.0
+    for s in steps:
+        rps = s.get("rps") or 0.0
+        if best and rps < COLLAPSE_FRACTION * best and s.get("node_cpu_avg") is not None \
+                and s["node_cpu_avg"] < STALL_CPU_PCT:
+            s["stalled"] = True
+            stalled.append(s)
+        else:
+            best = max(best, rps)
+    return stalled
+
+
 def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
     """Turn ramp steps into a plain capacity picture.
 
@@ -384,7 +404,7 @@ def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
     - target: for a latency target, the best step that stays within it (status met/all/none/unavailable) and the
       lowest concurrency that exceeded it.
     """
-    usable = [s for s in steps if s.get("rps")]
+    usable = [s for s in steps if s.get("rps") and not s.get("stalled")]   # stalled steps say nothing about the node
     if not usable:
         return None
     peak = max(usable, key=lambda s: s["rps"])
@@ -406,6 +426,9 @@ def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
         if any(s["concurrency"] == d["concurrency"] for d in degraded):
             tags.append("degraded")
         labels[s["concurrency"]] = ", ".join(tags)
+    for s in steps:
+        if s.get("stalled"):
+            labels[s["concurrency"]] = "stalled (node not busy)"
     target = None
     if latency_target_ms:
         key = "p%d" % int(target_percentile)

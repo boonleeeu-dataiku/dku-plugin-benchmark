@@ -345,3 +345,31 @@ def test_readings_in_run_skips_first_window_only_when_enough_remain():
     assert len(r) == 4 and skipped == 0
     r, skipped = bc.readings_in_run(s, 4, 30, skip_s=15)     # only one reading left after skipping: keep all
     assert [x["t"] for x in r] == [6, 24] and skipped == 0
+
+
+def _ab_ramp_with_stall():
+    # the real ab ramp from the k8s run: c=8 and c=16 stalled while the pod was nearly idle
+    rows = [(1, 422, 11), (2, 793, 20), (4, 1549, 42), (8, 3, 13), (16, 350, 1)]
+    return [{"concurrency": c, "rps": r, "latency_ms": 2.5, "failed": 0, "node_cpu_avg": cpu} for c, r, cpu in rows]
+
+
+def test_mark_stalled_steps_flags_collapse_with_low_cpu_only():
+    ramp = _ab_ramp_with_stall()
+    assert [s["concurrency"] for s in bc.mark_stalled_steps(ramp)] == [8, 16]
+    assert ramp[2].get("stalled") is None
+    # a collapse with the node busy is a real overload, not a stall
+    busy = [dict(s) for s in _ab_ramp_with_stall()]
+    busy[3]["node_cpu_avg"], busy[4]["node_cpu_avg"] = 98.0, 99.0
+    assert bc.mark_stalled_steps(busy) == []
+    # no collector, no CPU figure: nothing can be called a stall
+    nocpu = [{k: v for k, v in s.items() if k != "node_cpu_avg"} for s in _ab_ramp_with_stall()]
+    assert bc.mark_stalled_steps(nocpu) == []
+
+
+def test_analyze_capacity_leaves_stalled_steps_out():
+    ramp = _ab_ramp_with_stall()
+    bc.mark_stalled_steps(ramp)
+    cap = bc.analyze_capacity(ramp)
+    assert cap["peak"]["concurrency"] == 4 and cap["degraded_at"] is None and cap["max_safe"] is None
+    assert cap["highest_tested"] == 4
+    assert cap["labels"][8] == "stalled (node not busy)" and cap["labels"][16] == "stalled (node not busy)"

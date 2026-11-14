@@ -234,6 +234,12 @@ class MyRunnable(Runnable):
             if cpu:
                 step['node_cpu_avg'], step['node_cpu_peak'], step['node_cpu_samples'] = cpu['avg'], cpu['peak'], cpu['samples']
                 node_cpu_by_c[step['concurrency']] = cpu
+        stalled_steps = bc.mark_stalled_steps(ramp)
+        if stalled_steps:
+            cap = bc.analyze_capacity(ramp, target_ms, target_pct)   # without the stalled steps
+            logger.info("STALLED RAMP STEPS (throughput collapsed while node CPU was low, excluded from the capacity result): "
+                        + "; ".join("c=%d %.0f req/s at %.0f%% CPU" % (st['concurrency'], st['rps'], st['node_cpu_avg'])
+                                    for st in stalled_steps))
         if node_cpu_by_c:
             logger.info("NODE CPU PER RAMP STEP (measured): " + "; ".join(
                 "c=%d avg %.0f%% peak %.0f%%" % (c, v['avg'], v['peak']) for c, v in sorted(node_cpu_by_c.items())))
@@ -301,7 +307,7 @@ class MyRunnable(Runnable):
         # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
         open_loop = bool(target_rate)
         main_c = None if open_loop else concurrency
-        inferred = bc.infer_utilization(ramp, main_rps, cores, main_c) if ramp else None
+        inferred = bc.infer_utilization([st for st in ramp if not st.get('stalled')], main_rps, cores, main_c) if ramp else None
         if inferred:
             measured = [x['cpu_pct'] for col in collectors for x in col.samples if ab_start <= x['t'] <= ab_end]
             logger.info(self._inference_summary_text(inferred, measured))
@@ -312,6 +318,8 @@ class MyRunnable(Runnable):
                    "gen_bound": any(st.get('gen_bound') for st in ramp), "failed_step": ramp_stop == 'errors',
                    "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop}
             ctx["repeat"] = repeat
+            ctx["stalled"] = [{"concurrency": st['concurrency'], "rps": st['rps'], "cpu": st['node_cpu_avg']}
+                              for st in stalled_steps]
             if not use_python and ab_main.get('failed'):
                 ctx["main_errors"] = {"failed": ab_main['failed'], "non_2xx": ab_main.get('non_2xx') or 0}
             ctx["node_cpu_by_c"] = node_cpu_by_c
@@ -382,7 +390,7 @@ class MyRunnable(Runnable):
 
         # Return HTML: answer first, then the details
         repeat_html = br.repeat_table_html(repeat["runs"], target_rate, concurrency) if repeat else ""
-        return (summary_html + report_html + repeat_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c)) if cap else br.no_peak_note_html(repeats))) + util_html
+        return (summary_html + report_html + repeat_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c, main_rps)) if cap else br.no_peak_note_html(repeats))) + util_html
                 + br.legend_html(open_loop) + br.conditions_html(conditions))
 
     @staticmethod
@@ -683,7 +691,9 @@ class MyRunnable(Runnable):
                 html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],
                                                  max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S)))
             if ramp_stop:
-                html += "<p>Ramp stopped at concurrency %d because %s.</p>" % (ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
+                html += "<p>Ramp stopped at concurrency %d because %s.%s</p>" % (
+                    ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop],
+                    " Steps marked stalled count towards that, so it is not a real knee." if any(st.get('stalled') for st in ramp) else "")
             if any(step.get('gen_bound') for step in ramp):
                 html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see the load generator "
                          "CPU column), so those results may reflect the generator, not the node.</p>")
