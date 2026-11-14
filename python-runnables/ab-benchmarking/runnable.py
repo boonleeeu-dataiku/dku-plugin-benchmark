@@ -357,7 +357,8 @@ class MyRunnable(Runnable):
         ]
 
         # Utilization / ramp sections
-        util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c)
+        util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c,
+                                           main_rps, generator != 'vegeta')
 
         # Return HTML: answer first, then the details
         repeat_html = br.repeat_table_html(repeat["runs"], target_rate, concurrency) if repeat else ""
@@ -528,7 +529,8 @@ class MyRunnable(Runnable):
                                     self.config.get('k8s_context'))]
         return []
 
-    def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c=None):
+    def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c=None,
+                          main_rps=None, by_requests=True):
         import io
         import os
         import base64
@@ -538,30 +540,34 @@ class MyRunnable(Runnable):
         html = ""
         errors = [e for col in collectors for e in col.errors]
         samples = [s for col in collectors for s in col.samples]
+        if collectors and not errors and not samples:
+            import benchmark_report as br
+            html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests)
         if samples:
             df = pd.DataFrame(samples)
             window = df[(df.t >= ab_start) & (df.t <= ab_end)]
-            if window.empty:
-                window = df
-                errors.append("No samples inside the benchmark window (sampling interval longer than the run?); "
-                              "summary uses the full collection period.")
-            kube = self.config.get('collector') == 'kubernetes'
-            summary = window.groupby('node').agg(avg_cpu=('cpu_pct', 'mean'), peak_cpu=('cpu_pct', 'max'),
-                                                 avg_mem_mb=('mem_used_mb', 'mean'), peak_mem_mb=('mem_used_mb', 'max'),
-                                                 samples=('t', 'count')).round(1)
-            summary.columns = ["Avg CPU (%)", "Peak CPU (%)", "Avg memory (MiB)", "Peak memory (MiB)", "Samples"]
-            summary.index.name = "Pod" if kube else "Host"
-            html += "<h3>API node utilization (measured: %s)</h3>" % self.config.get('collector')
-            html += summary.to_html()
-            notes = []
-            if int(summary["Samples"].min()) < 3:
-                notes.append("Some rows rest on fewer than 3 samples, so average and peak are not meaningful (a Kubernetes "
-                             "sample appears only about every 15 s). Use a longer run.")
-            if kube and not any(getattr(col, 'cores', None) for col in collectors):
-                notes.append("The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
-                             "not a share of a limit.")
-            for n in notes:
-                html += "<p><i>%s</i></p>" % n
+            in_run = not window.empty
+            if not in_run:
+                import benchmark_report as br
+                html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests)
+            if in_run:
+                kube = self.config.get('collector') == 'kubernetes'
+                summary = window.groupby('node').agg(avg_cpu=('cpu_pct', 'mean'), peak_cpu=('cpu_pct', 'max'),
+                                                     avg_mem_mb=('mem_used_mb', 'mean'), peak_mem_mb=('mem_used_mb', 'max'),
+                                                     samples=('t', 'count')).round(1)
+                summary.columns = ["Avg CPU (%)", "Peak CPU (%)", "Avg memory (MiB)", "Peak memory (MiB)", "Samples"]
+                summary.index.name = "Pod" if kube else "Host"
+                html += "<h3>API node utilization (measured: %s)</h3>" % self.config.get('collector')
+                html += summary.to_html()
+                notes = []
+                if int(summary["Samples"].min()) < 3:
+                    notes.append("Some rows rest on fewer than 3 samples, so average and peak are not meaningful (a Kubernetes "
+                                 "sample appears only about every 15 s). Use a longer run.")
+                if kube and not any(getattr(col, 'cores', None) for col in collectors):
+                    notes.append("The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
+                                 "not a share of a limit.")
+                for n in notes:
+                    html += "<p><i>%s</i></p>" % n
             fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(8, 6))
             for node, g in df.groupby('node'):
                 ax1.plot(g.t, g.cpu_pct, label=node)

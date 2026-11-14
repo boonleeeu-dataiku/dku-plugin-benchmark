@@ -332,6 +332,39 @@ def single_run_summary_text(lines):
     return "RUN SUMMARY (no ramp):\n" + "\n".join("- " + _strip_tags(t) for _, t in lines)
 
 
+UTIL_MIN_RUN_S = {"kubernetes": 60, "ssh": 30}   # long enough for several collector readings inside the run
+UTIL_REFRESH_TEXT = {"kubernetes": "metrics-server refreshes pod usage only about every 15 s",
+                     "ssh": "the SSH collector samples every 5 s"}
+
+
+def requests_for_run(rps, used_c, c, seconds):
+    """Requests needed to keep concurrency c busy for `seconds`, scaling the measured rps (taken at used_c) linearly with
+    concurrency. An upper bound: a saturated node serves fewer requests/s, so the same time needs fewer requests."""
+    n = rps * (float(c) / used_c) * seconds
+    step = 1000 if n >= 5000 else 100
+    return int(-(-n // step) * step)
+
+
+def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_requests=True):
+    """Shown in place of the utilization table when no collector reading fell inside the main run."""
+    need = UTIL_MIN_RUN_S.get(collector, 60)
+    html = ('<h3>API node utilization (%s)</h3><p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">'
+            '<b>No CPU or memory reading was taken during this run, so no utilization is shown.</b> The main run lasted '
+            '%.1f s, but %s. Any figure from this run would be an idle reading from before or after the load. '
+            'Make the main run last <b>at least %d s</b>' % (collector, GREY, run_s, UTIL_REFRESH_TEXT.get(collector, "the collector samples slowly"), need))
+    if not by_requests or not rps or not concurrency:
+        return html + " (<b>Run length (s)</b> for vegeta).</p>"
+    rows = []
+    for c in sorted({1, 4, 16, 64, int(concurrency)}):
+        rows.append("<tr><td>%d%s</td><td>about %d</td><td>%d</td></tr>" % (
+            c, " (this run)" if c == concurrency else "", round(rps * c / float(concurrency)),
+            requests_for_run(rps, concurrency, c, need)))
+    return (html + ". Estimated <b>Requests</b> for that, from this run's %.0f requests/s at concurrency %d:</p>"
+            "<table border='1' cellpadding='4'><tr><th>Concurrency</th><th>Requests/s</th><th>Requests for %d s</th></tr>%s</table>"
+            "<p><i>The estimate assumes throughput grows with concurrency, so it is an upper bound: if the node saturates, "
+            "the same time needs fewer requests.</i></p>" % (rps, concurrency, need, "".join(rows)))
+
+
 def no_peak_note_html(repeats=1):
     """Shown under the main run when the ramp is off: explains why the tables and plot have no peak."""
     which = ("the worst of the %d repeated runs" % repeats) if repeats > 1 else "this single run"

@@ -272,3 +272,17 @@ def test_summary_boxes_share_one_layout():
     run = br.single_run_summary_html([("ok", "fine"), ("warn", "careful")])
     assert "Run summary" in run and "fine" in run and "careful" in run and "steps of" not in run
     assert br.single_run_summary_text([("ok", "<b>fine</b>")]) == "RUN SUMMARY (no ramp):\n- fine"
+
+
+def test_requests_for_run_scales_with_concurrency_and_rounds_up():
+    assert br.requests_for_run(1249, 32, 32, 60) == 75000
+    assert br.requests_for_run(1000, 10, 1, 60) == 6000
+    assert br.requests_for_run(100, 10, 1, 60) == 600
+
+
+def test_no_utilization_note_explains_and_recommends_requests():
+    h = br.no_utilization_note_html("kubernetes", 4.0, 1249, 32, True)
+    assert "No CPU or memory reading was taken during this run" in h and "about every 15 s" in h
+    assert "at least 60 s" in h and "75000" in h and "(this run)" in h
+    assert "Run length" in br.no_utilization_note_html("kubernetes", 4.0, None, None, False)
+    assert "at least 30 s" in br.no_utilization_note_html("ssh", 2.0, 500, 8, True)

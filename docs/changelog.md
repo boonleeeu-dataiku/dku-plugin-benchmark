@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 0.7.21
+- When no CPU/memory reading falls inside the main run (typical for Kubernetes, where metrics-server refreshes about every 15 s, and for runs shorter than the sampling interval), the utilization table is no longer shown: those figures would be idle readings from before or after the load. The report says so and recommends a run of at least 60 s (Kubernetes) or 30 s (SSH), with an estimate of the Requests needed at several concurrency levels (or Run length for vegeta).
+- Untested against a real cluster so far, apart from the report text.
+
 ## 0.7.20
 - Test conditions now state the Test mode (black-box, SSH or Kubernetes).
 - The API node utilization table has units in its column headers and calls the first column "Pod" (Kubernetes) or "Host" (SSH) instead of "node".
