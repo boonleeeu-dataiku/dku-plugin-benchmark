@@ -1,6 +1,7 @@
 # This file is the actual code for the Python runnable ab-benchmarking
 from dataiku.runnables import Runnable
 
+K8S_POST_RUN_WAIT_S = 20   # keep collecting after a Kubernetes run (metrics-server lags by up to ~15 s)
 DEFAULT_RAMP_STEP_S = 5   # seconds per black-box ramp step
 DEFAULT_RAMP_MAX_C = 128   # safety cap for the adaptive ramp (it normally stops earlier)
 DEFAULT_VEGETA_RUN_S = 30   # vegeta main run length (closed or open loop) when 'Run length' is empty
@@ -221,7 +222,9 @@ class MyRunnable(Runnable):
                 text_output, ab_gen = lg.run_ab(ab_args)
         finally:
             ab_end = time.time() - t0
-            time.sleep(baseline)
+            # metrics-server publishes a reading up to about 15 s after the window it covers, so keep collecting a little
+            # longer for Kubernetes or the last window of the run is never seen
+            time.sleep(K8S_POST_RUN_WAIT_S if self.config.get('collector') == 'kubernetes' else baseline)
             for col in collectors:
                 col.stop()
 
@@ -353,7 +356,8 @@ class MyRunnable(Runnable):
             ("Ramp", ("%s s per step after a %s s warm-up, up to concurrency %s; stopped: %s" % (
                 step_s, RAMP_WARMUP_S, max_c, bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Run a concurrency ramp' is off)"),
             ("Latency target", ("p%d <= %g ms" % (target_pct, float(target_ms))) if target_ms else None),
-            ("API node CPU cores (entered)", self.config.get('cpu_cores')),
+            ("API node CPU cores (entered)", self.config.get('cpu_cores') or None),
+            ("Pod resources (detected)", next((t for t in (getattr(col, 'limits_text', lambda: None)() for col in collectors) if t), None)),
         ]
 
         # Utilization / ramp sections
@@ -568,9 +572,15 @@ class MyRunnable(Runnable):
                 if int(summary["Samples"].min()) < 3:
                     notes.append("Some rows rest on fewer than 3 samples, so average and peak are not meaningful (a Kubernetes "
                                  "sample appears only about every 15 s). Use a longer run.")
-                if kube and not any(getattr(col, 'cores', None) for col in collectors):
-                    notes.append("The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
+                if kube:
+                    cores_k = next((col.cores for col in collectors if getattr(col, 'cores', None)), None)
+                    notes.append("CPU is a share of the pod's CPU limit (or request): 100%% = %g core%s." % (cores_k, "" if cores_k == 1 else "s")
+                                 if cores_k else
+                                 "The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
                                  "not a share of a limit.")
+                    notes.append("Each reading averages usage over metrics-server's window (about 15 s), so a reading near the "
+                                 "start of the run includes idle time before it and the average can be understated; the peak is "
+                                 "the better figure.")
                 for n in notes:
                     html += "<p><i>%s</i></p>" % n
             if in_run or ramp:   # a chart with no reading in the run (and no ramp steps) would be empty
@@ -615,6 +625,9 @@ class MyRunnable(Runnable):
             html += "<h3>Ramp results (measured from outside the node)</h3>"
             html += br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
             html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
+            if self.config.get('collector') == 'kubernetes':
+                html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],
+                                                 max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S)))
             if ramp_stop:
                 html += "<p>Ramp stopped at concurrency %d because %s.</p>" % (ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
             if any(step.get('gen_bound') for step in ramp):

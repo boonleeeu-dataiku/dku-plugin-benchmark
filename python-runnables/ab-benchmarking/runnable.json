@@ -248,6 +248,13 @@
             "visibilityCondition": "model.load_generator != 'vegeta' || !(model.target_rate > 0)"
         },
         {
+            "name": "sep_k8s_run",
+            "type": "SEPARATOR",
+            "label": "Kubernetes: how long to run",
+            "description": "Pod CPU and memory come from metrics-server, which refreshes only about every 15 s. Make the main run last at least 60 s (about 4 readings). Requests needed = expected requests/s x 60: for example 30,000 at 500 requests/s, 90,000 at 1,500, 170,000 at 2,800 (more concurrency raises requests/s). Not sure of the rate? Run a short test first (for example 5,000 requests): the report then estimates the Requests needed at several concurrency levels. With vegeta, set Run length (s) to at least 60 instead.",
+            "visibilityCondition": "model.collector == 'kubernetes'"
+        },
+        {
             "name": "run_seconds",
             "label": "Run length (s)",
             "type": "INT",
@@ -282,6 +289,13 @@
             "type": "BOOLEAN",
             "defaultValue": true,
             "description": "Finds peak throughput and recommended concurrency: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Works with or without SSH/Kubernetes access; without it, API node CPU is estimated from throughput."
+        },
+        {
+            "name": "sep_k8s_ramp",
+            "type": "SEPARATOR",
+            "label": "Kubernetes: ramp step duration",
+            "description": "A ramp step shows a CPU figure only if a metrics-server reading (about every 15 s) falls inside it. Set Ramp step duration (Advanced) to at least 30 s, or 60 s for about 3-4 readings per step. Total ramp time is about steps x duration (for example 7 steps x 60 s = 7 min). Throughput, latency and the peak do not depend on this; only the CPU column does.",
+            "visibilityCondition": "model.collector == 'kubernetes' && model.infer_utilization"
         },
         {
             "name": "latency_target_ms",
@@ -348,7 +362,7 @@
             "label": "Ramp step duration (s)",
             "type": "INT",
             "defaultValue": 5,
-            "description": "Length of each concurrency step, the same for every load generator. Longer steps are more stable; total ramp time is about steps x duration.",
+            "description": "Length of each concurrency step, the same for every load generator. Longer steps are more stable; total ramp time is about steps x duration. Kubernetes: use at least 30 s (60 s for 3-4 readings per step), because metrics-server refreshes only about every 15 s.",
             "visibilityCondition": "model.show_advanced && (model.infer_utilization)"
         }
     ]

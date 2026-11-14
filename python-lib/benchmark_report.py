@@ -388,6 +388,17 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
             "needed). If this note appears again, add about 50%% more requests.</i></p>" % (rps, concurrency, need, "".join(rows)))
 
 
+def ramp_no_cpu_note_html(missing, step_s):
+    """Kubernetes only: explains empty CPU cells in the ramp table (no metrics-server reading fell inside the step)."""
+    if not missing:
+        return ""
+    return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>No CPU reading fell inside the ramp step%s at '
+            'concurrency %s.</b> Each step lasted %s s, and metrics-server refreshes pod usage only about every 15 s. Use a '
+            '<b>Ramp step duration</b> of at least 30 s (60 s for about 3-4 readings per step) to get a CPU figure for every '
+            'step. Throughput and latency are not affected.</p>' % (
+                GREY, "" if len(missing) == 1 else "s", ", ".join(str(c) for c in missing), step_s))
+
+
 def no_peak_note_html(repeats=1):
     """Shown under the main run when the ramp is off: explains why the tables and plot have no peak."""
     which = ("the worst of the %d repeated runs" % repeats) if repeats > 1 else "this single run"

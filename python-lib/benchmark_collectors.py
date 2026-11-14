@@ -298,6 +298,17 @@ class K8sCollector(Collector):
             self._limits[pod.metadata.name] = (cpu_lim, mem_lim)
         self.cores = sum(v[0] for v in self._limits.values()) or None
 
+    def limits_text(self):
+        """Detected pod resources for the report, or None when the pods have no CPU limit or request."""
+        if not any(v[0] for v in self._limits.values()):
+            return None
+        distinct = sorted(set(self._limits.values()))
+        def one(cpu, mem):
+            return "CPU %g core%s%s" % (cpu, "" if cpu == 1 else "s", ", memory %.0f MiB" % mem if mem else "")
+        shown = one(*distinct[0]) + " per pod" if len(distinct) == 1 else "; ".join(one(*d) for d in distinct) + " (differs between pods)"
+        return "%s (%d pod%s; the limit, or the request when no limit is set)" % (
+            shown, len(self._limits), "" if len(self._limits) == 1 else "s")
+
     def _poll(self):
         items = self._custom.list_namespaced_custom_object(
             "metrics.k8s.io", "v1beta1", self.namespace, "pods",

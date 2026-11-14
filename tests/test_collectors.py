@@ -316,3 +316,13 @@ def test_k8s_without_a_timestamp_still_samples_every_poll():
 def test_metrics_epoch():
     assert bc._metrics_epoch("2026-11-13T10:00:15Z") - bc._metrics_epoch("2026-11-13T10:00:00Z") == 15.0
     assert bc._metrics_epoch(None) is None and bc._metrics_epoch("garbage") is None
+
+
+def test_k8s_limits_text():
+    c = bc.K8sCollector("ns", "app=x")
+    assert c.limits_text() is None
+    c._limits = {"a": (2.0, 4096.0)}
+    assert c.limits_text() == "CPU 2 cores, memory 4096 MiB per pod (1 pod; the limit, or the request when no limit is set)"
+    c._limits = {"a": (1.0, 0.0), "b": (1.0, 0.0), "c": (2.0, 0.0)}
+    t = c.limits_text()
+    assert "3 pods" in t and "differs between pods" in t and "CPU 1 core," in t.replace(";", ",")

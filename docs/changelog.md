@@ -2,6 +2,14 @@
 
 # Changelog
 
+## 0.7.23
+- Test conditions show "Pod resources (detected)" for Kubernetes (CPU and memory limit, or the request when there is no limit). "API node CPU cores (entered)" is only shown when a number was entered, so it no longer prints 0 in black-box and Kubernetes runs.
+- The Kubernetes utilization notes now state the CPU basis (for example 100% = 2 cores) and that a reading near the start of the run includes idle time.
+- Kubernetes runs keep collecting for 20 s after the load (was 3 s), because metrics-server publishes readings up to about 15 s late and the last window of the run was being missed. A Kubernetes run therefore takes about 17 s longer.
+- When Test mode is Kubernetes, the form shows how long to run: at least 60 s for the main run (with example Requests at several requests/s, and vegeta's Run length), and a Ramp step duration of at least 30 s (60 s for 3-4 readings per step). The Ramp step duration description says the same.
+- A Kubernetes ramp now says under the ramp table which steps had no CPU reading and why, with the step duration to use.
+- Untested against a real cluster so far, apart from the report text.
+
 ## 0.7.22
 - The empty utilization chart is no longer drawn when no reading falls inside the run (unless a ramp ran); its caption only describes what applies (ramp bands only with a ramp, the Kubernetes or SSH explanation for the mode used).
 - The Requests-per-concurrency recommendation is more accurate: below the tested concurrency it uses the typical (p50) response time, and above it caps at what a single-core load generator can send (marked "load generator limit"). It is labelled a rough guide.
