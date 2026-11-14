@@ -10,6 +10,17 @@ RUN2P = [{"concurrency": c, "rps": r, "latency_ms": m, "p50": a, "p95": b, "p99"
                                   (8, 698, 11.4, 10.5, 19, 28), (16, 99, 161, 150, 230, 330), (32, 257, 124, 118, 200, 290)]]
 
 
+def _steps(rows):
+    return [{"concurrency": c, "rps": r, "latency_ms": 1000.0 * c / r, "p50": 1.0, "p95": 2.0, "p99": 3.0,
+             "failed": f, "errors": ({"HTTP 503": f} if f else None)} for c, r, f in rows]
+
+
+# Kubernetes pod, new connection per request through a load balancer: noisy, still rising, failures at the last step
+NEWCONN = _steps([(1, 286, 0), (2, 255, 0), (4, 346, 0), (8, 420, 0), (16, 359, 0), (32, 581, 0), (64, 577, 0), (128, 898, 130)])
+# same pod with connection reuse: flat from c=4, failures at c=16
+KEEPALIVE = _steps([(1, 628, 0), (2, 1209, 0), (4, 2085, 0), (8, 2080, 0), (16, 1962, 16)])
+
+
 def _text(cap, inf=None, ctx=None):
     return br.capacity_summary_text(cap, inf, ctx)
 
@@ -204,7 +215,12 @@ def test_headroom_collapse_and_measured_cpu_table():
 def test_recommended_line_wording_depends_on_collapse():
     collapsed = bc.analyze_capacity(RUN2P)
     assert "throughput fell at higher concurrency" in _text(collapsed, None, {})
-    flat = bc.analyze_capacity([s for s in RUN2P if s["concurrency"] <= 8])
+    # the peak is the last step tested: nothing says higher levels add waiting
+    last = bc.analyze_capacity([s for s in RUN2P if s["concurrency"] <= 8])
+    t = _text(last, None, {})
+    assert "highest level tested" in t and "going higher only adds waiting" not in t
+    # throughput flat over the last steps: going higher only adds waiting
+    flat = bc.analyze_capacity(KEEPALIVE)
     assert "going higher only adds waiting" in _text(flat, None, {})
 
 
@@ -364,3 +380,59 @@ def test_main_run_note_flags_ramp_that_missed_the_peak():
     assert "overloaded node" in br.main_run_note_html(safe_cap, 32, 100, cpu_measured=True)
     blind = br.main_run_note_html(safe_cap, 32, 100)   # black-box: no CPU, so the cause is not claimed
     assert "overloaded node" not in blind and "cannot be told" in blind
+
+
+def test_step_with_failed_requests_does_not_define_peak_or_recommendation():
+    cap = bc.analyze_capacity(NEWCONN)
+    assert cap["peak"]["concurrency"] == 32 and cap["recommended"]["concurrency"] == 32
+    assert cap["failed_peak"]["concurrency"] == 128
+    t = _text(cap, None, {})
+    assert "highest throughput had failed requests" in t and "130 failed requests" in t
+    assert cap["labels"][128] == "failed requests"
+    # when every step failed there is still a result
+    allbad = bc.analyze_capacity(_steps([(1, 100, 5), (2, 150, 7)]))
+    assert allbad["peak"]["concurrency"] == 2 and allbad["failed_peak"] is None
+
+
+def test_flattening_is_reported_even_when_the_ramp_stopped_on_failures():
+    cap = bc.analyze_capacity(KEEPALIVE)
+    assert cap["flat_at"] == 4
+    t = _text(cap, None, {"ramp_stop": "errors", "ramp_stop_text": "a step had failed requests"})
+    assert "Throughput flattened" in t and "real limit may be higher" not in t
+
+
+def test_node_at_cpu_limit_never_says_the_limit_may_be_higher():
+    rising = bc.analyze_capacity(_steps([(1, 100, 0), (2, 200, 0), (4, 400, 0)]))
+    ctx = {"node_cpu_by_c": {4: {"avg": 98.0, "peak": 100.0}}}
+    t = _text(rising, None, ctx)
+    assert "at its CPU limit" in t and "real limit may be higher" not in t
+    assert "real limit may be higher" in _text(rising, None, {})   # no measured CPU: unchanged
+
+
+def test_pod_cpu_limit_warns_about_throttling_only_when_a_limit_is_set():
+    cap = bc.analyze_capacity(KEEPALIVE)
+    by_c = {4: {"avg": 91.0, "peak": 96.0}, 8: {"avg": 100.0, "peak": 100.0}}
+    t = _text(cap, None, {"node_cpu_by_c": by_c, "pod_cpu_limit": True, "collector": "kubernetes"})
+    assert "pod is at its CPU limit" in t and "throttling" in t and "cpu.stat" in t
+    assert "throttling" not in _text(cap, None, {"node_cpu_by_c": by_c, "pod_cpu_limit": False, "collector": "kubernetes"})
+    cool = {4: {"avg": 60.0, "peak": 70.0}}
+    assert "throttling" not in _text(cap, None, {"node_cpu_by_c": cool, "pod_cpu_limit": True})
+
+
+def test_node_not_the_limit_when_cpu_is_low_at_the_peak():
+    cap = bc.analyze_capacity(NEWCONN)
+    by_c = {32: {"avg": 20.0, "peak": 25.0}}
+    t = _text(cap, None, {"node_cpu_by_c": by_c, "collector": "kubernetes", "keep_alive": False})
+    assert "node was not the limit" in t and "about 20% of its CPU" in t and "Reuse connections" in t
+    t = _text(cap, None, {"node_cpu_by_c": by_c, "collector": "kubernetes", "keep_alive": True})
+    assert "node was not the limit" in t and "Reuse connections" not in t
+    assert "node was not the limit" not in _text(cap, None, {"node_cpu_by_c": {32: {"avg": 88.0, "peak": 90.0}}})
+
+
+def test_ramp_failures_note_shows_reasons_and_queue_full_cause():
+    steps = _steps([(8, 2080, 0), (16, 1962, 16)])
+    steps[1]["error_samples"] = {"HTTP 503": '{"message":"Request queue is full"}'}
+    h = br.ramp_failures_html(steps)
+    assert "16 concurrent requests: 16 failed (HTTP 503: 16)" in h and "Request queue is full" in h
+    assert "request queue was full" in h
+    assert br.ramp_failures_html(_steps([(1, 100, 0)])) == ""

@@ -2,6 +2,16 @@
 
 # Changelog
 
+## 0.7.34
+- A ramp step with failed requests no longer defines the peak or the recommended concurrency (unless every step failed). If the highest throughput had failures, the summary says so, and the step is labelled "failed requests" in the ramp table.
+- Flattening is reported even when the ramp stopped because of failed requests (before, "No slowdown was seen ... the real limit may be higher" appeared next to flat throughput). The line "going higher only adds waiting" now appears only when throughput actually flattened or fell; when the peak is the last level tested it says higher levels were not tried.
+- With measured node CPU: at 95% or more the summary says the node is at its CPU limit instead of "the real limit may be higher"; below 70% at the peak it says "The node was not the limit" (the peak reflects connection setup, a load balancer, the network, the load generator or a service queue) and, for Kubernetes without Reuse connections, suggests re-running with it.
+- Kubernetes: when the pod has a CPU limit and its CPU reaches 90% of it, the summary warns about CPU throttling (the container is paused for the rest of each 100 ms period once its quota is used, adding delays of up to about 100 ms) and says how to confirm it (`nr_throttled` and `throttled_usec` in `/sys/fs/cgroup/cpu.stat`).
+- Failed ramp steps now say why: error counts per step and the first error response body. An API node reply "Request queue is full" (HTTP 503) is explained as the service's queue limit.
+- Python generator, timed steps: throughput is now the requests that finished inside the step divided by the step length. Before, the wall time included waiting for the slowest requests, which understated the rate at higher concurrency by about 10-15% when a few requests took seconds. Fixed-request runs are unchanged.
+- Shorter macro description in the macro list.
+- SSL checkbox reversed: "Verify SSL certificate" (off by default, so nothing was checked) is now "Trust all SSL certificates", unticked by default, so the certificate is verified unless you tick it. Behaviour change: an endpoint with a self-signed or internal-CA certificate now fails with a certificate error (and a tip) until you tick it. Settings saved with the old checkbox keep their old behaviour. The test conditions and the log say "Trust all SSL certificates is ticked" when verification is off.
+
 ## 0.7.33
 - The test mode you choose is now required, not best effort. If SSH or Kubernetes was selected and its collector cannot start (for example the Kubernetes API host does not resolve, a bad SSH key or host, no pod matches the selector, metrics-server is missing or not permitted), the run stops before any load is sent, with the reason, instead of running as black-box with a warning at the bottom of the report. With several SSH hosts, every host must connect.
 - A collector that stops delivering readings during the run (3 readings in a row fail) also stops the run, and no report is produced. A single failed reading is tolerated and only shown as a warning. The Python generator stops sending as soon as the collector fails; Apache Bench and vegeta stop at the end of the current step or run, because they run as separate processes.

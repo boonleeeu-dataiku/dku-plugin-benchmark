@@ -19,11 +19,11 @@ A DSS plugin with one macro, **Benchmarking**, that load-tests a Dataiku API nod
 | Parameter | Notes |
 |---|---|
 | Load generator | Python (default), Apache Bench or vegeta |
-| Test mode | Black-box (default), SSH or Kubernetes |
+| Test mode | Black-box (default), SSH or Kubernetes. A failed SSH or Kubernetes connection stops the run |
 | Requests / Concurrency | Size of the main run. vegeta uses Run length instead of Requests |
 | Run a concurrency ramp | Default on. Finds peak throughput and recommended concurrency |
 | Latency target (ms) | Optional. The summary reports what meets it |
-| Verify SSL certificate | Shown for https with Python or vegeta. Off by default; tick to verify |
+| Trust all SSL certificates | Shown for https with Python or vegeta. Unticked by default, so the certificate is verified; tick to accept any certificate |
 
 All parameters, and which ones apply to which generator, are in the [parameter reference](docs/parameters.md) and the [settings matrix](docs/settings-matrix.md).
 

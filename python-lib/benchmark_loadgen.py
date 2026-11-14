@@ -116,7 +116,7 @@ async def _one_request(session, url, body, headers, records):
         ok, error = False, type(e).__name__
     end = time.perf_counter()
     records.append({"latency_ms": (end - start) * 1000.0,
-                    "ok": ok, "error": error, "body": err_body})
+                    "ok": ok, "error": error, "body": err_body, "end": end})
 
 
 async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, duration_s=None, verify_ssl=True, abort=None):
@@ -157,8 +157,12 @@ async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, durati
 
         await asyncio.gather(*[worker() for _ in range(max(1, int(concurrency)))])
         wall = time.perf_counter() - t_start
+    # Timed run: the workers stop sending at the deadline but wait for their last requests, so wall time includes a
+    # drain. Throughput is the requests that finished inside the window divided by the window, which does not
+    # understate the rate when a few slow requests drag the drain out.
+    window = (sum(1 for r in records if r["end"] <= deadline), duration_s) if deadline else None
     probe_task.cancel()
-    return records, wall, sorted(lags)
+    return records, wall, sorted(lags), window
 
 
 def run_load(url, body, n, concurrency, api_key=None, timeout_s=60, keep_alive=False, duration_s=None,
@@ -173,14 +177,17 @@ def run_load(url, body, n, concurrency, api_key=None, timeout_s=60, keep_alive=F
     loop = asyncio.new_event_loop()
     cpu0, t0 = time.process_time(), time.perf_counter()
     try:
-        records, wall, lags = loop.run_until_complete(
+        records, wall, lags, window = loop.run_until_complete(
             _run(url, body, int(n), concurrency, api_key, timeout_s, keep_alive, duration_s, verify_ssl, abort))
     finally:
         loop.close()
     # process_time covers all threads of this process (a background collector adds a little).
     gen = generator_load(time.process_time() - cpu0, time.perf_counter() - t0, 1.0,
                          percentile(lags, 99) if lags else None)
-    return summarize(records, wall, "closed", concurrency=int(concurrency), gen_load=gen)
+    out = summarize(records, wall, "closed", concurrency=int(concurrency), gen_load=gen)
+    if window and window[1] > 0:
+        out["rps"] = window[0] / float(window[1])
+    return out
 
 
 # --------------------------------------------------------------------------

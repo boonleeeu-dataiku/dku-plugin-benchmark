@@ -10,6 +10,14 @@ MAX_REPEATS = 10
 RAMP_WARMUP_S = 2          # discarded warm-up before the first ramp step
 
 
+def trust_all_ssl(config):
+    """True when certificate verification is switched off. Settings saved before the checkbox was renamed only have
+    the old 'verify_ssl' (verification off by default), so they keep their behaviour."""
+    if config.get('trust_all_ssl') is not None:
+        return bool(config.get('trust_all_ssl'))
+    return not bool(config.get('verify_ssl', False))
+
+
 class MyRunnable(Runnable):
     """The base interface for a Python runnable"""
 
@@ -122,9 +130,10 @@ class MyRunnable(Runnable):
 
         keep_alive = bool(self.config.get('keep_alive', False))
         is_https = req_url.lower().startswith('https')
-        verify_ssl = bool(self.config.get('verify_ssl', False))
+        verify_ssl = not trust_all_ssl(self.config)
         if is_https and not verify_ssl and generator != 'ab':   # ab never verifies, whatever the setting
-            logger.info("SSL certificate verification is off for this test (generator: %s)", generator)
+            logger.info("SSL certificate verification is off for this test (Trust all SSL certificates is ticked; generator: %s)",
+                        generator)
 
         def build_ab_args(n, c, csv_path=None, duration=None):
             # Argument list (no shell, so config values cannot inject commands)
@@ -209,7 +218,8 @@ class MyRunnable(Runnable):
                 r = run_generator(0, c, None, seconds)
                 return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed'], 'total': r['total'],
                         'p50': r['percentiles_ms'][50], 'p95': r['percentiles_ms'][95], 'p99': r['percentiles_ms'][99],
-                        'gen_cpu_pct': r['generator_cpu_pct'], 'gen_bound': r['generator_bound']}
+                        'gen_cpu_pct': r['generator_cpu_pct'], 'gen_bound': r['generator_bound'],
+                        'errors': r.get('errors'), 'error_samples': r.get('error_samples')}
             text, gen = lg.run_ab(build_ab_args(0, c, duration=seconds))
             step = bc.parse_ab_text(text)
             step.update(bc.parse_ab_details(text))
@@ -346,7 +356,9 @@ class MyRunnable(Runnable):
             ctx = {"tested": [st['concurrency'] for st in ramp], "step_seconds": step_s,
                    "ramp_stop_text": bc.RAMP_STOP_TEXT.get(ramp_stop),
                    "gen_bound": any(st.get('gen_bound') for st in ramp), "failed_step": ramp_stop == 'errors',
-                   "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop}
+                   "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop,
+                   "collector": self.config.get('collector'), "keep_alive": keep_alive,
+                   "pod_cpu_limit": any(getattr(col, 'has_cpu_limit', False) for col in collectors)}
             ctx["repeat"] = repeat
             ctx["stalled"] = [{"concurrency": st['concurrency'], "rps": st['rps'], "cpu": st['node_cpu_avg']}
                               for st in stalled_steps]
@@ -392,7 +404,7 @@ class MyRunnable(Runnable):
             ("Connections", self._connections_text(keep_alive, generator, text_output if generator == 'ab' else None)),
             ("SSL certificate", None if not is_https else (
                 "not checked by Apache Bench (ab never verifies it)" if generator == 'ab' else
-                "verified" if verify_ssl else "NOT verified (verification turned off)")),
+                "verified" if verify_ssl else "NOT verified (Trust all SSL certificates is ticked)")),
             ("Request payload", "%d bytes" % len(json.dumps(data))),
             ("Request timeout", "%s s" % timeout_s if generator != 'ab' else None),
             ("Main run repeats", "%d runs, %d s pause between runs (details show the worst run)" % (repeats, REPEAT_PAUSE_S)
@@ -570,7 +582,7 @@ class MyRunnable(Runnable):
                 "%s: %d" % (html_escape(str(k)), v) for k, v in r['errors'].items()) + "</pre>"
             if any(("ertificate" in k or "SSL" in k) for k in list(r['errors']) + list((r.get('error_samples') or {}).values())):
                 html += ("<p><b>Tip:</b> these look like SSL certificate errors. If the endpoint uses a self-signed or "
-                         "internal certificate, untick <b>Verify SSL certificate</b> and run again.</p>")
+                         "internal certificate, tick <b>Trust all SSL certificates</b> and run again.</p>")
             samples = r.get('error_samples') or {}
             if samples:
                 html += "<h3>First error response body</h3><pre>" + "\n".join(
@@ -714,6 +726,7 @@ class MyRunnable(Runnable):
             html += "<h3>Ramp results (measured from outside the node)</h3>"
             html += br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
             html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
+            html += br.ramp_failures_html(ramp)
             if self.config.get('collector') == 'kubernetes':
                 html += br.ramp_cpu_lag_note_html(ramp)
                 html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],

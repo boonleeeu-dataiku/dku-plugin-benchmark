@@ -292,6 +292,7 @@ class K8sCollector(Collector):
         self.label = "k8s:%s/%s" % (namespace, selector)
         self._custom = None
         self._limits = {}
+        self.has_cpu_limit = False   # True when a container sets a CPU limit (a request alone does not throttle)
         self._last_stamp = {}   # pod -> timestamp of the last metrics seen
 
     def _open(self):
@@ -318,6 +319,8 @@ class K8sCollector(Collector):
                 lim = (res.limits or {}) if res else {}
                 req = (res.requests or {}) if res else {}
                 cpu_lim += parse_cpu_quantity(lim.get("cpu") or req.get("cpu") or 0)
+                if lim.get("cpu"):
+                    self.has_cpu_limit = True
                 mem_lim += parse_mem_quantity_mb(lim.get("memory") or req.get("memory") or 0)
             self._limits[pod.metadata.name] = (cpu_lim, mem_lim)
         self.cores = sum(v[0] for v in self._limits.values()) or None
@@ -431,15 +434,20 @@ def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
     usable = [s for s in steps if s.get("rps") and not s.get("stalled")]   # stalled steps say nothing about the node
     if not usable:
         return None
-    peak = max(usable, key=lambda s: s["rps"])
-    recommended = next(s for s in usable if s["rps"] >= RECOMMEND_FRACTION * peak["rps"])
+    # A step with failed requests does not define the peak or the recommendation (unless every step failed).
+    clean = [s for s in usable if not s.get("failed")] or usable
+    peak = max(clean, key=lambda s: s["rps"])
+    best_any = max(usable, key=lambda s: s["rps"])
+    failed_peak = best_any if (best_any is not peak and best_any.get("failed") and best_any["rps"] > peak["rps"]) else None
+    recommended = next(s for s in clean if s["rps"] >= RECOMMEND_FRACTION * peak["rps"])
     degraded = [s for s in usable
                 if s["concurrency"] > peak["concurrency"] and s["rps"] < COLLAPSE_FRACTION * peak["rps"]]
     degraded_at = min(degraded, key=lambda s: s["concurrency"]) if degraded else None
     max_safe = None
     if degraded_at:
-        before = [s for s in usable if s["concurrency"] < degraded_at["concurrency"]]
+        before = [s for s in clean if s["concurrency"] < degraded_at["concurrency"]]
         max_safe = before[-1] if before else None
+    knee_c, knee_confirmed = find_knee(usable)   # throughput stopped scaling, even if the ramp stopped for another reason
     labels = {}
     for s in usable:
         tags = []
@@ -449,6 +457,8 @@ def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
             tags.append("recommended")
         if any(s["concurrency"] == d["concurrency"] for d in degraded):
             tags.append("degraded")
+        if s.get("failed"):
+            tags.append("failed requests")
         labels[s["concurrency"]] = ", ".join(tags)
     for s in steps:
         if s.get("stalled"):
@@ -470,7 +480,8 @@ def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
                 target["status"] = "all" if len(ok) == len(have) else "met"
     return {"peak": peak, "recommended": recommended, "idle": usable[0] if usable[0]["concurrency"] == 1 else None,
             "degraded_at": degraded_at, "max_safe": max_safe, "labels": labels, "target": target,
-            "highest_tested": usable[-1]["concurrency"]}
+            "highest_tested": usable[-1]["concurrency"], "failed_peak": failed_peak,
+            "flat_at": knee_c if knee_confirmed else None}
 
 
 def find_knee(steps, gain=1.10):

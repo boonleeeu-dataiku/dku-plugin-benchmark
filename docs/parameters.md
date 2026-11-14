@@ -14,15 +14,15 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Endpoint type | Prediction, code, query or dataset lookup endpoint |
 | Use an API key | Default off. Tick if the endpoint is protected by Basic Auth; the API key box then appears |
 | API key | Shown when "Use an API key" is ticked. Sent as the Basic auth user with an empty password |
-| Verify SSL certificate | Shown for https URLs with the Python or vegeta generator. **Default off**, so self-signed and internal-CA certificates work without setup. Tick to verify the certificate (Python uses aiohttp's default checks, vegeta omits `-insecure`). Not shown for Apache Bench, which never verifies certificates. With verification on, a self-signed certificate shows up as failed requests with a certificate error and a tip in the report. The test conditions record whether the certificate was verified |
+| Trust all SSL certificates | Shown for https URLs with the Python or vegeta generator. **Default unticked**: the certificate is verified (Python uses aiohttp's default checks), so an untrusted one (self-signed, internal CA, expired) makes the requests fail, with a certificate error and a tip in the report. Tick it to accept any certificate without checking it (vegeta then uses `-insecure`). Not shown for Apache Bench, which never verifies certificates. The test conditions record whether the certificate was verified. Settings saved before this checkbox was renamed ("Verify SSL certificate", off by default) keep their old behaviour |
 | JSON payload | Body POSTed to the endpoint |
 
 ## Load
 
 | Parameter | Description |
 |---|---|
-| Load generator | Python (asyncio) (default), Apache Bench or vegeta. See [Load generators](load-generators.md) |
-| Test mode | Black-box (default), SSH or Kubernetes. See [Test modes](test-modes.md). Selecting SSH or Kubernetes shows the connection fields directly below |
+| Load generator | Python (asyncio) (default), Apache Bench or vegeta. See [Load generators](load-generators.md). Apache Bench is not supported with the Kubernetes test mode (the form warns and the run is rejected) |
+| Test mode | Black-box (default), SSH or Kubernetes. See [Test modes](test-modes.md). Selecting SSH or Kubernetes shows the connection fields directly below. The mode is required: if the SSH or Kubernetes connection cannot be made, the run stops with the reason instead of running as Black-box |
 | Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive |
 | Requests | Python and Apache Bench only. Total number of requests to send (default 100). Hidden for vegeta, which runs for Run length |
 | Concurrency | Number of simultaneous requests (default 10). Hidden in a vegeta open-loop run (Target rate above 0), where it is not used |

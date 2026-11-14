@@ -191,11 +191,20 @@ def capacity_lines(cap, inf=None, ctx=None):
         return _stalled_lines(cap, ctx) + _tail_lines(cap, inf, ctx)
     lines.append(("ok", "<b>Peak throughput: about %s requests/s</b>, reached with %d concurrent requests "
                         "(typical response %s)." % (_rps(peak["rps"]), peak["concurrency"], _pcts(peak))))
+    fp = cap.get("failed_peak")
+    if fp:
+        lines.append(("warn", "<b>The highest throughput had failed requests.</b> %s requests/s at %d concurrent requests "
+                              "had %d failed requests, so that level is not used for the peak or the recommendation "
+                              "(see the failed column)." % (_rps(fp["rps"]), fp["concurrency"], fp["failed"])))
     if rec["concurrency"] == peak["concurrency"]:
+        if cap["degraded_at"]:
+            tail = "throughput fell at higher concurrency, see the safe ceiling below"
+        elif cap.get("flat_at") or ctx.get("ramp_stop") == "knee_confirmed" or rec["concurrency"] != cap["highest_tested"]:
+            tail = "going higher only adds waiting"
+        else:
+            tail = "it is the highest level tested, so higher levels were not tried"
         lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches %s of the peak "
-                            "throughput; %s." % (rec["concurrency"], _pct_text(RECOMMEND_FRACTION),
-                                                 "throughput fell at higher concurrency, see the safe ceiling below"
-                                                 if cap["degraded_at"] else "going higher only adds waiting")))
+                            "throughput; %s." % (rec["concurrency"], _pct_text(RECOMMEND_FRACTION), tail)))
     else:
         lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches %s of the peak "
                             "throughput (%s requests/s there, response %s); going higher adds latency for little gain."
@@ -207,6 +216,24 @@ def capacity_lines(cap, inf=None, ctx=None):
         if nc["avg"] >= 85:
             lines.append(("warn", "<b>Little CPU headroom at the recommended level.</b> The node is already using most of its "
                                   "CPU there, so more capacity needs more CPU cores or a faster CPU, not more concurrency."))
+    by_c0 = ctx.get("node_cpu_by_c") or {}
+    hot = next((by_c0[s["concurrency"]] for s in (rec, peak) if by_c0.get(s["concurrency"]) and by_c0[s["concurrency"]]["avg"] >= 90), None)
+    if ctx.get("pod_cpu_limit") and hot:
+        lines.append(("warn", "<b>The pod is at its CPU limit.</b> It used about %.0f%% of its limit there. Kubernetes enforces a "
+                              "CPU limit by pausing the container's threads for the rest of each 100 ms period once its "
+                              "quota is used (throttling), which adds delays of up to about 100 ms to some requests: expect a "
+                              "group of slow requests at p90 and above, even though the average CPU looks moderate. Raise "
+                              "the pod's CPU limit, or keep concurrency lower. To confirm, read <code>nr_throttled</code> and "
+                              "<code>throttled_usec</code> in <code>/sys/fs/cgroup/cpu.stat</code> inside the pod during "
+                              "the run." % hot["avg"]))
+    np_ = by_c0.get(peak["concurrency"])
+    if np_ and np_["avg"] < 70:
+        lines.append(("warn", "<b>The node was not the limit.</b> At the peak (%d concurrent requests) the node used only about "
+                              "%.0f%% of its CPU, so the peak reflects something else: connection setup, a load balancer or "
+                              "the network, the load generator, or a request queue in the service. It is not the node's CPU "
+                              "capacity.%s" % (peak["concurrency"], np_["avg"],
+                                              " With Kubernetes, run again with <b>Reuse connections</b> to measure the pod "
+                                              "itself." if ctx.get("collector") == "kubernetes" and not ctx.get("keep_alive") else "")))
     deg, safe = cap["degraded_at"], cap["max_safe"]
     if deg:
         drop = 100.0 * (1 - deg["rps"] / peak["rps"])
@@ -228,15 +255,20 @@ def capacity_lines(cap, inf=None, ctx=None):
                                       "the CPU averaged %.0f%%, yet each request cost about %.1f ms of CPU against %.1f ms at "
                                       "%d concurrent. That points to overload overhead on the node, not just requests waiting "
                                       "in line." % (deg["concurrency"], b["avg"], per_b, per_a, peak["concurrency"])))
-    elif ctx.get("ramp_stop") == "knee_confirmed":
-        knee = (inf or {}).get("saturation_concurrency") or rec["concurrency"]
+    elif ctx.get("ramp_stop") == "knee_confirmed" or cap.get("flat_at"):
+        knee = (inf or {}).get("saturation_concurrency") or cap.get("flat_at") or rec["concurrency"]
         lines.append(("info", "<b>Throughput flattened</b> at about %s requests/s: more than %d concurrent requests only "
                               "adds waiting. No collapse was seen up to %d concurrent requests."
                       % (_rps(peak["rps"]), knee, cap["highest_tested"])))
     else:
         reason = ctx.get("ramp_stop_text")
-        lines.append(("info", "No slowdown was seen up to %d concurrent requests, so the real limit may be higher.%s"
-                      % (cap["highest_tested"], " The ramp stopped because %s." % reason if reason else "")))
+        if np_ and np_["avg"] >= 95:
+            lines.append(("info", "The node's CPU was already at about %.0f%% at %d concurrent requests, so the node is at its CPU "
+                                  "limit: more concurrency will not raise throughput.%s"
+                          % (np_["avg"], peak["concurrency"], " The ramp stopped because %s." % reason if reason else "")))
+        else:
+            lines.append(("info", "No slowdown was seen up to %d concurrent requests, so the real limit may be higher.%s"
+                          % (cap["highest_tested"], " The ramp stopped because %s." % reason if reason else "")))
     return lines + _tail_lines(cap, inf, ctx)
 
 
@@ -449,6 +481,31 @@ def ramp_cpu_lag_note_html(ramp, min_readings=3):
                                                                     ", ".join(str(c) for c in thin),
                                                                     "it" if len(thin) == 1 else "them"))
     return text + "</i></p>"
+
+
+def ramp_failures_html(ramp):
+    """Why ramp steps had failed requests: error counts per step and the first error response body seen."""
+    bad = [s for s in ramp if s.get("failed")]
+    if not bad:
+        return ""
+    rows, sample, texts = [], None, []
+    for s in bad:
+        errs = s.get("errors") or {}
+        detail = ", ".join("%s: %d" % (escape(str(k)), v) for k, v in errs.items()) if errs else "reason not available"
+        rows.append("<li>%d concurrent requests: %d failed (%s)</li>" % (s["concurrency"], s["failed"], detail))
+        for k, v in (s.get("error_samples") or {}).items():
+            if sample is None:
+                sample = (k, v)
+            texts.append(v)
+    html = ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>Failed requests in the ramp.</b></p><ul>%s</ul>'
+            % (GREY, "".join(rows)))
+    if sample:
+        html += "<p>First error response: <code>%s: %s</code></p>" % (escape(str(sample[0])), escape(sample[1]))
+    if any("queue is full" in t for t in texts):
+        html += ("<p><b>The API node rejected requests because its request queue was full.</b> It was receiving more "
+                 "concurrent requests than it could queue, so those requests are failures of the service's capacity, "
+                 "not of the network. Lower the concurrency, or add replicas or CPU.</p>")
+    return html
 
 
 def ramp_no_cpu_note_html(missing, step_s):

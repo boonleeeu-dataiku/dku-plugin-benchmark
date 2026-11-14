@@ -117,3 +117,51 @@ def test_collector_failing_during_the_run_stops_it(monkeypatch):
     with pytest.raises(Exception, match="collector failed.*readings in a row failed"):
         r.run(lambda *_: None)
     assert len(calls) == 1     # stopped after the first (warm-up) step; no further load was sent
+
+
+class _QuietCollector(bc.Collector):
+    """A collector that starts fine and reports a pod CPU limit, so the whole macro runs without a cluster."""
+    def __init__(self):
+        bc.Collector.__init__(self, interval=0.05)
+        self.label, self.has_cpu_limit, self.cores = "stub:pod", True, 2.0
+
+    def _poll(self):
+        pass
+
+
+def test_whole_macro_builds_the_report_for_a_ramp_that_flattens_and_then_fails(monkeypatch):
+    """End to end with fake load: the ramp flattens at c=4 and has 503s at c=16 (the keep-alive pod run)."""
+    import benchmark_loadgen as lg
+    rps_by_c = {1: 628, 2: 1209, 4: 2085, 8: 2080, 16: 1962}
+
+    def fake_run_load(url, body, n, c, api_key, timeout_s, keep_alive, duration_s, verify_ssl, abort=None):
+        rps = rps_by_c.get(c, 1600)
+        total = int(rps * duration_s) if duration_s else int(n)
+        wall = float(duration_s) if duration_s else total / float(rps)
+        bad = 16 if (c == 16 and duration_s) else 0
+        recs = [{"latency_ms": 1000.0 * c / rps, "ok": i >= bad, "error": None if i >= bad else "HTTP 503",
+                 "body": None if i >= bad else '{"message":"Request queue is full"}', "end": wall * i / total}
+                for i in range(total)]
+        return lg.summarize(recs, wall, "closed", concurrency=c,
+                            gen_load={"generator_cpu_pct": 10.0, "loop_lag_p99_ms": 1.0, "generator_bound": False})
+
+    monkeypatch.setattr(lg, "run_load", fake_run_load)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config, r.project_key = _run_config(collector="ssh", ssh_hosts="h", num_requests=60, concurrency=4,
+                                          keep_alive=True), None
+    r._build_collectors = lambda bc_: [_QuietCollector()]
+    html = r.run(lambda *_: None)
+    assert "Failed requests in the ramp" in html and "16 concurrent requests: 16 failed (HTTP 503: 16)" in html
+    assert "request queue was full" in html
+    assert "Throughput flattened" in html and "real limit may be higher" not in html
+    assert "failed requests" in html          # the failed step is labelled in the ramp table
+
+
+def test_trust_all_ssl_default_verifies_and_old_saved_settings_keep_their_behaviour():
+    t = runnable.trust_all_ssl
+    assert t({"trust_all_ssl": False}) is False and t({"trust_all_ssl": True}) is True   # new checkbox
+    assert t({"trust_all_ssl": False, "verify_ssl": False}) is False                      # new setting wins
+    assert t({"verify_ssl": False}) is True      # saved with the old checkbox off: certificates were not verified
+    assert t({"verify_ssl": True}) is False
+    assert t({}) is True                          # nothing saved: the old default (not verified) is kept

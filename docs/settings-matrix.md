@@ -25,7 +25,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | `target_rate` | ❌ | ❌ | ❌ (0) | ✅ |
 | `repeat_runs` | ❌ (forced 1) | ❌ | ✅ | ✅ |
 | `request_timeout` | ✅ | ❌ (ab default) | ✅ | ✅ |
-| `verify_ssl` | ✅ | ❌ ab never verifies (checkbox hidden) | ✅ `-insecure` | ✅ |
+| `trust_all_ssl` | ✅ | ❌ ab never verifies (checkbox hidden) | ✅ `-insecure` | ✅ |
 | `vegeta_path` | ❌ | ❌ | ✅ | ✅ |
 | Latency measured from | request start | request start | actual send time | actual send time |
 | Generator CPU / saturation check | ✅ one core + event-loop lag | ✅ one core (not on Windows) | ✅ all cores (not on Windows) | ✅ |
@@ -58,6 +58,8 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | "Estimated CPU" text | ✅ | omitted (measured replaces it) | omitted |
 | Per-step CPU (ramp on) | ❌ | ✅ | ⚠️ see below |
 | Saturation warning (CPU ≥ 90%, ramp off) | ❌ | ✅ | ✅ |
+
+Apache Bench with Kubernetes is not a supported combination: the form warns and the run is rejected before it starts.
 
 ## Known limitations
 

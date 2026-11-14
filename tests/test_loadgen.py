@@ -128,6 +128,11 @@ def test_closed_loop_duration_limited(server):
     assert s["total"] > 10 and s["failed"] == 0
 
 
+def test_timed_run_throughput_counts_requests_inside_the_window(server):
+    s = lg.run_load(server, "{}", n=0, concurrency=2, duration_s=0.5)
+    assert 0 < s["rps"] <= s["total"] / 0.5 + 1e-9    # requests finished in the window / window, never above total / window
+
+
 def test_abort_event_stops_the_run_early(server):
     import threading
     abort = threading.Event()

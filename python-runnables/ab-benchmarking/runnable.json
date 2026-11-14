@@ -1,7 +1,7 @@
 {
     "meta": {
         "label": "Benchmarking",
-        "description": "Load-test a Dataiku API endpoint and report the throughput, response times and concurrency it can handle. Uses a built-in Python load generator, Apache Bench or vegeta.",
+        "description": "Load-test a Dataiku API endpoint: throughput, response times and safe concurrency.",
         "icon": "icon-stethoscope"
     },
 
@@ -94,11 +94,11 @@
             "visibilityCondition": "model.use_api_key"
         },
         {
-            "name": "verify_ssl",
-            "label": "Verify SSL certificate",
+            "name": "trust_all_ssl",
+            "label": "Trust all SSL certificates",
             "type": "BOOLEAN",
             "defaultValue": false,
-            "description": "Tick to verify the SSL certificate. Not shown for Apache Bench, which never verifies certificates.",
+            "description": "Unticked (default): the certificate is verified, and an untrusted one (self-signed, internal CA, expired) makes the requests fail. Tick to accept any certificate without checking it. Not shown for Apache Bench, which never verifies certificates.",
             "visibilityCondition": "model.url && model.url.toLowerCase().indexOf('https') == 0 && model.load_generator != 'ab'"
         },
         {

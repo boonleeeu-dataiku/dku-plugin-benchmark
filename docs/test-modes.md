@@ -41,7 +41,21 @@ Apache Bench is not supported in this mode (the run is rejected). Use the Python
 1. Check metrics-server is installed in the cluster: `kubectl top pods -n <namespace>` should return values.
 2. Give the DSS host access: a kubeconfig file readable by the DSS OS user, or run DSS inside the cluster with a service account. The account needs `get`/`list` on `pods` (core API) and on `pods` in `metrics.k8s.io` in the target namespace.
 3. Find the API node pods' namespace and a label that selects only them: `kubectl get pods -n <namespace> --show-labels` (e.g. `app=my-api-service`).
-4. In the macro: set "Test mode" to Kubernetes, enter namespace and label selector. Kubeconfig path and context are optional; if blank it tries in-cluster config, then `~/.kube/config`.
+4. In the macro: set "Test mode" to Kubernetes, enter namespace and label selector. Kubeconfig path and context are optional; if blank it tries in-cluster config, then `~/.kube/config` of the OS user that runs DSS, so set that kubeconfig up for that user (for example `aws eks update-kubeconfig --name <cluster> --region <region>` run as that user) or fill in the path.
 5. Set pod CPU and memory limits (or requests) on the deployment so CPU % is meaningful; without them CPU is shown as cores x 100.
 6. Use a run of 30 seconds or more, since metrics-server updates only every 15-60 s.
 7. Make sure the code env includes `kubernetes` (in `requirements.txt`).
+
+### Checking CPU throttling (Kubernetes)
+
+metrics-server reports CPU averaged over about 15 s, so it cannot show CPU throttling. When a pod reaches its CPU limit, Kubernetes pauses the container for the rest of each 100 ms period once its quota is used. That adds delays of up to about 100 ms to some requests (a group of slow requests at p90 and above) even when the average CPU looks moderate. The report warns when the pod's CPU reaches 90% of its limit. To confirm, sample the container's counters while the test runs:
+
+```
+kubectl exec <pod> -- sh -c 'while true; do echo "$(date +%s) $(tr "\n" " " < /sys/fs/cgroup/cpu.stat)"; sleep 2; done' | tee cpustat.log
+```
+
+`nr_periods`, `nr_throttled` and `throttled_usec` only grow. A rise in `nr_throttled` of nearly the same size as `nr_periods` during a ramp step means almost every 100 ms period was throttled. This needs `exec` permission on the pod, a shell in the image, and cgroup v2 (on cgroup v1 the file is `/sys/fs/cgroup/cpu/cpu.stat` and uses `throttled_time` in nanoseconds). If the pod is throttled, raise its CPU limit or lower the concurrency.
+
+### New connections through a load balancer
+
+With a load balancer in front of the pod (for example an ELB), a ramp that opens a new connection per request can be limited by connection setup on that path long before the pod's CPU is used. The report then says "The node was not the limit". Run again with Reuse connections to measure the pod itself, and compare the two.
