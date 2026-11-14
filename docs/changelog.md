@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.27
+- Fix: a ramp with Apache Bench failed with "NameError: name 'generator' is not defined" while building the report (introduced in 0.7.26 with the ab step-cap note). The report-building code now has a test that runs every generator and ramp combination.
+
 ## 0.7.26
 - Apache Bench keep-alive wording: Test conditions now say only what ab reported (0 keep-alive requests, so every request used a new connection), without saying which side closed the connections.
 - The port-exhaustion warning in the run-length note now applies only to the Python generator without keep-alive, where the collapse was measured. It no longer appears for Apache Bench: a 170,000-request ab run with no connection reuse ran at a steady rate (the server closes first with HTTP/1.0, so the ports are freed on the generator host). Vegeta is untested, so it is left out.

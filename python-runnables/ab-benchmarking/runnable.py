@@ -676,7 +676,7 @@ class MyRunnable(Runnable):
             html += "<h3>Ramp results (measured from outside the node)</h3>"
             html += br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
             html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
-            if generator == 'ab':
+            if self.config.get('load_generator') == 'ab':
                 html += br.ramp_ab_cap_note_html(ramp, max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S)))
             if self.config.get('collector') == 'kubernetes':
                 html += br.ramp_cpu_lag_note_html(ramp)

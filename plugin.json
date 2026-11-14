@@ -1,10 +1,10 @@
 {
     "id": "benchmark",
-    "version": "0.7.26",
+    "version": "0.7.27",
     "meta": {
         "label": "Benchmark",
         "description": "Measure how much concurrency, throughput and response time a Dataiku API endpoint can handle, using a built-in Python load generator, Apache Bench or vegeta.",
-        "author": "boonleeeu-dataiku",
+        "author": "boonleeeu-dataiku + Claude",
         "icon": "icon-stethoscope",
         "licenseInfo": "Apache Software License",
         "url": "https://github.com/boonleeeu-dataiku/dku-plugin-benchmark",
