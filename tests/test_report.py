@@ -303,3 +303,23 @@ def test_ramp_no_cpu_note():
     h = br.ramp_no_cpu_note_html([1, 2, 4], 5)
     assert "steps at concurrency 1, 2, 4" in h and "lasted 5 s" in h and "at least 30 s" in h
     assert "ramp step at concurrency 8" in br.ramp_no_cpu_note_html([8], 5)
+
+
+def test_ramp_table_shows_cpu_readings_and_lag_note():
+    ramp = [dict(s) for s in RUN2P[:3]]
+    for s, n in zip(ramp, (1, 2, 4)):
+        s["node_cpu_avg"], s["node_cpu_peak"], s["node_cpu_samples"] = 50.0, 60.0, n
+    assert "CPU readings" in br.ramp_table_html(ramp)
+    assert "CPU readings" not in br.ramp_table_html([dict(s) for s in RUN2P[:3]])
+    h = br.ramp_cpu_lag_note_html(ramp)
+    assert "previous 15 s" in h and "steps at concurrency 1, 2" in h and "60 s" in h
+    assert "Fewer than" not in br.ramp_cpu_lag_note_html(
+        [dict(s, node_cpu_avg=1.0, node_cpu_samples=4) for s in ramp])
+    assert br.ramp_cpu_lag_note_html([dict(s) for s in RUN2P[:3]]) == ""
+
+
+def test_no_utilization_note_single_reading_wording():
+    one = br.no_utilization_note_html("kubernetes", 2.0, 2496, 32, True, 5, 7, readings=1)
+    assert "Only 1 CPU/memory reading" in one and "not enough" in one and "at least 60 s" in one and "150000" in one
+    none = br.no_utilization_note_html("kubernetes", 2.0, 2496, 32, True, 5, 7)
+    assert "No CPU or memory reading was taken" in none and "Only" not in none

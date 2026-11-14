@@ -2,6 +2,13 @@
 
 # Changelog
 
+## 0.7.24
+- The ramp table has a "CPU readings" column (how many collector readings fell inside each step) when the node CPU is measured.
+- A Kubernetes ramp now notes that a step's CPU lags the load (each metrics-server reading averages the previous ~15 s, so the first reading in a step includes the step before) and names steps with fewer than 3 readings as approximate.
+- Apache Bench with keep-alive: the report now checks ab's own "Keep-Alive requests" count. If ab reused few or no connections (it sends HTTP/1.0, which a server can only keep open when the response has a Content-Length), Test conditions say what actually happened instead of "reused (keep-alive)", and a warning explains it and points to the Python generator.
+- A single collector reading inside the main run is no longer shown as utilization (it averages a window longer than a short run and mostly reflects idle time). Fewer than 2 readings now gives the run-length note with the Requests table (worded for one reading or none), and no CPU figure in the summary.
+- Untested against a real cluster so far, apart from the report text.
+
 ## 0.7.23
 - Test conditions show "Pod resources (detected)" for Kubernetes (CPU and memory limit, or the request when there is no limit). "API node CPU cores (entered)" is only shown when a number was entered, so it no longer prints 0 in black-box and Kubernetes runs.
 - The Kubernetes utilization notes now state the CPU basis (for example 100% = 2 cores) and that a reading near the start of the run includes idle time.

@@ -365,13 +365,19 @@ def estimate_rps(rps, used_c, c, p50_ms=None, gen_cpu_pct=None):
 
 
 def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_requests=True, p50_ms=None,
-                             gen_cpu_pct=None):
-    """Shown in place of the utilization table when no collector reading fell inside the main run."""
+                             gen_cpu_pct=None, readings=0):
+    """Shown in place of the utilization table when fewer than 2 collector readings fell inside the main run."""
     need = UTIL_MIN_RUN_S.get(collector, 60)
-    html = ('<h3>API node utilization (%s)</h3><p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">'
-            '<b>No CPU or memory reading was taken during this run, so no utilization is shown.</b> The main run lasted '
-            '%.1f s, but %s. Any figure from this run would be an idle reading from before or after the load. '
-            'Make the main run last <b>at least %d s</b>' % (collector, GREY, run_s, UTIL_REFRESH_TEXT.get(collector, "the collector samples slowly"), need))
+    if readings:
+        head = ("<b>Only %d CPU/memory reading fell inside this run, which is not enough to show utilization.</b> The main "
+                "run lasted %.1f s, but %s, so a single reading covers a longer window than the run and mostly reflects "
+                "idle time before the load." % (readings, run_s, UTIL_REFRESH_TEXT.get(collector, "the collector samples slowly")))
+    else:
+        head = ("<b>No CPU or memory reading was taken during this run, so no utilization is shown.</b> The main run lasted "
+                "%.1f s, but %s. Any figure from this run would be an idle reading from before or after the load." % (
+                    run_s, UTIL_REFRESH_TEXT.get(collector, "the collector samples slowly")))
+    html = ('<h3>API node utilization (%s)</h3><p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">%s '
+            'Make the main run last <b>at least %d s</b>' % (collector, GREY, head, need))
     if not by_requests or not rps or not concurrency:
         return html + " (<b>Run length (s)</b> for vegeta).</p>"
     rows = []
@@ -386,6 +392,23 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
             "<p><i>A rough guide only. Below this run's concurrency it uses the typical (p50) response time; above it, it assumes "
             "throughput keeps growing, which stops when the node or the load generator saturates (then fewer requests are "
             "needed). If this note appears again, add about 50%% more requests.</i></p>" % (rps, concurrency, need, "".join(rows)))
+
+
+def ramp_cpu_lag_note_html(ramp, min_readings=3):
+    """Kubernetes only: a step's CPU figure lags the load, and steps with few readings are the least reliable."""
+    steps = [s for s in ramp if s.get("node_cpu_avg") is not None]
+    if not steps:
+        return ""
+    thin = [s["concurrency"] for s in steps if (s.get("node_cpu_samples") or 0) < min_readings]
+    text = ("<p><i>Each Kubernetes CPU reading averages pod usage over the previous 15 s or so, so the first reading in a step "
+            "includes the load of the step before it. When load rises from step to step, a step's CPU can be understated, "
+            "most at the first steps where CPU is climbing.")
+    if thin:
+        text += (" Fewer than %d readings in the step%s at concurrency %s, so treat %s as approximate; a longer "
+                 "<b>Ramp step duration</b> (60 s) gives more." % (min_readings, "" if len(thin) == 1 else "s",
+                                                                    ", ".join(str(c) for c in thin),
+                                                                    "it" if len(thin) == 1 else "them"))
+    return text + "</i></p>"
 
 
 def ramp_no_cpu_note_html(missing, step_s):
@@ -454,8 +477,11 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
     if has_gen:
         head.append("Load generator CPU" + (" (%s)" % gen_unit if gen_unit else ""))
     has_node = any(s.get("node_cpu_avg") is not None for s in ramp)
+    has_readings = any("node_cpu_samples" in s for s in ramp)
     if has_node:
         head.append("API node CPU (measured)")
+    if has_readings:
+        head.append("CPU readings")
     head.append("Note")
     th = "".join("<th>%s</th>" % h for h in head)
     rows = ""
@@ -472,6 +498,8 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
             cells.append("n/a" if s.get("gen_cpu_pct") is None else "%.0f%%" % s["gen_cpu_pct"])
         if has_node:
             cells.append("n/a" if s.get("node_cpu_avg") is None else "%.0f%% (peak %.0f%%)" % (s["node_cpu_avg"], s["node_cpu_peak"]))
+        if has_readings:
+            cells.append(str(s.get("node_cpu_samples") or 0))
         cells.append(note)
         rows += "<tr%s>%s</tr>" % (style, "".join('<td style="white-space:nowrap">%s</td>' % c for c in cells))
     return "<table border='1' cellpadding='4'><tr>%s</tr>%s</table>" % (th, rows)

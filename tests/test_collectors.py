@@ -326,3 +326,12 @@ def test_k8s_limits_text():
     c._limits = {"a": (1.0, 0.0), "b": (1.0, 0.0), "c": (2.0, 0.0)}
     t = c.limits_text()
     assert "3 pods" in t and "differs between pods" in t and "CPU 1 core," in t.replace(";", ",")
+
+
+AB_NO_KA = "Complete requests:      5000\nFailed requests:        0\nKeep-Alive requests:    0\n"
+
+
+def test_parse_ab_keepalive():
+    assert bc.parse_ab_keepalive(AB_NO_KA) == (0, 5000)
+    assert bc.parse_ab_keepalive("Complete requests: 100\nKeep-Alive requests:    97\n") == (97, 100)
+    assert bc.parse_ab_keepalive("Complete requests: 100\n") is None

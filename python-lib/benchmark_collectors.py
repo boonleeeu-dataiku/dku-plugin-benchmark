@@ -350,6 +350,15 @@ def parse_ab_text(text):
             "failed": n_failed, "non_2xx": n_non2xx}
 
 
+def parse_ab_keepalive(text):
+    """(keep-alive requests, complete requests) from Apache Bench text output, or None if either line is missing.
+    ab -k sends HTTP/1.0 requests, so a server that cannot keep an HTTP/1.0 connection open (for example one that
+    answers without a Content-Length) makes ab report 0 keep-alive requests."""
+    ka = re.search(r"Keep-Alive requests:\s+(\d+)", text)
+    total = re.search(r"Complete requests:\s+(\d+)", text)
+    return (int(ka.group(1)), int(total.group(1))) if ka and total else None
+
+
 def parse_ab_details(text):
     """Percentiles (p50/p95/p99, whole ms) and request count from Apache Bench text output."""
     pct = {int(p): float(v) for p, v in re.findall(r"^\s*(\d+)%\s+(\d+)", text, flags=re.M)}
