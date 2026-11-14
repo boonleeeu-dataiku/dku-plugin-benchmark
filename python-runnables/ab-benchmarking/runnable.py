@@ -332,7 +332,9 @@ class MyRunnable(Runnable):
             else:
                 main = dict(bc.parse_ab_text(text_output), **bc.parse_ab_details(text_output))
             node_cpu = None
-            cpu = [x['cpu_pct'] for col in collectors for x in col.samples if ab_start <= x['t'] <= ab_end]
+            skip = bc.K8S_METRICS_WINDOW_S if self.config.get('collector') == 'kubernetes' else 0.0
+            cpu = [x['cpu_pct'] for x in bc.readings_in_run([x for col in collectors for x in col.samples],
+                                                           ab_start, ab_end, skip)[0]]
             if len(cpu) >= 2:   # one reading is not representative of a short run (same rule as the utilization table)
                 node_cpu = {"avg": sum(cpu) / len(cpu), "peak": max(cpu)}
             lines = br.single_run_lines(main, target_ms, target_pct, concurrency, bool(target_rate), target_rate, repeat,
@@ -393,19 +395,17 @@ class MyRunnable(Runnable):
             return "reused (keep-alive)"
         reused, total = ka
         if reused == 0:
-            return ("keep-alive requested, but ab reported 0 keep-alive requests: every request opened a new connection "
-                    "(the server closed each one)")
+            return "keep-alive requested, but ab reported 0 keep-alive requests, so every request used a new connection"
         if reused < total * 0.9:
             return "keep-alive requested; ab reused connections for %d of %d requests" % (reused, total)
         return "reused (keep-alive)"
 
     @staticmethod
     def _new_connections(keep_alive, generator, ab_text):
-        """True when (nearly) every request opens a new connection: keep-alive off, or ab's keep-alive did not work."""
-        if not keep_alive:
-            return True
-        ka = MyRunnable._ab_keepalive(generator, ab_text)
-        return bool(ka and ka[0] < ka[1] * 0.1)
+        """True when the generator itself closes a connection per request (the Python generator without keep-alive), so
+        its ports sit in TIME_WAIT and can run out. Not for ab: it sends HTTP/1.0 and the server closes first (a 170,000
+        request ab run with no connection reuse ran at a steady rate), and vegeta is untested."""
+        return generator == 'python' and not keep_alive
 
     @staticmethod
     def _ab_keepalive(generator, ab_text):
@@ -602,6 +602,11 @@ class MyRunnable(Runnable):
                                                     main_p50, main_gen_cpu, readings, new_conn)
             if in_run:
                 kube = self.config.get('collector') == 'kubernetes'
+                skipped = 0
+                if kube:   # leave out readings whose window began before the run, if enough readings remain
+                    steady = window[window.t >= ab_start + bc.K8S_METRICS_WINDOW_S]
+                    if len(steady) < len(window) and int(steady.groupby('node').size().max() or 0) >= 2:
+                        skipped, window = len(window) - len(steady), steady
                 summary = window.groupby('node').agg(avg_cpu=('cpu_pct', 'mean'), peak_cpu=('cpu_pct', 'max'),
                                                      avg_mem_mb=('mem_used_mb', 'mean'), peak_mem_mb=('mem_used_mb', 'max'),
                                                      samples=('t', 'count')).round(1)
@@ -619,9 +624,14 @@ class MyRunnable(Runnable):
                                  if cores_k else
                                  "The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
                                  "not a share of a limit.")
-                    notes.append("Each reading averages usage over metrics-server's window (about 15 s), so a reading near the "
-                                 "start of the run includes idle time before it and the average can be understated; the peak is "
-                                 "the better figure.")
+                    if skipped:
+                        notes.append("Average and peak leave out the first %d reading%s of the run: each reading averages usage over "
+                                     "metrics-server's window (about 15 s), so one near the start covers time before the load and "
+                                     "mostly shows idle." % (skipped, "" if skipped == 1 else "s"))
+                    else:
+                        notes.append("Each reading averages usage over metrics-server's window (about 15 s), so a reading near the "
+                                     "start of the run includes idle time before it and the average can be understated; the peak "
+                                     "is the better figure.")
                 for n in notes:
                     html += "<p><i>%s</i></p>" % n
             if in_run or ramp:   # a chart with no reading in the run (and no ramp steps) would be empty
@@ -666,6 +676,8 @@ class MyRunnable(Runnable):
             html += "<h3>Ramp results (measured from outside the node)</h3>"
             html += br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
             html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
+            if generator == 'ab':
+                html += br.ramp_ab_cap_note_html(ramp, max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S)))
             if self.config.get('collector') == 'kubernetes':
                 html += br.ramp_cpu_lag_note_html(ramp)
                 html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],

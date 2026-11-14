@@ -490,6 +490,20 @@ def analyze_past_knee(steps, knee):
             "drop_pct": 100.0 * (1 - worst["rps"] / peak), "erratic": erratic}
 
 
+K8S_METRICS_WINDOW_S = 15   # metrics-server readings average about this long before their timestamp
+
+
+def readings_in_run(samples, t_start, t_end, skip_s=0.0, min_keep=2):
+    """Collector samples inside [t_start, t_end] -> (readings, skipped). With skip_s, readings in the first skip_s seconds
+    are left out (their averaging window began before the run, so they mostly show idle time), but only when at least
+    min_keep readings remain; otherwise all are kept and skipped is 0."""
+    inside = [x for x in samples if t_start <= x["t"] <= t_end and x.get("cpu_pct") is not None]
+    steady = [x for x in inside if x["t"] >= t_start + skip_s]
+    if skip_s and len(steady) >= min_keep and len(steady) < len(inside):
+        return steady, len(inside) - len(steady)
+    return inside, 0
+
+
 def step_node_cpu(samples, t_start, t_end):
     """Measured node CPU during one ramp step: dict(avg, peak, samples) or None. With several nodes, the busiest
     node's average is reported. samples: collector samples (t, node, cpu_pct)."""

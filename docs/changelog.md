@@ -2,6 +2,13 @@
 
 # Changelog
 
+## 0.7.26
+- Apache Bench keep-alive wording: Test conditions now say only what ab reported (0 keep-alive requests, so every request used a new connection), without saying which side closed the connections.
+- The port-exhaustion warning in the run-length note now applies only to the Python generator without keep-alive, where the collapse was measured. It no longer appears for Apache Bench: a 170,000-request ab run with no connection reuse ran at a steady rate (the server closes first with HTTP/1.0, so the ports are freed on the generator host). Vegeta is untested, so it is left out.
+- An Apache Bench ramp now says which steps ended early: ab stops a timed run after 50,000 requests, so fast steps are shorter than the Ramp step duration set and get fewer CPU readings.
+
+- Kubernetes CPU average: readings from the first 15 s of the main run are left out of the average, peak and the "node was saturated" check when at least 2 readings remain, because they average a window that began before the load. The same load no longer gets a lower average (and no "saturated" line) just because a reading landed early. The note under the table says how many were left out.
+
 ## 0.7.25
 - New-connection runs: when connections are not reused (keep-alive off, or Apache Bench's keep-alive did not work) and the recommended 60 s run would open more than about 25,000 connections, the run-length note no longer recommends a Requests figure. It warns that the generator host will run out of ephemeral ports (TIME_WAIT) and throughput will collapse, and points to the Python generator with Reuse connections on. The Apache Bench keep-alive warning says "all" instead of "most" when no connection was reused.
 - Untested against a real cluster so far, apart from the report text.

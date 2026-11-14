@@ -335,3 +335,13 @@ def test_parse_ab_keepalive():
     assert bc.parse_ab_keepalive(AB_NO_KA) == (0, 5000)
     assert bc.parse_ab_keepalive("Complete requests: 100\nKeep-Alive requests:    97\n") == (97, 100)
     assert bc.parse_ab_keepalive("Complete requests: 100\n") is None
+
+
+def test_readings_in_run_skips_first_window_only_when_enough_remain():
+    s = [{"t": t, "cpu_pct": v} for t, v in [(-5, 0), (6, 17), (24, 99), (43, 99.5), (55, 99.4), (80, 30)]]
+    r, skipped = bc.readings_in_run(s, 4, 73, skip_s=15)
+    assert [x["t"] for x in r] == [24, 43, 55] and skipped == 1
+    r, skipped = bc.readings_in_run(s, 4, 73, skip_s=0)      # no skipping asked for
+    assert len(r) == 4 and skipped == 0
+    r, skipped = bc.readings_in_run(s, 4, 30, skip_s=15)     # only one reading left after skipping: keep all
+    assert [x["t"] for x in r] == [6, 24] and skipped == 0
