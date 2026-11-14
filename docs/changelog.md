@@ -2,6 +2,13 @@
 
 # Changelog
 
+## 0.7.20
+- Test conditions now state the Test mode (black-box, SSH or Kubernetes).
+- The API node utilization table has units in its column headers and calls the first column "Pod" (Kubernetes) or "Host" (SSH) instead of "node".
+- The utilization table now says when a row rests on fewer than 3 samples, and, for Kubernetes, when the pods have no CPU limit or request (CPU is then cores used x 100).
+- Report guide wording: "p95 = 95 of every 100 requests".
+- Untested against a real cluster so far, apart from the report text.
+
 ## 0.7.19
 - API key is now behind a "Use an API key" checkbox (off by default); the key box appears when ticked. Saved configs that already had a key keep using it.
 - Verify SSL certificate is now off by default (tick to verify), with a shorter description. The "verification is off" log line is informational and no longer shown for Apache Bench.

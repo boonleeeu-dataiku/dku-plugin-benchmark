@@ -333,6 +333,7 @@ class MyRunnable(Runnable):
             ("Date (UTC)", time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())),
             ("Plugin version", self._plugin_version()),
             ("Target", req_url),
+            ("Test mode", self._test_mode_text()),
             ("Load generator", {"python": "Python (asyncio)", "vegeta": "vegeta", "ab": "Apache Bench"}.get(generator, generator)),
             ("Load generator host", "%s (%s CPU cores)" % (platform.node(), os.cpu_count())),
             ("Load generator usage (main run)", self._generator_usage_text(
@@ -362,6 +363,15 @@ class MyRunnable(Runnable):
         repeat_html = br.repeat_table_html(repeat["runs"], target_rate, concurrency) if repeat else ""
         return (summary_html + report_html + repeat_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c)) if cap else br.no_peak_note_html(repeats))) + util_html
                 + br.legend_html(open_loop) + br.conditions_html(conditions))
+
+    def _test_mode_text(self):
+        mode = self.config.get('collector', 'none')
+        if mode == 'ssh':
+            return "SSH (API node CPU and memory read from %s)" % (self.config.get('ssh_hosts') or "the configured hosts")
+        if mode == 'kubernetes':
+            return "Kubernetes (pod CPU and memory from metrics-server; namespace %s, selector %s)" % (
+                self.config.get('k8s_namespace') or 'default', self.config.get('k8s_selector') or '(none)')
+        return "Black-box (no access to the API node)"
 
     @staticmethod
     def _plugin_version():
@@ -535,11 +545,23 @@ class MyRunnable(Runnable):
                 window = df
                 errors.append("No samples inside the benchmark window (sampling interval longer than the run?); "
                               "summary uses the full collection period.")
+            kube = self.config.get('collector') == 'kubernetes'
             summary = window.groupby('node').agg(avg_cpu=('cpu_pct', 'mean'), peak_cpu=('cpu_pct', 'max'),
                                                  avg_mem_mb=('mem_used_mb', 'mean'), peak_mem_mb=('mem_used_mb', 'max'),
                                                  samples=('t', 'count')).round(1)
+            summary.columns = ["Avg CPU (%)", "Peak CPU (%)", "Avg memory (MiB)", "Peak memory (MiB)", "Samples"]
+            summary.index.name = "Pod" if kube else "Host"
             html += "<h3>API node utilization (measured: %s)</h3>" % self.config.get('collector')
             html += summary.to_html()
+            notes = []
+            if int(summary["Samples"].min()) < 3:
+                notes.append("Some rows rest on fewer than 3 samples, so average and peak are not meaningful (a Kubernetes "
+                             "sample appears only about every 15 s). Use a longer run.")
+            if kube and not any(getattr(col, 'cores', None) for col in collectors):
+                notes.append("The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
+                             "not a share of a limit.")
+            for n in notes:
+                html += "<p><i>%s</i></p>" % n
             fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(8, 6))
             for node, g in df.groupby('node'):
                 ax1.plot(g.t, g.cpu_pct, label=node)

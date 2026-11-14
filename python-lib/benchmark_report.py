@@ -531,7 +531,7 @@ def legend_html(open_loop=False):
             "<li><b>Concurrent requests (concurrency)</b>: how many requests are in flight at the same time. In closed-loop "
             "runs (and the ramp) each simulated client sends a request, waits for the answer, then sends the next.</li>"
             "<li><b>Requests/s</b>: how many answers the node returns per second.</li>"
-            "<li><b>p50 / p95 / p99</b>: response time that 50%, 95% or 99% of requests beat. p95 = 95 of 100 requests were "
+            "<li><b>p50 / p95 / p99</b>: response time that 50%, 95% or 99% of requests beat. p95 = 95 of every 100 requests were "
             "at least that fast. Use p95/p99 for what users feel in the worst cases.</li>"
             "<li><b>Peak</b>: the tested concurrency with the highest throughput.</li>"
             "<li><b>Recommended</b>: the lowest concurrency reaching " + _pct_text(RECOMMEND_FRACTION) + " of the peak. "
