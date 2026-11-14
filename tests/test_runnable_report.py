@@ -64,3 +64,56 @@ def test_ab_with_kubernetes_is_rejected():
     r.project_key = None
     with pytest.raises(Exception, match="not supported with Kubernetes"):
         r.run(lambda *_: None)
+
+
+class _FailingCollector(bc.Collector):
+    """Collector that cannot start (fail_at='start') or that fails while the first load runs (fail_at='run')."""
+    def __init__(self, fail_at):
+        bc.Collector.__init__(self, interval=0.05)
+        self.label, self.fail_at = "stub:host", fail_at
+
+    def _open(self):
+        if self.fail_at == "start":
+            raise ValueError("Name or service not known")
+
+    def _poll(self):
+        pass
+
+
+def _run_config(**extra):
+    cfg = {"url": "http://127.0.0.1:9", "service": "s", "endpoint": "e", "endpoint_type": "prediction",
+           "post_variables": "{}", "num_requests": 10, "concurrency": 2, "load_generator": "python",
+           "collector": "kubernetes", "infer_utilization": True, "ramp_step_seconds": 1}
+    cfg.update(extra)
+    return cfg
+
+
+def test_collector_that_cannot_start_stops_the_run_before_any_load(monkeypatch):
+    sent = []
+    monkeypatch.setattr(runnable.lg if hasattr(runnable, "lg") else __import__("benchmark_loadgen"), "run_load",
+                        lambda *a, **k: sent.append(a) or {})
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config, r.project_key = _run_config(), None
+    r._build_collectors = lambda bc_: [_FailingCollector("start")]
+    with pytest.raises(Exception, match="collector failed.*Name or service not known.*no report"):
+        r.run(lambda *_: None)
+    assert sent == []          # nothing was sent, so no black-box run happened
+
+
+def test_collector_failing_during_the_run_stops_it(monkeypatch):
+    import benchmark_loadgen as lg
+    col = _FailingCollector("run")
+    calls = []
+
+    def fake_run_load(*args, **kwargs):
+        calls.append(args)
+        col._fail("stub:host: 3 readings in a row failed (boom)")   # the collector dies while load is running
+        return {"rps": 100.0, "latency_ms": 5.0, "failed": 0, "total": 100, "percentiles_ms": {50: 5, 95: 6, 99: 7},
+                "generator_cpu_pct": 5.0, "generator_bound": False}
+    monkeypatch.setattr(lg, "run_load", fake_run_load)
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config, r.project_key = _run_config(), None
+    r._build_collectors = lambda bc_: [col]
+    with pytest.raises(Exception, match="collector failed.*readings in a row failed"):
+        r.run(lambda *_: None)
+    assert len(calls) == 1     # stopped after the first (warm-up) step; no further load was sent

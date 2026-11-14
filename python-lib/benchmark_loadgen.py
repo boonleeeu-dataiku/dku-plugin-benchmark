@@ -119,7 +119,7 @@ async def _one_request(session, url, body, headers, records):
                     "ok": ok, "error": error, "body": err_body})
 
 
-async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, duration_s=None, verify_ssl=True):
+async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, duration_s=None, verify_ssl=True, abort=None):
     import aiohttp
 
     headers = {"Content-Type": "application/json"}
@@ -144,9 +144,14 @@ async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, durati
         counter = {"next": 0}
         deadline = (t_start + duration_s) if duration_s else None
 
+        def more():
+            if abort is not None and abort.is_set():   # the macro stops the run (a requested collector failed)
+                return False
+            return (time.perf_counter() < deadline) if deadline else (counter["next"] < n)
+
         async def worker():
             # duration_s: keep sending until the time is up (n ignored); otherwise send exactly n requests
-            while (time.perf_counter() < deadline) if deadline else (counter["next"] < n):
+            while more():
                 counter["next"] += 1
                 await _one_request(session, url, body, headers, records)
 
@@ -157,10 +162,11 @@ async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, durati
 
 
 def run_load(url, body, n, concurrency, api_key=None, timeout_s=60, keep_alive=False, duration_s=None,
-             verify_ssl=True):
+             verify_ssl=True, abort=None):
     """Run the closed-loop load and return the summarize() dict.
 
     duration_s: run for this many seconds instead of n requests.
+    abort: optional threading.Event; when set, the workers stop sending (the caller then discards the result).
 
     keep_alive False (default): a new TCP connection for every request.
     """
@@ -168,7 +174,7 @@ def run_load(url, body, n, concurrency, api_key=None, timeout_s=60, keep_alive=F
     cpu0, t0 = time.process_time(), time.perf_counter()
     try:
         records, wall, lags = loop.run_until_complete(
-            _run(url, body, int(n), concurrency, api_key, timeout_s, keep_alive, duration_s, verify_ssl))
+            _run(url, body, int(n), concurrency, api_key, timeout_s, keep_alive, duration_s, verify_ssl, abort))
     finally:
         loop.close()
     # process_time covers all threads of this process (a background collector adds a little).

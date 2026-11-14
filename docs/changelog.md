@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 0.7.33
+- The test mode you choose is now required, not best effort. If SSH or Kubernetes was selected and its collector cannot start (for example the Kubernetes API host does not resolve, a bad SSH key or host, no pod matches the selector, metrics-server is missing or not permitted), the run stops before any load is sent, with the reason, instead of running as black-box with a warning at the bottom of the report. With several SSH hosts, every host must connect.
+- A collector that stops delivering readings during the run (3 readings in a row fail) also stops the run, and no report is produced. A single failed reading is tolerated and only shown as a warning. The Python generator stops sending as soon as the collector fails; Apache Bench and vegeta stop at the end of the current step or run, because they run as separate processes.
+- Kubernetes: the collector now checks that the metrics API answers when the run starts.
+
 ## 0.7.32
 - SSH test mode with no SSH host set is now rejected before the run starts ("Test mode is SSH but no SSH host is set"). Before, the run went ahead as a black-box run with no node CPU readings while the report still said SSH.
 

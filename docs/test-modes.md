@@ -31,6 +31,10 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 5. Choose "Private key" and give either the key file path (readable by the DSS OS user) or paste the key text. Fill the passphrase only if the key is encrypted. Or choose "Password" and enter it.
 6. Make sure the code env includes `paramiko` (it is in `requirements.txt`; update the code env after installing or upgrading the plugin).
 
+### If the SSH or Kubernetes connection fails
+
+The mode you choose is required. If the collector cannot start (unresolvable Kubernetes API host, wrong SSH key or host, no pod matching the selector, metrics-server missing) the run stops before any load is sent and the error says why; it does not fall back to Black-box. The same happens if the collector fails during the run (3 readings in a row), and no report is produced. Set Test mode to Black-box if you want a run without node access.
+
 ### Kubernetes
 
 Apache Bench is not supported in this mode (the run is rejected). Use the Python generator with Reuse connections, or vegeta.

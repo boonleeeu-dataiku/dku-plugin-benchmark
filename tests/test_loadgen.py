@@ -128,6 +128,14 @@ def test_closed_loop_duration_limited(server):
     assert s["total"] > 10 and s["failed"] == 0
 
 
+def test_abort_event_stops_the_run_early(server):
+    import threading
+    abort = threading.Event()
+    threading.Timer(0.3, abort.set).start()
+    s = lg.run_load(server, "{}", n=0, concurrency=2, duration_s=5, abort=abort)
+    assert s["wall_s"] < 2.0          # a 5 s run stopped soon after the event was set
+
+
 def test_generator_load_flags_saturation():
     low = lg.generator_load(0.3, 1.0)
     assert abs(low["generator_cpu_pct"] - 30.0) < 1e-9 and not low["generator_bound"]

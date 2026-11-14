@@ -373,3 +373,44 @@ def test_analyze_capacity_leaves_stalled_steps_out():
     assert cap["peak"]["concurrency"] == 4 and cap["degraded_at"] is None and cap["max_safe"] is None
     assert cap["highest_tested"] == 4
     assert cap["labels"][8] == "stalled (node not busy)" and cap["labels"][16] == "stalled (node not busy)"
+
+
+class _Stub(bc.Collector):
+    """Collector whose open/poll behaviour is scripted, to test failure handling without a cluster or SSH host."""
+    def __init__(self, open_error=None, poll_results=()):
+        bc.Collector.__init__(self, interval=0.01)
+        self.label = "stub"
+        self._open_error, self._results = open_error, list(poll_results)
+
+    def _open(self):
+        if self._open_error:
+            raise ValueError(self._open_error)
+
+    def _poll(self):
+        r = self._results.pop(0) if self._results else "ok"
+        if r == "fail":
+            raise RuntimeError("boom")
+        self._add("n", 10.0, 1.0, 2.0)
+
+
+def test_collector_start_failure_is_marked_failed_and_calls_back():
+    seen = []
+    c = _Stub(open_error="cannot resolve host")
+    c.on_fail = seen.append
+    c.start()
+    assert c.failed and "could not start" in c.failed and "cannot resolve host" in c.failed
+    assert seen == [c.failed] and c.errors
+
+
+def test_collector_tolerates_one_failed_reading_but_not_a_streak():
+    import time
+    ok = _Stub(poll_results=["fail", "ok", "fail", "ok", "ok"])
+    ok.start()
+    time.sleep(0.3)
+    ok.stop()
+    assert ok.failed is None and ok.samples            # isolated failures are only warnings
+    bad = _Stub(poll_results=["fail"] * bc.MAX_POLL_FAILURES)
+    bad.start()
+    time.sleep(0.3)
+    bad.stop()
+    assert bad.failed and "readings in a row failed" in bad.failed

@@ -69,6 +69,9 @@ def parse_mem_quantity_mb(q):
 # Collector base
 # --------------------------------------------------------------------------
 
+MAX_POLL_FAILURES = 3   # consecutive failed readings after which a collector counts as failed and the run is stopped
+
+
 class Collector(object):
     """Polls in a background thread. Rows: dict(t, node, cpu_pct, mem_used_mb, mem_total_mb)."""
 
@@ -78,6 +81,8 @@ class Collector(object):
         self.errors = []
         self.cores = None
         self.label = "collector"
+        self.failed = None      # reason text once the collector can no longer deliver readings (the run is then stopped)
+        self.on_fail = None     # optional callback(reason), called from the collector thread when it fails
         self._stop = threading.Event()
         self._thread = None
         self._t0 = None
@@ -92,25 +97,41 @@ class Collector(object):
     def _close(self):
         pass
 
+    def _fail(self, reason):
+        if self.failed is None:
+            self.failed = reason
+            if self.on_fail:
+                self.on_fail(reason)
+
     def start(self, t0=None):
+        """Open the connection and start polling. A start failure is recorded in errors and in failed; the caller
+        (the macro) stops the run when a requested collector failed, so a run never silently becomes black-box."""
         self._t0 = t0 if t0 is not None else time.time()
         try:
             self._open()
-        except Exception as e:  # degrade gracefully
-            self.errors.append("%s: could not start (%s)" % (self.label, e))
-            logger.warning("%s: could not start (%s)", self.label, e)
+        except Exception as e:
+            msg = "%s: could not start (%s)" % (self.label, e)
+            self.errors.append(msg)
+            logger.warning(msg)
+            self._fail(msg)
             return
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
 
     def _loop(self):
+        in_a_row = 0
         while not self._stop.is_set():
             try:
                 self._poll()
+                in_a_row = 0
             except Exception as e:
                 msg = "%s: sample failed (%s)" % (self.label, e)
                 if msg not in self.errors:
                     self.errors.append(msg)
+                in_a_row += 1
+                if in_a_row >= MAX_POLL_FAILURES:   # one hiccup is tolerated, a streak is a failed collector
+                    self._fail("%s: %d readings in a row failed (%s)" % (self.label, in_a_row, e))
+                    return
             self._stop.wait(self.interval)
 
     def stop(self):
@@ -287,6 +308,9 @@ class K8sCollector(Collector):
         pods = core.list_namespaced_pod(self.namespace, label_selector=self.selector).items
         if not pods:
             raise ValueError("no pods match selector %r in namespace %r" % (self.selector, self.namespace))
+        # metrics-server missing or not permitted would otherwise only show up as readings that never arrive
+        self._custom.list_namespaced_custom_object("metrics.k8s.io", "v1beta1", self.namespace, "pods",
+                                                   label_selector=self.selector)
         for pod in pods:
             cpu_lim = mem_lim = 0.0
             for c in pod.spec.containers:

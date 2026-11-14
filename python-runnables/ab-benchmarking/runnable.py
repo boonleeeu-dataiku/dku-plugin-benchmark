@@ -38,6 +38,7 @@ class MyRunnable(Runnable):
         import base64
         import shutil
         import time
+        import threading
         import benchmark_collectors as bc
         import benchmark_loadgen as lg
         import benchmark_report as br
@@ -162,25 +163,44 @@ class MyRunnable(Runnable):
         else:
             call_desc = " ".join(ab_args)
 
+        abort = threading.Event()   # set when a collector fails; the Python generator then stops sending
+
         def run_generator(n, c, rate, duration_s=None):
             if generator == 'vegeta':
                 return lg.run_vegeta(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, cwd, vegeta_path,
                                       ramp_seconds=duration_s or 3, keep_alive=keep_alive, verify_ssl=verify_ssl)
-            return lg.run_load(req_url, json.dumps(data), n, c, api_key, timeout_s, keep_alive, duration_s, verify_ssl)
+            return lg.run_load(req_url, json.dumps(data), n, c, api_key, timeout_s, keep_alive, duration_s, verify_ssl, abort)
 
         # Start the agentless collectors (if any) before the ramp, so they cover the ramp steps and the main run
         collectors = self._build_collectors(bc)
         t0 = time.time()
         for col in collectors:
+            col.on_fail = lambda reason: abort.set()
             col.start(t0)
+
+        def check_collectors():
+            """The test mode was chosen on purpose, so a collector that cannot start or stops delivering readings stops
+            the run (no silent black-box run, no report that claims measurements it does not have)."""
+            failed = [col.failed for col in collectors if col.failed]
+            if failed:
+                for col in collectors:
+                    col.stop()
+                raise Exception("Test mode is %s but its collector failed: %s. The run was stopped and no report was "
+                                "produced. Fix the connection and run again, or set Test mode to Black-box."
+                                % (self.config.get('collector'), "; ".join(failed)))
+
+        check_collectors()   # fails fast: nothing has been sent yet
         baseline = 3 if collectors else 0
         time.sleep(baseline)
+        check_collectors()
 
         def ramp_step(c, seconds):
             """One ramp step, stamped with its start and end (seconds since t0) so node CPU can be averaged per step."""
+            check_collectors()
             t_start = time.time() - t0
             step = ramp_step_inner(c, seconds)
             step['t_start'], step['t_end'] = t_start, time.time() - t0
+            check_collectors()   # a step cut short by a failed collector is discarded with the run
             return step
 
         def ramp_step_inner(c, seconds):
@@ -232,9 +252,11 @@ class MyRunnable(Runnable):
             ab_end = time.time() - t0
             # metrics-server publishes a reading up to about 15 s after the window it covers, so keep collecting a little
             # longer for Kubernetes or the last window of the run is never seen
-            time.sleep(K8S_POST_RUN_WAIT_S if self.config.get('collector') == 'kubernetes' else baseline)
+            if not abort.is_set():
+                time.sleep(K8S_POST_RUN_WAIT_S if self.config.get('collector') == 'kubernetes' else baseline)
             for col in collectors:
                 col.stop()
+        check_collectors()   # a collector that failed during the main run
 
         node_cpu_by_c = {}
         for step in ramp:
