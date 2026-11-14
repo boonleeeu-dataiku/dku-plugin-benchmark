@@ -364,8 +364,12 @@ def estimate_rps(rps, used_c, c, p50_ms=None, gen_cpu_pct=None):
     return est, False
 
 
+EPHEMERAL_PORTS = 28000          # default Linux range (32768-60999)
+NEW_CONN_BUDGET = 25000          # new connections a generator host can open in about 60 s (ports stay in TIME_WAIT for ~60 s)
+
+
 def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_requests=True, p50_ms=None,
-                             gen_cpu_pct=None, readings=0):
+                             gen_cpu_pct=None, readings=0, new_conn=False):
     """Shown in place of the utilization table when fewer than 2 collector readings fell inside the main run."""
     need = UTIL_MIN_RUN_S.get(collector, 60)
     if readings:
@@ -378,6 +382,15 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
                     run_s, UTIL_REFRESH_TEXT.get(collector, "the collector samples slowly")))
     html = ('<h3>API node utilization (%s)</h3><p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">%s '
             'Make the main run last <b>at least %d s</b>' % (collector, GREY, head, need))
+    if new_conn and rps and rps * need > NEW_CONN_BUDGET:
+        return (html + ", <b>but not as it is set up</b>: at about %.0f requests/s, %d s means about %d new connections. A load "
+                "generator host has roughly %d ephemeral ports and a closed connection keeps its port for about 60 s "
+                "(TIME_WAIT), so it runs out of ports after 10-15 s and throughput collapses (in testing, it fell by more "
+                "than half, with multi-second outliers). Use the <b>Python</b> load generator with "
+                "<b>Reuse connections (keep-alive)</b> on, then size the run from that run's report. Without connection "
+                "reuse, a %d s run is only possible up to about %d requests/s (about %d requests).</p>" % (
+                    rps, need, round(rps * need, -3), EPHEMERAL_PORTS, need, NEW_CONN_BUDGET // need,
+                    NEW_CONN_BUDGET // 1000 * 1000))
     if not by_requests or not rps or not concurrency:
         return html + " (<b>Run length (s)</b> for vegeta).</p>"
     rows = []

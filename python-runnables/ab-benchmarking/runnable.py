@@ -277,11 +277,11 @@ class MyRunnable(Runnable):
             ka = bc.parse_ab_keepalive(text_output) if keep_alive else None
             if ka and ka[0] < ka[1] * 0.9:
                 report_html += ("<p><b>Warning: connections were not reused.</b> Keep-alive was on (ab -k), but ab reported %d "
-                                "keep-alive requests out of %d, so most requests opened a new connection. ab speaks HTTP/1.0, "
+                                "keep-alive requests out of %d, so %s requests opened a new connection. ab speaks HTTP/1.0, "
                                 "which a server can only keep open when its response has a Content-Length; a chunked or "
                                 "streamed response is closed after each request. Results include connection setup. "
                                 "Use the Python load generator, which speaks HTTP/1.1, to measure with reused "
-                                "connections.</p>" % ka)
+                                "connections.</p>" % (ka[0], ka[1], "all" if ka[0] == 0 else "most"))
             if ab_gen and ab_gen['generator_bound']:
                 report_html += ("<p><b>Warning: generator-bound.</b> Apache Bench used %.0f%% of one core (it is "
                                 "single-threaded), so throughput may be capped by ab and latencies include client-side "
@@ -375,7 +375,8 @@ class MyRunnable(Runnable):
             main_p50 = None if use_python else bc.parse_ab_details(text_output).get('p50')
             main_gen_cpu = (ab_gen or {}).get('generator_cpu_pct')
         util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c,
-                                           main_rps, generator != 'vegeta', main_p50, main_gen_cpu)
+                                           main_rps, generator != 'vegeta', main_p50, main_gen_cpu,
+                                           self._new_connections(keep_alive, generator, text_output if generator == 'ab' else None))
 
         # Return HTML: answer first, then the details
         repeat_html = br.repeat_table_html(repeat["runs"], target_rate, concurrency) if repeat else ""
@@ -397,6 +398,14 @@ class MyRunnable(Runnable):
         if reused < total * 0.9:
             return "keep-alive requested; ab reused connections for %d of %d requests" % (reused, total)
         return "reused (keep-alive)"
+
+    @staticmethod
+    def _new_connections(keep_alive, generator, ab_text):
+        """True when (nearly) every request opens a new connection: keep-alive off, or ab's keep-alive did not work."""
+        if not keep_alive:
+            return True
+        ka = MyRunnable._ab_keepalive(generator, ab_text)
+        return bool(ka and ka[0] < ka[1] * 0.1)
 
     @staticmethod
     def _ab_keepalive(generator, ab_text):
@@ -568,7 +577,7 @@ class MyRunnable(Runnable):
         return []
 
     def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c=None,
-                          main_rps=None, by_requests=True, main_p50=None, main_gen_cpu=None):
+                          main_rps=None, by_requests=True, main_p50=None, main_gen_cpu=None, new_conn=False):
         import io
         import os
         import base64
@@ -580,7 +589,8 @@ class MyRunnable(Runnable):
         samples = [s for col in collectors for s in col.samples]
         if collectors and not errors and not samples:
             import benchmark_report as br
-            html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests, main_p50, main_gen_cpu)
+            html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests, main_p50, main_gen_cpu,
+                                                0, new_conn)
         if samples:
             df = pd.DataFrame(samples)
             window = df[(df.t >= ab_start) & (df.t <= ab_end)]
@@ -589,7 +599,7 @@ class MyRunnable(Runnable):
             if not in_run:
                 import benchmark_report as br
                 html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests,
-                                                    main_p50, main_gen_cpu, readings)
+                                                    main_p50, main_gen_cpu, readings, new_conn)
             if in_run:
                 kube = self.config.get('collector') == 'kubernetes'
                 summary = window.groupby('node').agg(avg_cpu=('cpu_pct', 'mean'), peak_cpu=('cpu_pct', 'max'),

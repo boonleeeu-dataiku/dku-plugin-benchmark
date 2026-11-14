@@ -323,3 +323,13 @@ def test_no_utilization_note_single_reading_wording():
     assert "Only 1 CPU/memory reading" in one and "not enough" in one and "at least 60 s" in one and "150000" in one
     none = br.no_utilization_note_html("kubernetes", 2.0, 2496, 32, True, 5, 7)
     assert "No CPU or memory reading was taken" in none and "Only" not in none
+
+
+def test_no_utilization_note_warns_about_ports_for_new_connections():
+    h = br.no_utilization_note_html("kubernetes", 2.0, 2484, 32, True, 5, 6, new_conn=True)
+    assert "but not as it is set up" in h and "ephemeral ports" in h and "Reuse connections" in h
+    assert "<table" not in h and "149000" in h and "up to about 416 requests/s" in h
+    # slow enough that 60 s fits the port budget: keep the Requests table
+    assert "<table" in br.no_utilization_note_html("kubernetes", 2.0, 300, 8, True, 5, 6, new_conn=True)
+    # connections reused: the table stays
+    assert "<table" in br.no_utilization_note_html("kubernetes", 2.0, 2484, 32, True, 5, 6, new_conn=False)

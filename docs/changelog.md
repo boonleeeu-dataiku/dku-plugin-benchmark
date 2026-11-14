@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 0.7.25
+- New-connection runs: when connections are not reused (keep-alive off, or Apache Bench's keep-alive did not work) and the recommended 60 s run would open more than about 25,000 connections, the run-length note no longer recommends a Requests figure. It warns that the generator host will run out of ephemeral ports (TIME_WAIT) and throughput will collapse, and points to the Python generator with Reuse connections on. The Apache Bench keep-alive warning says "all" instead of "most" when no connection was reused.
+- Untested against a real cluster so far, apart from the report text.
+
 ## 0.7.24
 - The ramp table has a "CPU readings" column (how many collector readings fell inside each step) when the node CPU is measured.
 - A Kubernetes ramp now notes that a step's CPU lags the load (each metrics-server reading averages the previous ~15 s, so the first reading in a step includes the step before) and names steps with fewer than 3 readings as approximate.
