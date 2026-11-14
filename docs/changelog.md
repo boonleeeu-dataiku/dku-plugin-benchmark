@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 0.7.30
+- The new-connection port warning is now conditional. It says the generator host may run out of ephemeral ports only if the generator closes connections first, shows how to check (`ss -s`, `timewait` count), and no longer withholds the Requests table. In testing against a non-Kubernetes endpoint, 5,000 requests with a new connection each left `timewait` at 266, so the server closed first and no ports were held.
+- Without node CPU readings (black-box), the report no longer says the node is overloaded: the main-run note and the Degraded definition say the cause (CPU overload, or a connection or queue limit) cannot be told. With SSH or Kubernetes readings the overload wording stays.
+- The safe-ceiling line now says "Keep real traffic at or below N concurrent requests", and the recommended-concurrency line says throughput fell at higher concurrency instead of "makes things worse".
+
 ## 0.7.29
 - Apache Bench is not supported with Kubernetes test mode: the form shows a warning when both are selected and the run is rejected before it starts, saying to use the Python generator (with Reuse connections) or vegeta. Apache Bench still works with Black-box and SSH.
 - Removed the Apache Bench ramp note about steps ending at 50,000 requests (it only mattered for the metrics-server CPU readings in Kubernetes mode).

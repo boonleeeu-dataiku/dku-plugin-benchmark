@@ -65,8 +65,10 @@ class MyRunnable(Runnable):
         use_python = generator in ('python', 'vegeta')  # generators returning a lg.summarize() dict
 
         if generator == 'ab' and self.config.get('collector') == 'kubernetes':
-            raise Exception("Apache Bench (ab) is not supported with Kubernetes test mode. Choose the Python (asyncio) "
-                            "generator with Reuse connections, or vegeta, as the load generator.")
+            raise Exception("Apache Bench (ab) is not supported with Kubernetes test mode: ab sends HTTP/1.0 and could not "
+                            "reuse connections against the API pod, it stops a timed ramp step after 50,000 requests (too few "
+                            "metrics-server CPU readings per step), and its ramps stalled in testing for a cause that was not "
+                            "found. Choose the Python (asyncio) generator with Reuse connections, or vegeta, as the load generator.")
 
         # Prerequisites: apache bench installed on your machine (only for the ab generator)
         if generator == 'ab' and shutil.which("ab") is None:
@@ -394,7 +396,7 @@ class MyRunnable(Runnable):
 
         # Return HTML: answer first, then the details
         repeat_html = br.repeat_table_html(repeat["runs"], target_rate, concurrency) if repeat else ""
-        return (summary_html + report_html + repeat_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c, main_rps)) if cap else br.no_peak_note_html(repeats))) + util_html
+        return (summary_html + report_html + repeat_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c, main_rps, bool(ramp) and any(st.get('node_cpu_avg') is not None for st in ramp))) if cap else br.no_peak_note_html(repeats))) + util_html
                 + br.legend_html(open_loop) + br.conditions_html(conditions))
 
     @staticmethod

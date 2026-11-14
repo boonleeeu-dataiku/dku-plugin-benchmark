@@ -21,6 +21,7 @@ def test_summary_states_peak_recommendation_and_ceiling():
     assert "Peak throughput: about 698 requests/s" in t and "8 concurrent requests" in t
     assert "Recommended concurrency: 8" in t
     assert "Safe ceiling (tested): 8 concurrent requests" in t and "At 16 concurrent" in t
+    assert "at or below 8 concurrent requests" in t and "makes things worse" not in t
     assert "not monotonic" in t  # c=16 slow, c=32 better
     assert "<" not in t  # plain text for the log
 
@@ -202,7 +203,7 @@ def test_headroom_collapse_and_measured_cpu_table():
 
 def test_recommended_line_wording_depends_on_collapse():
     collapsed = bc.analyze_capacity(RUN2P)
-    assert "going higher makes things worse" in _text(collapsed, None, {})
+    assert "throughput fell at higher concurrency" in _text(collapsed, None, {})
     flat = bc.analyze_capacity([s for s in RUN2P if s["concurrency"] <= 8])
     assert "going higher only adds waiting" in _text(flat, None, {})
 
@@ -327,12 +328,15 @@ def test_no_utilization_note_single_reading_wording():
 
 def test_no_utilization_note_warns_about_ports_for_new_connections():
     h = br.no_utilization_note_html("kubernetes", 2.0, 2484, 32, True, 5, 6, new_conn=True)
-    assert "but not as it is set up" in h and "ephemeral ports" in h and "Reuse connections" in h
-    assert "<table" not in h and "149000" in h and "up to about 416 requests/s" in h
-    # slow enough that 60 s fits the port budget: keep the Requests table
-    assert "<table" in br.no_utilization_note_html("kubernetes", 2.0, 300, 8, True, 5, 6, new_conn=True)
-    # connections reused: the table stays
-    assert "<table" in br.no_utilization_note_html("kubernetes", 2.0, 2484, 32, True, 5, 6, new_conn=False)
+    # conditional warning: says "possible", gives the ss -s check, and keeps the Requests table
+    assert "Possible port exhaustion" in h and "ephemeral" in h and "ss -s" in h and "Reuse connections" in h
+    assert "<table" in h and "149000" in h and "will collapse" not in h
+    # slow enough that 60 s fits the port budget: no warning
+    slow = br.no_utilization_note_html("kubernetes", 2.0, 300, 8, True, 5, 6, new_conn=True)
+    assert "<table" in slow and "port exhaustion" not in slow
+    # connections reused: no warning
+    reused = br.no_utilization_note_html("kubernetes", 2.0, 2484, 32, True, 5, 6, new_conn=False)
+    assert "<table" in reused and "port exhaustion" not in reused
 
 
 def _stalled_cap():
@@ -357,4 +361,6 @@ def test_main_run_note_flags_ramp_that_missed_the_peak():
     assert "did not find the node" in h and "59%" in h and "overloaded node" not in h
     assert br.main_run_note_html(cap, 32, 1500) == ""          # within 10% of the peak and no safe ceiling
     safe_cap = bc.analyze_capacity(RUN2P)
-    assert "overloaded node" in br.main_run_note_html(safe_cap, 32, 100)   # genuine overload note is unchanged
+    assert "overloaded node" in br.main_run_note_html(safe_cap, 32, 100, cpu_measured=True)
+    blind = br.main_run_note_html(safe_cap, 32, 100)   # black-box: no CPU, so the cause is not claimed
+    assert "overloaded node" not in blind and "cannot be told" in blind

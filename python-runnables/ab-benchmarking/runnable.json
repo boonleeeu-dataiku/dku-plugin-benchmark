@@ -140,7 +140,7 @@
             "name": "sep_ab_k8s",
             "type": "SEPARATOR",
             "label": "Apache Bench is not supported with Kubernetes",
-            "description": "Choose the Python (asyncio) load generator with Reuse connections, or vegeta, or set Test mode to Black-box or SSH. The run is rejected with this combination.",
+            "description": "ab sends HTTP/1.0, so it could not reuse connections against the API pod (0 keep-alive requests). It also stops a timed ramp step after 50,000 requests, so fast steps end early and get too few metrics-server CPU readings (it refreshes only about every 15 s). In testing, ab ramps also stalled while the pod was idle, and the cause was not found. Use the Python (asyncio) generator with Reuse connections, or vegeta, or set Test mode to Black-box or SSH. If you run with this combination, the run is rejected before it starts.",
             "visibilityCondition": "model.collector == 'kubernetes' && model.load_generator == 'ab'"
         },
         {

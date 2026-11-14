@@ -194,7 +194,7 @@ def capacity_lines(cap, inf=None, ctx=None):
     if rec["concurrency"] == peak["concurrency"]:
         lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches %s of the peak "
                             "throughput; %s." % (rec["concurrency"], _pct_text(RECOMMEND_FRACTION),
-                                                 "going higher makes things worse, see the safe ceiling below"
+                                                 "throughput fell at higher concurrency, see the safe ceiling below"
                                                  if cap["degraded_at"] else "going higher only adds waiting")))
     else:
         lines.append(("ok", "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches %s of the peak "
@@ -212,9 +212,11 @@ def capacity_lines(cap, inf=None, ctx=None):
         drop = 100.0 * (1 - deg["rps"] / peak["rps"])
         lines.append(("warn", "<b>Safe ceiling (tested): %s concurrent requests.</b> At %d concurrent, throughput fell to "
                               "about %s requests/s (%.0f%% below the peak) and response time rose to %s. Keep real "
-                              "traffic below that point." % (
+                              "traffic %s." % (
                                   safe["concurrency"] if safe else "less than %d" % deg["concurrency"],
-                                  deg["concurrency"], _rps(deg["rps"]), drop, _pcts(deg))))
+                                  deg["concurrency"], _rps(deg["rps"]), drop, _pcts(deg),
+                                  ("at or below %d concurrent requests" % safe["concurrency"]) if safe
+                                  else ("below %d concurrent requests" % deg["concurrency"]))))
         cores = ctx.get("cores")
         by_c = ctx.get("node_cpu_by_c") or {}
         a, b = by_c.get(peak["concurrency"]), by_c.get(deg["concurrency"])
@@ -405,17 +407,18 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
                     run_s, UTIL_REFRESH_TEXT.get(collector, "the collector samples slowly")))
     html = ('<h3>API node utilization (%s)</h3><p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">%s '
             'Make the main run last <b>at least %d s</b>' % (collector, GREY, head, need))
+    port_note = ""
     if new_conn and rps and rps * need > NEW_CONN_BUDGET:
-        return (html + ", <b>but not as it is set up</b>: at about %.0f requests/s, %d s means about %d new connections. A load "
-                "generator host has roughly %d ephemeral ports and a closed connection keeps its port for about 60 s "
-                "(TIME_WAIT), so it runs out of ports after 10-15 s and throughput collapses (in testing, it fell by more "
-                "than half, with multi-second outliers). Use the <b>Python</b> load generator with "
-                "<b>Reuse connections (keep-alive)</b> on, then size the run from that run's report. Without connection "
-                "reuse, a %d s run is only possible up to about %d requests/s (about %d requests).</p>" % (
-                    rps, need, round(rps * need, -3), EPHEMERAL_PORTS, need, NEW_CONN_BUDGET // need,
-                    NEW_CONN_BUDGET // 1000 * 1000))
+        port_note = ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>Possible port exhaustion.</b> At '
+                     'about %.0f requests/s, a %d s run without connection reuse opens about %d new connections. If the load '
+                     'generator closes them first, its host keeps each port in TIME_WAIT for about 60 s and has roughly %d '
+                     'ephemeral ports, so it can run out and throughput can collapse. If the server closes first, this does '
+                     'not apply. To check, run <code>ss -s</code> on the generator host during or just after a run: a '
+                     '<code>timewait</code> count close to the number of requests sent means the generator holds the ports; a '
+                     'low count means the server closes first. Tick <b>Reuse connections (keep-alive)</b> to avoid the risk.</p>'
+                     % (GREY, rps, need, round(rps * need, -3), EPHEMERAL_PORTS))
     if not by_requests or not rps or not concurrency:
-        return html + " (<b>Run length (s)</b> for vegeta).</p>"
+        return html + " (<b>Run length (s)</b> for vegeta).</p>" + port_note
     rows = []
     for c in sorted({1, 4, 16, 64, int(concurrency)}):
         est, gen_limited = estimate_rps(rps, concurrency, c, p50_ms, gen_cpu_pct)
@@ -427,7 +430,8 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
             "<th>Requests for %d s</th></tr>%s</table>"
             "<p><i>A rough guide only. Below this run's concurrency it uses the typical (p50) response time; above it, it assumes "
             "throughput keeps growing, which stops when the node or the load generator saturates (then fewer requests are "
-            "needed). If this note appears again, add about 50%% more requests.</i></p>" % (rps, concurrency, need, "".join(rows)))
+            "needed). If this note appears again, add about 50%% more requests.</i></p>" % (rps, concurrency, need, "".join(rows))
+            + port_note)
 
 
 def ramp_cpu_lag_note_html(ramp, min_readings=3):
@@ -467,7 +471,7 @@ def no_peak_note_html(repeats=1):
             'concurrency ramp: tick <b>Run a concurrency ramp</b> and run again.</p>' % (GREY, which))
 
 
-def main_run_note_html(cap, main_concurrency, main_rps=None):
+def main_run_note_html(cap, main_concurrency, main_rps=None, cpu_measured=False):
     """Warn when the main run used a concurrency above the tested safe ceiling, or beat the ramp's peak."""
     peak = (cap or {}).get("peak")
     safe = cap.get("max_safe") if cap else None
@@ -482,9 +486,11 @@ def main_run_note_html(cap, main_concurrency, main_rps=None):
                 'the ramp table) and repeat the ramp.</p>' % (
                     GREY, _rps(main_rps), main_c, 100.0 * (main_rps / peak["rps"] - 1), _rps(peak["rps"]), peak["concurrency"]))
     if safe and main_c > safe["concurrency"]:
+        cause = ("Its numbers describe an overloaded node" if cpu_measured else
+                 "Throughput fell above that level, but without node CPU readings the cause cannot be told (CPU overload, or a "
+                 "connection or queue limit), so its numbers describe a node past its safe level")
         return ("<p><b>Note:</b> this main run used %d concurrent requests, above the safe ceiling of %d found by the ramp. "
-                "Its numbers describe an overloaded node; use the Capacity summary at the top for sizing."
-                "</p>" % (main_c, safe["concurrency"]))
+                "%s; use the Capacity summary at the top for sizing.</p>" % (main_c, safe["concurrency"], cause))
     return ""
 
 
@@ -677,7 +683,7 @@ def legend_html(open_loop=False):
             "<li><b>Recommended</b>: the lowest concurrency reaching " + _pct_text(RECOMMEND_FRACTION) + " of the peak. "
             "Beyond it, throughput barely grows while responses get slower.</li>"
             "<li><b>Degraded</b>: throughput fell below " + _pct_text(COLLAPSE_FRACTION) + " of the peak as concurrency "
-            "kept rising: the node is overloaded.</li>"
+            "kept rising: the node is overloaded, or hit a connection or queue limit (a Test mode with CPU readings tells which).</li>"
             "<li>The ramp doubles the concurrency (1, 2, 4, 8, ...) and stops once throughput stops growing, so the true peak "
             "can lie between two tested levels.</li></ul></details>")
 
