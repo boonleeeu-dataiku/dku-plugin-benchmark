@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 0.7.38
+- Results-not-conclusive box: the node CPU figure is shown only when the main run itself is affected; the box now also lists ramp steps where the API node's request queue was full (HTTP 503 "Request queue is full") as a real service-side limit, with a note that the level reached may be affected by the delays.
+- The ramp footer no longer mentions "stalled" steps when the verdict hides the stalled labels.
+- CPU throttling warning (Kubernetes): it now considers every tested level where the pod used 90% or more of its CPU limit and names them, not only the recommended or peak level.
+- "Requests needed for a 60 s run" table (shown when the main run was too short for CPU readings): with a ramp, each concurrency uses the best throughput the ramp measured at or below it (and the main run's own rate at its concurrency) instead of an estimate from the loaded run's p50, which understated the low levels several times.
+
 ## 0.7.37
 - New whole-run verdict "Results not conclusive". When a share of the requests lost seconds before being served while the node was not busy (a p99 of a second or more against a median of milliseconds, or a mean well above the p99; measured node CPU below 70%), in the main run or in two or more ramp steps, the red box replaces the Capacity summary and says to run the test again (ideally with Reuse connections, or from a host closer to the node). It does not diagnose the cause.
 - In that case no peak, recommended concurrency, safe ceiling, utilization estimate, peak-comparison note or latency-target verdict is given. The tables and charts stay, greyed and marked "Reference only", with affected ramp steps marked "delayed requests". Node CPU and memory readings stay valid.

@@ -166,7 +166,7 @@ def inconclusive_summary_html(v, ramp=None):
                       "(%s%s), so the throughput and response times below describe those delays, not what the node can handle. "
                       "No peak, recommended concurrency, safe ceiling or utilization estimate is given."
                       % (("main run: " + _delay_text(ms)) if v.get("main") else "ramp steps only",
-                         "; node CPU only %.0f%%" % cpu if cpu is not None else "")),
+                         "; node CPU only %.0f%%" % cpu if (cpu is not None and v.get("main")) else "")),
              ("warn", "<b>Run the test again</b>, %s, and compare the two reports. If the delays remain, the cause is "
                       "outside this plugin's measurements (connection setup, the network path, or a limit in the service)."
                       % ("from a host closer to the node (Reuse connections was already on)" if v.get("keep_alive") else
@@ -180,6 +180,11 @@ def inconclusive_summary_html(v, ramp=None):
                               % (rt["retrans"], rt["sent"], 100 * rt["fraction"])))
     lines.append(("info", "Still valid: the measured node CPU and memory (they show what the node did), and the median "
                           "response time of requests that were not delayed."))
+    if v.get("queue_full"):
+        lines.append(("info", "<b>The API node's own request queue filled up</b> (HTTP 503 \"Request queue is full\") at %s concurrent "
+                              "requests. That limit belongs to the service, not to the network, so it is real. The concurrency at "
+                              "which it was reached may be affected by the delays, so repeat the test before relying on the level."
+                              % ", ".join(str(c) for c in v["queue_full"])))
     return _summary_box("Results not conclusive", lines,
                         "The figures below are kept as evidence of what happened. Do not use them for capacity decisions.")
 
@@ -264,15 +269,16 @@ def _capacity_lines(cap, inf=None, ctx=None):
             lines.append(("warn", "<b>Little CPU headroom at the recommended level.</b> The node is already using most of its "
                                   "CPU there, so more capacity needs more CPU cores or a faster CPU, not more concurrency."))
     by_c0 = ctx.get("node_cpu_by_c") or {}
-    hot = next((by_c0[s["concurrency"]] for s in (rec, peak) if by_c0.get(s["concurrency"]) and by_c0[s["concurrency"]]["avg"] >= 90), None)
+    hot_c = sorted(c for c, v in by_c0.items() if v and v["avg"] >= 90)   # every tested level at the limit, not only the peak
+    hot = max((by_c0[c] for c in hot_c), key=lambda v: v["avg"]) if hot_c else None
     if ctx.get("pod_cpu_limit") and hot:
-        lines.append(("warn", "<b>The pod is at its CPU limit.</b> It used about %.0f%% of its limit there. Kubernetes enforces a "
+        lines.append(("warn", "<b>The pod is at its CPU limit</b> (about %.0f%% of it at %s concurrent requests). Kubernetes enforces a "
                               "CPU limit by pausing the container's threads for the rest of each 100 ms period once its "
                               "quota is used (throttling), which adds delays of up to about 100 ms to some requests: expect a "
                               "group of slow requests at p90 and above, even though the average CPU looks moderate. Raise "
                               "the pod's CPU limit, or keep concurrency lower. To confirm, read <code>nr_throttled</code> and "
                               "<code>throttled_usec</code> in <code>/sys/fs/cgroup/cpu.stat</code> inside the pod during "
-                              "the run." % hot["avg"]))
+                              "the run." % (hot["avg"], ", ".join(str(c) for c in hot_c))))
     np_ = by_c0.get(peak["concurrency"])
     if np_ and np_["avg"] < 70:
         lines.append(("warn", "<b>The node was not the limit.</b> At the peak (%d concurrent requests) the node used only about "
@@ -472,8 +478,23 @@ EPHEMERAL_PORTS = 28000          # default Linux range (32768-60999)
 NEW_CONN_BUDGET = 25000          # new connections a generator host can open in about 60 s (ports stay in TIME_WAIT for ~60 s)
 
 
+def _ramp_estimate(ramp, rps, concurrency, c):
+    """Requests/s at concurrency c from the ramp's measured steps: the best throughput at or below c (so the estimate
+    never exceeds what was measured), and the main run's own rate at its concurrency. None without a usable ramp."""
+    usable = [s for s in (ramp or []) if s.get("rps") and not s.get("stalled") and not s.get("delayed")]
+    if not usable:
+        return None
+    if c == concurrency and rps:
+        return rps
+    below = [s["rps"] for s in usable if s["concurrency"] <= c]
+    best = max(below) if below else None
+    if c > (concurrency or 0) and rps:
+        best = max(best or 0, rps)
+    return best
+
+
 def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_requests=True, p50_ms=None,
-                             gen_cpu_pct=None, readings=0, new_conn=False):
+                             gen_cpu_pct=None, readings=0, new_conn=False, ramp=None):
     """Shown in place of the utilization table when fewer than 2 collector readings fell inside the main run."""
     need = UTIL_MIN_RUN_S.get(collector, 60)
     if readings:
@@ -501,15 +522,21 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
     rows = []
     for c in sorted({1, 4, 16, 64, int(concurrency)}):
         est, gen_limited = estimate_rps(rps, concurrency, c, p50_ms, gen_cpu_pct)
+        measured = _ramp_estimate(ramp, rps, concurrency, c)
+        if measured:   # the ramp measured throughput directly: do not guess from the loaded run's p50
+            est, gen_limited = measured, False
         rows.append("<tr><td>%d%s</td><td>about %d%s</td><td>%d</td></tr>" % (
             c, " (this run)" if c == concurrency else "", round(est),
             " (load generator limit)" if gen_limited else "", requests_for_run(est, need)))
     return (html + ". Rough <b>Requests</b> for that, from this run's %.0f requests/s at concurrency %d:</p>"
             "<table border='1' cellpadding='4'><tr><th>Concurrency</th><th>Requests/s (estimate)</th>"
             "<th>Requests for %d s</th></tr>%s</table>"
-            "<p><i>A rough guide only. Below this run's concurrency it uses the typical (p50) response time; above it, it assumes "
-            "throughput keeps growing, which stops when the node or the load generator saturates (then fewer requests are "
-            "needed). If this note appears again, add about 50%% more requests.</i></p>" % (rps, concurrency, need, "".join(rows))
+            "<p><i>A rough guide only. %s If this note appears again, add about 50%% more requests.</i></p>"
+            % (rps, concurrency, need, "".join(rows),
+               "With the ramp, each level uses the best throughput the ramp measured at or below that concurrency, so levels "
+               "above the ramp's peak assume it does not grow." if _ramp_estimate(ramp, rps, concurrency, 1) else
+               "Below this run's concurrency it uses the typical (p50) response time; above it, it assumes throughput keeps "
+               "growing, which stops when the node or the load generator saturates (then fewer requests are needed).")
             + port_note)
 
 

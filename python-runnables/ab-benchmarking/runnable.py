@@ -684,7 +684,7 @@ class MyRunnable(Runnable):
         if collectors and not errors and not samples:
             import benchmark_report as br
             html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests, main_p50, main_gen_cpu,
-                                                0, new_conn)
+                                                0, new_conn, ramp)
         if samples:
             df = pd.DataFrame(samples)
             window = df[(df.t >= ab_start) & (df.t <= ab_end)]
@@ -693,7 +693,7 @@ class MyRunnable(Runnable):
             if not in_run:
                 import benchmark_report as br
                 html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests,
-                                                    main_p50, main_gen_cpu, readings, new_conn)
+                                                    main_p50, main_gen_cpu, readings, new_conn, ramp)
             if in_run:
                 kube = self.config.get('collector') == 'kubernetes'
                 skipped = 0
@@ -778,7 +778,7 @@ class MyRunnable(Runnable):
             if ramp_stop:
                 html += "<p>Ramp stopped at concurrency %d because %s.%s</p>" % (
                     ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop],
-                    " Steps marked stalled were not counted towards the knee." if any(st.get('stalled') for st in ramp) else "")
+                    " Steps marked stalled were not counted towards the knee." if cap and any(st.get('stalled') for st in ramp) else "")
             if any(step.get('gen_bound') for step in ramp):
                 html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see the load generator "
                          "CPU column), so those results may reflect the generator, not the node.</p>")

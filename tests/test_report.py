@@ -446,3 +446,31 @@ def test_inconclusive_summary_withholds_capacity_figures():
     assert "Peak throughput" not in html and "recommended" not in html.lower().replace("recommended concurrency", "")
     assert "2034 ms" in html and "18%" in html or "19%" in html
     assert "NOT CONCLUSIVE" in br.inconclusive_summary_text(v)
+
+
+def test_inconclusive_box_cpu_only_for_affected_main_run_and_queue_full_stays():
+    base = {"steps": [2, 4], "main_stats": {"latency_ms": 20, "p50": 5, "p99": 46}, "main_node_cpu": 39.0, "retrans": None,
+            "queue_full": [64]}
+    html = br.inconclusive_summary_html(dict(base, main=False))
+    assert "ramp steps only" in html and "node CPU only" not in html
+    assert "request queue filled up" in html and "64 concurrent" in html
+    assert "node CPU only 39%" in br.inconclusive_summary_html(dict(base, main=True))
+
+
+def test_no_utilization_note_uses_ramp_throughput_not_loaded_p50():
+    ramp = [{"concurrency": 1, "rps": 1582}, {"concurrency": 2, "rps": 2927}, {"concurrency": 4, "rps": 2830},
+            {"concurrency": 8, "rps": 2730}]
+    html = br.no_utilization_note_html("kubernetes", 11.2, 2680, 32, True, 3.94, 33, 0, False, ramp)
+    assert "<td>1</td><td>about 1582</td>" in html and "<td>4</td><td>about 2927</td>" in html
+    assert "<td>64</td><td>about 2927</td>" in html and "32 (this run)</td><td>about 2680" in html
+    old = br.no_utilization_note_html("kubernetes", 11.2, 2680, 32, True, 3.94, 33, 0, False)   # no ramp: unchanged
+    assert "about 254" in old
+
+
+def test_throttling_warning_names_every_level_at_the_limit():
+    cap = bc.analyze_capacity([{"concurrency": 1, "rps": 1582, "latency_ms": 0.6}, {"concurrency": 2, "rps": 2927, "latency_ms": 0.7},
+                               {"concurrency": 4, "rps": 2830, "latency_ms": 1.4}, {"concurrency": 8, "rps": 2730, "latency_ms": 2.9}])
+    ctx = {"pod_cpu_limit": True, "tested": [1, 2, 4, 8],
+           "node_cpu_by_c": {2: {"avg": 86, "peak": 91}, 4: {"avg": 100, "peak": 100}, 8: {"avg": 100, "peak": 100}}}
+    text = br.capacity_summary_text(cap, None, ctx)
+    assert "at its CPU limit" in text and "4, 8 concurrent requests" in text

@@ -463,3 +463,13 @@ def test_inconclusive_verdict_is_whole_run():
 def test_retransmit_delta():
     assert bc.retransmit_delta((1000, 10), (3000, 40)) == {"sent": 2000, "retrans": 30, "fraction": 0.015}
     assert bc.retransmit_delta(None, (1, 1)) is None
+
+
+def test_verdict_lists_queue_full_steps():
+    err = {"HTTP 503": 5}
+    smp = {"HTTP 503": '{"message":"Request queue is full"}'}
+    ramp = [{"concurrency": 2, "latency_ms": 9.6, "p50": 0.9, "p99": 4.1},
+            {"concurrency": 4, "latency_ms": 9.8, "p50": 1.0, "p99": 4.3},
+            {"concurrency": 64, "latency_ms": 79, "p50": 1.5, "p99": 2047, "errors": err, "error_samples": smp}]
+    v = bc.inconclusive_verdict(ramp, {"latency_ms": 2, "p50": 1, "p99": 3})
+    assert v["queue_full"] == [64]

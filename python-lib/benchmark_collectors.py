@@ -575,7 +575,9 @@ def inconclusive_verdict(ramp, main_stats, main_node_cpu=None, retrans=None):
     main = has_connection_delays(main_stats or {}, main_node_cpu)
     if not main and len(steps) < 2:
         return None
-    return {"main": main, "steps": steps, "main_stats": main_stats, "main_node_cpu": main_node_cpu, "retrans": retrans}
+    queue_full = [st["concurrency"] for st in ramp
+                  if (st.get("errors") or {}).get("HTTP 503") and "queue is full" in str((st.get("error_samples") or {}).get("HTTP 503", ""))]
+    return {"main": main, "steps": steps, "queue_full": queue_full, "main_stats": main_stats, "main_node_cpu": main_node_cpu, "retrans": retrans}
 
 
 def knee_confirmed_without_stalled(steps, gain=1.10):
