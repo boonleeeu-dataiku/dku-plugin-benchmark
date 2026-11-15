@@ -23,11 +23,12 @@ Parameters appear in the macro in this order. For which parameters take effect u
 |---|---|
 | Load generator | Python (asyncio) (default), Apache Bench or vegeta. See [Load generators](load-generators.md). Apache Bench is not supported with the Kubernetes test mode (the form warns and the run is rejected) |
 | Test mode | Black-box (default), SSH or Kubernetes. See [Test modes](test-modes.md). Selecting SSH or Kubernetes shows the connection fields directly below. The mode is required: if the SSH or Kubernetes connection cannot be made, the run stops with the reason instead of running as Black-box |
+| Loop type | vegeta only (Apache Bench is closed loop only; Python open loop is not built yet). Closed loop (default): Concurrency workers send as fast as the server answers. Open loop: requests are sent at a fixed Target rate. Shown right below Test mode. Configs saved before this field existed use open loop when Target rate was above 0 |
 | Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive |
 | Requests | Python and Apache Bench only. Total number of requests to send (default 100). Hidden for vegeta, which runs for Run length |
-| Concurrency | Number of simultaneous requests (default 10). Hidden in a vegeta open-loop run (Target rate above 0), where it is not used |
+| Concurrency | Number of simultaneous requests (default 10). Hidden in an open-loop run, where it is not used |
 | Run length (s) | vegeta only. Length of the main run, closed or open loop (default 30). Requests is not used with vegeta |
-| Target rate | vegeta only. 0 or empty (default) means closed loop: Concurrency workers send as fast as the server answers. Above 0, open loop at that fixed rate (Concurrency is not used) for Run length seconds |
+| Target rate | Open loop only. Requests per second, sent at that fixed rate (Concurrency is not used) for Run length seconds. An open-loop run with no rate is rejected |
 | Repeat main run (times) | vegeta only, with or without the ramp. Runs the main run 1 to 10 times (default 1, 5 s pause between runs) and reports how many runs had failures. One clean run does not prove a rate is sustainable, because stalls on a node can be intermittent. The ramp runs once |
 
 ## Capacity test

@@ -33,7 +33,7 @@ Three load generators are available. All send the same POST payload and feed the
 | To answer "does the endpoint hold N requests/s?" | vegeta (open loop) |
 | Throughput above what one Python core can send (roughly a few thousand requests/s) | vegeta |
 | An exact number of requests | Apache Bench or Python |
-| Maximum throughput with N concurrent clients (closed loop) | Apache Bench, Python or vegeta (Target rate 0) |
+| Maximum throughput with N concurrent clients (closed loop) | Apache Bench, Python or vegeta (Loop type = Closed) |
 | The least client-side measurement noise | vegeta |
 | The CPU inference ramp without installing anything | Python (asyncio) |
 

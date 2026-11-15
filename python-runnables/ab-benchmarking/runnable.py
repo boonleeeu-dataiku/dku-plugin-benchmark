@@ -151,8 +151,15 @@ class MyRunnable(Runnable):
             return args
 
         ab_args = build_ab_args(num_requests, concurrency, output_path) if generator == 'ab' else None
-        # vegeta only: open loop (Target rate) and a timed run (Run length). Python and ab always run closed loop.
-        target_rate = (self.config.get('target_rate') or None) if generator == 'vegeta' else None
+        # vegeta only: open loop (Loop type = Open, with Target rate) and a timed run (Run length). Python and ab always run closed loop.
+        # Loop type is explicit. Configs saved before it existed have no loop_type: Target rate > 0 meant open loop.
+        loop_type = self.config.get('loop_type') or ('open' if (self.config.get('target_rate') or 0) > 0 else 'closed')
+        target_rate = None
+        if generator == 'vegeta' and loop_type == 'open':
+            target_rate = self.config.get('target_rate') or None
+            if not target_rate or target_rate <= 0:
+                raise Exception("Loop type is Open loop but Target rate is not set. Enter the requests per second to send, "
+                                "or set Loop type to Closed loop.")
         run_s = max(1, int(self.config.get('run_seconds') or DEFAULT_VEGETA_RUN_S))
         repeats = min(MAX_REPEATS, max(1, int(self.config.get('repeat_runs') or 1))) if generator == 'vegeta' else 1
         timeout_s = self.config.get('request_timeout') or 60

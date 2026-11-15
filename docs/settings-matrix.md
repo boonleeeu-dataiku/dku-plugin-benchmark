@@ -18,11 +18,11 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 
 | Setting | Python | ab | vegeta closed | vegeta open |
 |---|---|---|---|---|
-| Loop type | closed only (by design) | closed only | ✅ (Target rate = 0) | ✅ (Target rate > 0) |
+| Loop type | closed only (open loop not built yet) | closed only | ✅ (Loop type = Closed) | ✅ (Loop type = Open) |
 | `num_requests` | ✅ exact N | ✅ `-n` | ❌ | ❌ |
 | `concurrency` | ✅ workers | ✅ `-c` | ✅ workers | ❌ unused (field hidden) |
 | `run_seconds` | ❌ | ❌ | ✅ | ✅ |
-| `target_rate` | ❌ | ❌ | ❌ (0) | ✅ |
+| `target_rate` | ❌ | ❌ | ❌ (hidden) | ✅ |
 | `repeat_runs` | ❌ (forced 1) | ❌ | ✅ | ✅ |
 | `request_timeout` | ✅ | ❌ (ab default) | ✅ | ✅ |
 | `trust_all_ssl` | ✅ | ❌ ab never verifies (checkbox hidden) | ✅ `-insecure` | ✅ |
@@ -31,7 +31,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | Generator CPU / saturation check | ✅ one core + event-loop lag | ✅ one core (not on Windows) | ✅ all cores (not on Windows) | ✅ |
 | Percentiles | exact, all requests | ab's table, whole ms | exact | exact |
 
-- The Python generator is closed loop only by design, and ab is closed loop only. Only vegeta does open loop.
+- The Loop type selector appears for vegeta only. Python open loop is not built yet (the selector will extend to Python later), and ab is closed loop only.
 - The ramp is always closed loop. In an open-loop run the ramp still runs closed loop, and the main-run note is a rate note instead of a concurrency note.
 
 ## 3. Ramp on vs off (all generators)

@@ -137,6 +137,18 @@
             ]
         },
         {
+            "name": "loop_type",
+            "label": "Loop type",
+            "type": "SELECT",
+            "defaultValue": "closed",
+            "description": "Closed: Concurrency workers send as fast as the server answers, which measures capacity. Open: requests are sent at a fixed rate whatever the server does, which shows queueing, latency and errors at a given load. Apache Bench is closed loop only. Open loop is available with vegeta.",
+            "selectChoices": [
+                {"value": "closed", "label": "Closed loop (N workers)"},
+                {"value": "open", "label": "Open loop (fixed rate)"}
+            ],
+            "visibilityCondition": "model.load_generator == 'vegeta'"
+        },
+        {
             "name": "sep_ab_k8s",
             "type": "SEPARATOR",
             "label": "Apache Bench is not supported with Kubernetes",
@@ -250,9 +262,9 @@
             "label": "Concurrency",
             "type": "INT",
             "mandatory": true,
-            "description":"Number of requests to send at the same time. Hidden for a vegeta open-loop run (Target rate above 0), which sends at a fixed rate instead.",
+            "description":"Number of requests to send at the same time. Hidden in an open-loop run, which sends at a fixed rate instead.",
             "defaultValue": 10,
-            "visibilityCondition": "model.load_generator != 'vegeta' || !(model.target_rate > 0)"
+            "visibilityCondition": "!(model.load_generator == 'vegeta' && model.loop_type == 'open')"
         },
         {
             "name": "sep_k8s_run",
@@ -274,8 +286,8 @@
             "label": "Target rate (requests/s)",
             "type": "INT",
             "defaultValue": 0,
-            "description": "vegeta only. 0 or empty (default) = closed loop: Concurrency workers send as fast as the server answers, which measures capacity. Above 0 = open loop: requests are sent at this fixed rate whatever the server does (Concurrency is not used), which shows queueing, latency and errors at a given load. Latency is measured from the actual send time.",
-            "visibilityCondition": "model.load_generator == 'vegeta'"
+            "description": "Open loop only. Requests are sent at this fixed rate whatever the server does (Concurrency is not used), which shows queueing, latency and errors at a given load. Latency is measured from the actual send time.",
+            "visibilityCondition": "model.load_generator == 'vegeta' && model.loop_type == 'open'"
         },
         {
             "name": "repeat_runs",

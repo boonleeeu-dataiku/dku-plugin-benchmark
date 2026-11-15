@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.35
+- Form: new Loop type selector (Closed loop or Open loop) right below Test mode, shown for vegeta. Open loop no longer means "Target rate above 0": Target rate and its field appear only for Open loop, Concurrency only for Closed loop. Saved configs without Loop type keep working (Target rate above 0 is read as open loop). An open-loop run with no Target rate is rejected.
+
 ## 0.7.34
 - A ramp step with failed requests no longer defines the peak or the recommended concurrency (unless every step failed). If the highest throughput had failures, the summary says so, and the step is labelled "failed requests" in the ramp table.
 - Flattening is reported even when the ramp stopped because of failed requests (before, "No slowdown was seen ... the real limit may be higher" appeared next to flat throughput). The line "going higher only adds waiting" now appears only when throughput actually flattened or fell; when the peak is the last level tested it says higher levels were not tried.
