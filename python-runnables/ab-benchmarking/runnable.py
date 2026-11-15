@@ -237,6 +237,7 @@ class MyRunnable(Runnable):
         # Optional ramp (black-box inference): fixed-duration runs at concurrency 1, 2, 4, ... after a warm-up,
         # until the throughput knee is confirmed (or a safety stop / the maximum is reached)
         ramp, ramp_stop = [], None
+        retrans0 = bc.tcp_retransmits()   # TCP retransmits on this host during the whole run (Linux only)
         if self.config.get('infer_utilization', True):
             step_s = max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S))
             max_c = int(self.config.get('ramp_max_concurrency') or DEFAULT_RAMP_MAX_C)
@@ -285,6 +286,7 @@ class MyRunnable(Runnable):
             for col in collectors:
                 col.stop()
         check_collectors()   # a collector that failed during the main run
+        retrans = bc.retransmit_delta(retrans0, bc.tcp_retransmits())
 
         node_cpu_by_c = {}
         for step in ramp:
@@ -369,12 +371,29 @@ class MyRunnable(Runnable):
         # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
         open_loop = bool(target_rate)
         main_c = None if open_loop else concurrency
-        inferred = bc.infer_utilization([st for st in ramp if not st.get('stalled')], main_rps, cores, main_c) if ramp else None
+        # Whole-run verdict: did a share of the requests lose seconds while the node was not busy? Then nothing in this
+        # run can size the node, and the report says so instead of giving capacity figures.
+        if use_python:
+            main_stats = {'latency_ms': py_result['latency_ms'], 'p50': py_result['percentiles_ms'][50],
+                          'p99': py_result['percentiles_ms'][99]}
+        else:
+            main_stats = dict(ab_main, **bc.parse_ab_details(text_output))
+        main_cpu_readings = [x['cpu_pct'] for x in bc.readings_in_run(
+            [x for col in collectors for x in col.samples], ab_start, ab_end,
+            bc.K8S_METRICS_WINDOW_S if self.config.get('collector') == 'kubernetes' else 0.0)[0]]
+        main_node_cpu = (sum(main_cpu_readings) / len(main_cpu_readings)) if main_cpu_readings else None
+        verdict = bc.inconclusive_verdict(ramp, main_stats, main_node_cpu, retrans)
+        if verdict:
+            verdict['keep_alive'] = keep_alive
+            logger.info(br.inconclusive_summary_text(verdict))
+        inferred = bc.infer_utilization([st for st in ramp if not st.get('stalled')], main_rps, cores, main_c) if ramp and not verdict else None
         if inferred:
             measured = [x['cpu_pct'] for col in collectors for x in col.samples if ab_start <= x['t'] <= ab_end]
             logger.info(self._inference_summary_text(inferred, measured))
         summary_html = ""
-        if cap:
+        if verdict:
+            summary_html = br.inconclusive_summary_html(verdict)
+        elif cap:
             ctx = {"tested": [st['concurrency'] for st in ramp], "step_seconds": step_s,
                    "ramp_stop_text": bc.RAMP_STOP_TEXT.get(ramp_stop),
                    "gen_bound": any(st.get('gen_bound') for st in ramp), "failed_step": ramp_stop == 'errors',
@@ -448,12 +467,15 @@ class MyRunnable(Runnable):
         else:
             main_p50 = None if use_python else bc.parse_ab_details(text_output).get('p50')
             main_gen_cpu = (ab_gen or {}).get('generator_cpu_pct')
-        util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c,
+        util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, None if verdict else cap, inferred, cores, ab_start, ab_end, main_c,
                                            main_rps, generator != 'vegeta', main_p50, main_gen_cpu,
                                            self._new_connections(keep_alive, generator, text_output if generator == 'ab' else None))
 
         # Return HTML: answer first, then the details
         repeat_html = br.repeat_table_html(repeat["runs"], target_rate, concurrency) if repeat else ""
+        if verdict:   # figures stay as evidence, greyed, with no derived notes (peak comparison, "no peak" hints)
+            return (summary_html + br.reference_only_open_html() + report_html + repeat_html + util_html + "</div>"
+                    + br.legend_html(open_loop) + br.conditions_html(conditions))
         return (summary_html + report_html + repeat_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c, main_rps, bool(ramp) and any(st.get('node_cpu_avg') is not None for st in ramp))) if cap else br.no_peak_note_html(repeats))) + util_html
                 + br.legend_html(open_loop) + br.conditions_html(conditions))
 

@@ -153,6 +153,48 @@ def repeat_table_html(runs, rate=None, concurrency=None):
             "<p>The details above show the worst run (most failures, then highest p99).</p>" % (mode, th, rows))
 
 
+def _delay_text(st):
+    return "median %s, p99 %s, mean %s" % (_ms(st.get("p50")), _ms(st.get("p99")), _ms(st.get("latency_ms")))
+
+
+def inconclusive_summary_html(v, ramp=None):
+    """The box that replaces the capacity summary when the run lost seconds on a share of requests (v from
+    benchmark_collectors.inconclusive_verdict). It says the results cannot be used and what to do; it does not diagnose."""
+    ms = v.get("main_stats") or {}
+    cpu = v.get("main_node_cpu")
+    lines = [("warn", "<b>These results are not conclusive.</b> A share of the requests lost seconds before they were served "
+                      "(%s%s), so the throughput and response times below describe those delays, not what the node can handle. "
+                      "No peak, recommended concurrency, safe ceiling or utilization estimate is given."
+                      % (("main run: " + _delay_text(ms)) if v.get("main") else "ramp steps only",
+                         "; node CPU only %.0f%%" % cpu if cpu is not None else "")),
+             ("warn", "<b>Run the test again</b>, %s, and compare the two reports. If the delays remain, the cause is "
+                      "outside this plugin's measurements (connection setup, the network path, or a limit in the service)."
+                      % ("from a host closer to the node (Reuse connections was already on)" if v.get("keep_alive") else
+                         "ideally with <b>Reuse connections (keep-alive)</b> ticked or from a host closer to the node"))]
+    if v.get("steps"):
+        lines.append(("info", "Ramp steps affected: %s concurrent requests (marked in the ramp table)."
+                               % ", ".join(str(c) for c in v["steps"])))
+    rt = v.get("retrans")
+    if rt and rt["retrans"]:
+        lines.append(("info", "The load generator host retransmitted %d of %d TCP segments (%.2f%%) during the run."
+                              % (rt["retrans"], rt["sent"], 100 * rt["fraction"])))
+    lines.append(("info", "Still valid: the measured node CPU and memory (they show what the node did), and the median "
+                          "response time of requests that were not delayed."))
+    return _summary_box("Results not conclusive", lines,
+                        "The figures below are kept as evidence of what happened. Do not use them for capacity decisions.")
+
+
+def inconclusive_summary_text(v):
+    return ("RESULTS NOT CONCLUSIVE: requests lost seconds before being served (main run: %s; ramp steps affected: %s). "
+            "No capacity figures are given. Run the test again, ideally with Reuse connections or from a host closer to the node."
+            % (_delay_text(v.get("main_stats") or {}) if v.get("main") else "not affected",
+               ", ".join(str(c) for c in v.get("steps", [])) or "none"))
+
+
+def reference_only_open_html():
+    return ('<div style="opacity:.6"><p style="margin:8px 0"><b>Reference only: not usable for capacity decisions.</b></p>')
+
+
 def _stalled_lines(cap, ctx):
     """The Capacity summary when ramp steps stalled (throughput collapsed while the node was not busy): no peak or
     recommendation, because the steps that would define them say nothing about the node."""
@@ -598,10 +640,12 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
     rows = ""
     for s in ramp:
         note = labels.get(s["concurrency"], "")
+        if s.get("delayed"):
+            note = (note + ", " if note else "") + "delayed requests"
         style = ""
         if "degraded" in note:
             style = ' style="background:#fde8df;color:#111"'
-        elif "stalled" in note:
+        elif "stalled" in note or "delayed" in note:
             style = ' style="background:#fdf3d0;color:#111"'
         elif "peak" in note or "recommended" in note:
             style = ' style="background:#dff3ea;color:#111;font-weight:bold"'

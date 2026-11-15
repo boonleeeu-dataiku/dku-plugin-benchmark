@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 0.7.37
+- New whole-run verdict "Results not conclusive". When a share of the requests lost seconds before being served while the node was not busy (a p99 of a second or more against a median of milliseconds, or a mean well above the p99; measured node CPU below 70%), in the main run or in two or more ramp steps, the red box replaces the Capacity summary and says to run the test again (ideally with Reuse connections, or from a host closer to the node). It does not diagnose the cause.
+- In that case no peak, recommended concurrency, safe ceiling, utilization estimate, peak-comparison note or latency-target verdict is given. The tables and charts stay, greyed and marked "Reference only", with affected ramp steps marked "delayed requests". Node CPU and memory readings stay valid.
+- On a Linux load generator host the box also shows the TCP segments the host retransmitted during the run.
+
 ## 0.7.36
 - Ramp: stalled steps (throughput collapsed while the node CPU was low, measured with SSH or Kubernetes) no longer count towards confirming the knee, so the ramp keeps going past them instead of stopping after a few steps. If the knee still rests on stalled steps, the report says no knee was confirmed.
 - Ramp table: when steps stalled, no step is labelled "peak, recommended" (the summary gives none); the best usable step is labelled "highest usable step".

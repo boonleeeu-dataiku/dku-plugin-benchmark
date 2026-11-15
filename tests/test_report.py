@@ -436,3 +436,13 @@ def test_ramp_failures_note_shows_reasons_and_queue_full_cause():
     assert "16 concurrent requests: 16 failed (HTTP 503: 16)" in h and "Request queue is full" in h
     assert "request queue was full" in h
     assert br.ramp_failures_html(_steps([(1, 100, 0)])) == ""
+
+
+def test_inconclusive_summary_withholds_capacity_figures():
+    v = {"main": True, "steps": [2, 4], "main_stats": {"latency_ms": 48.07, "p50": 1.15, "p99": 2033.6},
+         "main_node_cpu": 18.5, "retrans": {"sent": 1000, "retrans": 12, "fraction": 0.012}}
+    html = br.inconclusive_summary_html(v)
+    assert "not conclusive" in html and "Run the test again" in html and "12 of 1000" in html
+    assert "Peak throughput" not in html and "recommended" not in html.lower().replace("recommended concurrency", "")
+    assert "2034 ms" in html and "18%" in html or "19%" in html
+    assert "NOT CONCLUSIVE" in br.inconclusive_summary_text(v)

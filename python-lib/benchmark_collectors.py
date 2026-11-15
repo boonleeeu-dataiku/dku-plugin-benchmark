@@ -510,6 +510,74 @@ RAMP_STOP_TEXT = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Inconclusive runs: requests that lost seconds before being served
+# ---------------------------------------------------------------------------
+
+DELAY_TAIL_MS = 1000.0      # p99 at or above this, with a median this far below it, means some requests waited seconds
+DELAY_TAIL_RATIO = 20.0     # ... and p99 at least this many times the median
+DELAY_MEAN_MS = 5.0         # a mean above 1.5 x p99 means over 1% of requests carry most of the time
+DELAY_MEAN_RATIO = 1.5
+DELAY_MAX_NODE_CPU = 70.0   # with the node this busy, a slow tail is overload, not lost connections
+RETRANS_WARN_FRACTION = 0.005   # TCP segments retransmitted by the load generator host, as a share of those sent
+
+
+def has_connection_delays(stats, node_cpu=None):
+    """Did a share of the requests lose seconds before being served while the node was not busy?
+    stats: dict(latency_ms (mean), p50, p99). A healthy run has a mean close to its median and a p99 within a few
+    times the median. Two shapes give it away: a p99 of a second or more against a median of milliseconds, or a mean
+    well above p99 (over 1% of requests so slow that they carry most of the time). This says nothing about the cause
+    (connection setup, the network, a service limit): the run just cannot be used to size the node.
+    node_cpu: measured average node CPU %, when known; above DELAY_MAX_NODE_CPU the tail is overload, not a delay."""
+    mean, p50, p99 = stats.get("latency_ms"), stats.get("p50"), stats.get("p99")
+    if mean is None or p50 is None or p99 is None:
+        return False
+    if node_cpu is not None and node_cpu >= DELAY_MAX_NODE_CPU:
+        return False
+    tail = p99 >= DELAY_TAIL_MS and p99 >= DELAY_TAIL_RATIO * max(p50, 0.1)
+    heavy = mean >= DELAY_MEAN_MS and mean > DELAY_MEAN_RATIO * p99
+    return bool(tail or heavy)
+
+
+def tcp_retransmits():
+    """(segments sent, segments retransmitted) by this host so far, from /proc/net/snmp; None where unavailable
+    (not Linux). Compare two readings to see retransmits during a run."""
+    try:
+        with open("/proc/net/snmp") as f:
+            rows = [line.split() for line in f if line.startswith("Tcp:")]
+        names, vals = rows[0][1:], rows[1][1:]
+        d = dict(zip(names, vals))
+        return int(d["OutSegs"]), int(d["RetransSegs"])
+    except Exception:
+        return None
+
+
+def retransmit_delta(before, after):
+    """Two tcp_retransmits() readings -> dict(sent, retrans, fraction) or None."""
+    if not before or not after:
+        return None
+    sent, retrans = after[0] - before[0], after[1] - before[1]
+    if sent <= 0 or retrans < 0:
+        return None
+    return {"sent": sent, "retrans": retrans, "fraction": retrans / float(sent)}
+
+
+def inconclusive_verdict(ramp, main_stats, main_node_cpu=None, retrans=None):
+    """Whole-run verdict. Marks affected ramp steps (step['delayed'] = True) and returns None when the run is usable,
+    or dict(main, steps, main_stats, retrans) when it is not: the main run is affected, or two or more ramp steps are.
+    A single affected step is left to the stalled-step rule."""
+    steps = []
+    for st in ramp:
+        st.pop("delayed", None)
+        if has_connection_delays(st, st.get("node_cpu_avg")):
+            st["delayed"] = True
+            steps.append(st["concurrency"])
+    main = has_connection_delays(main_stats or {}, main_node_cpu)
+    if not main and len(steps) < 2:
+        return None
+    return {"main": main, "steps": steps, "main_stats": main_stats, "main_node_cpu": main_node_cpu, "retrans": retrans}
+
+
 def knee_confirmed_without_stalled(steps, gain=1.10):
     """Is the knee confirmed by steps that did not stall? Stalled steps (flagged by mark_stalled_steps) say nothing about
     the node, so they must not count as 'did not scale'."""

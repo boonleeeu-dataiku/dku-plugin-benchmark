@@ -436,3 +436,30 @@ def test_table_does_not_label_a_peak_when_steps_stalled():
              {"concurrency": 4, "rps": 419, "latency_ms": 9, "failed": 0}]
     labels = bc.analyze_capacity(steps)["labels"]
     assert "peak" not in labels[1] and "recommended" not in labels[1] and labels[2].startswith("stalled")
+
+
+def test_connection_delays_detected_from_the_k8s_runs():
+    main = {"latency_ms": 48.07, "p50": 1.15, "p99": 2033.6}
+    assert bc.has_connection_delays(main, 18.5)
+    assert bc.has_connection_delays({"latency_ms": 21.3, "p50": 1.0, "p99": 5.0}, 12)      # mean far above p99
+    assert not bc.has_connection_delays({"latency_ms": 2.5, "p50": 0.9, "p99": 3.7}, 16)   # c=1 of that ramp: clean
+    # a healthy, loaded run and an overloaded node are not "delays"
+    assert not bc.has_connection_delays({"latency_ms": 12.0, "p50": 10.0, "p99": 30.0}, 60)
+    assert not bc.has_connection_delays(main, 95)
+    assert not bc.has_connection_delays({"latency_ms": None, "p50": 1, "p99": 5})
+
+
+def test_inconclusive_verdict_is_whole_run():
+    ramp = [{"concurrency": 1, "latency_ms": 2.5, "p50": 0.9, "p99": 3.7},
+            {"concurrency": 2, "latency_ms": 9.6, "p50": 0.9, "p99": 4.1},
+            {"concurrency": 4, "latency_ms": 9.8, "p50": 1.0, "p99": 4.3}]
+    clean_main = {"latency_ms": 2.0, "p50": 1.0, "p99": 3.0}
+    v = bc.inconclusive_verdict(ramp, clean_main)
+    assert v and v["steps"] == [2, 4] and not v["main"] and ramp[1]["delayed"] and not ramp[0].get("delayed")
+    assert bc.inconclusive_verdict(ramp[:2], clean_main) is None        # one affected step is left to the stall rule
+    assert bc.inconclusive_verdict(ramp[:1], {"latency_ms": 48, "p50": 1.1, "p99": 2000})["main"]
+
+
+def test_retransmit_delta():
+    assert bc.retransmit_delta((1000, 10), (3000, 40)) == {"sent": 2000, "retrans": 30, "fraction": 0.015}
+    assert bc.retransmit_delta(None, (1, 1)) is None

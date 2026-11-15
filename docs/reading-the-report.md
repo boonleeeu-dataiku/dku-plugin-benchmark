@@ -4,6 +4,8 @@
 
 All figures are measured from the DSS host, so response times include network time to the node. Concurrency means requests in flight at once. The true peak can fall between tested levels.
 
+**Results not conclusive** (red box replacing the Capacity summary): shown when a share of the requests lost seconds before being served while the node was not busy. The signature is a p99 of a second or more against a median of milliseconds, or a mean well above the p99, in the main run or in two or more ramp steps, with measured node CPU below 70%. The report then gives no peak, recommended concurrency, safe ceiling, utilization estimate or latency-target verdict. The tables and charts stay, greyed and marked "reference only", with affected ramp steps marked "delayed requests". The node CPU and memory readings are still valid. Run the test again, ideally with Reuse connections ticked or from a host closer to the node, and compare. The plugin does not diagnose the cause (connection setup, the network path or a service limit). On a Linux load generator host the box also shows the TCP segments the host retransmitted during the run.
+
 **Capacity summary** (top box, needs the ramp):
 - **Peak throughput**: the highest requests/s seen, at which concurrency, with the latency at that point.
 - **Recommended concurrency**: the lowest tested level reaching 90% of the peak. Going higher mostly adds waiting.
