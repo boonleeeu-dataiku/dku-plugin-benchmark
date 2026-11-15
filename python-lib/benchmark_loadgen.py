@@ -142,6 +142,7 @@ async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, durati
     async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
         t_start = time.perf_counter()
         counter = {"next": 0}
+        last_start = {"t": None}   # fixed-count run: when the last request was started
         deadline = (t_start + duration_s) if duration_s else None
 
         def more():
@@ -153,6 +154,8 @@ async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, durati
             # duration_s: keep sending until the time is up (n ignored); otherwise send exactly n requests
             while more():
                 counter["next"] += 1
+                if not deadline and counter["next"] == n:
+                    last_start["t"] = time.perf_counter()
                 await _one_request(session, url, body, headers, records)
 
         await asyncio.gather(*[worker() for _ in range(max(1, int(concurrency)))])
@@ -161,6 +164,13 @@ async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, durati
     # drain. Throughput is the requests that finished inside the window divided by the window, which does not
     # understate the rate when a few slow requests drag the drain out.
     window = (sum(1 for r in records if r["end"] <= deadline), duration_s) if deadline else None
+    # Fixed-count run: the same idea. After the last request starts, the other workers go idle as they finish, and one
+    # straggler (for example a connection that needed SYN retries) can stretch the wall time by tens of seconds.
+    # Throughput is the requests that finished before the last one started divided by that time.
+    if not deadline and last_start["t"] is not None and last_start["t"] > t_start:
+        done = sum(1 for r in records if r["end"] <= last_start["t"])
+        if done:
+            window = (done, last_start["t"] - t_start)
     probe_task.cancel()
     return records, wall, sorted(lags), window
 

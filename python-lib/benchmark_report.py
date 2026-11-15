@@ -160,7 +160,7 @@ def _stalled_lines(cap, ctx):
     lines = [("warn", "<b>Some ramp steps stalled, so no peak, recommendation or safe ceiling is given.</b> At %s, throughput "
                       "collapsed (%s) while the node's CPU was only %s, so the node was not busy: the requests were not "
                       "reaching it (connection setup, the network or the load generator) or the service has a limit that is "
-                      "not CPU. This is not node overload. Repeat the ramp, or use the Python load generator with Reuse "
+                      "not CPU. This is not node overload. Repeat the ramp, or run it again with Reuse "
                       "connections, before trusting this ramp." % (
                           ", ".join("%d concurrent requests" % st["concurrency"] for st in ctx["stalled"]),
                           ", ".join("%s requests/s" % _rps(st["rps"]) for st in ctx["stalled"]),
@@ -176,6 +176,11 @@ def _stalled_lines(cap, ctx):
 
 def capacity_lines(cap, inf=None, ctx=None):
     """List of (kind, text) lines in plain language; kind in ok/warn/info. Shared by the HTML box and the log."""
+    return [(k, t.replace("1 concurrent requests", "1 concurrent request"))
+            for k, t in _capacity_lines(cap, inf, ctx)]
+
+
+def _capacity_lines(cap, inf=None, ctx=None):
     ctx = ctx or {}
     peak, rec = cap["peak"], cap["recommended"]
     lines = []

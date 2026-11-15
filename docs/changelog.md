@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 0.7.36
+- Ramp: stalled steps (throughput collapsed while the node CPU was low, measured with SSH or Kubernetes) no longer count towards confirming the knee, so the ramp keeps going past them instead of stopping after a few steps. If the knee still rests on stalled steps, the report says no knee was confirmed.
+- Ramp table: when steps stalled, no step is labelled "peak, recommended" (the summary gives none); the best usable step is labelled "highest usable step".
+- Fixed-request runs: throughput is the requests that finished before the last request started divided by that time, so one slow straggler no longer stretches the wall time and understates the rate (timed runs were fixed in 0.7.34).
+- Summary wording: "run it again with Reuse connections" (it said to use the Python generator even on a Python run); "1 concurrent request".
+
 ## 0.7.35
 - Form: new Loop type selector (Closed loop or Open loop) right below Test mode, shown for vegeta. Open loop no longer means "Target rate above 0": Target rate and its field appear only for Open loop, Concurrency only for Closed loop. Saved configs without Loop type keep working (Target rate above 0 is read as open loop). An open-loop run with no Target rate is rejected.
 

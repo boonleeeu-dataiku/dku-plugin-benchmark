@@ -414,3 +414,25 @@ def test_collector_tolerates_one_failed_reading_but_not_a_streak():
     time.sleep(0.3)
     bad.stop()
     assert bad.failed and "readings in a row failed" in bad.failed
+
+
+def test_adaptive_ramp_does_not_count_stalled_steps_towards_the_knee():
+    # 460 at c=1, a stall at c=2 (node idle), 419 at c=4: without the stall rule this "confirms a knee" at 3 steps
+    rps = {1: 460, 2: 199, 4: 419, 8: 900, 16: 1800, 32: 1800, 64: 1800}
+    seen = []
+
+    def step(c):
+        seen.append(c)
+        return {"rps": rps[c], "latency_ms": 5, "failed": 0, "node_cpu_avg": 11}
+    steps, why = bc.adaptive_ramp(step, 128, mark_stalled=bc.mark_stalled_steps)
+    assert seen[:4] == [1, 2, 4, 8] and len(seen) > 3     # kept going past the stall
+    assert steps[1].get("stalled") and why == "knee_confirmed"
+    assert bc.knee_confirmed_without_stalled(steps)
+
+
+def test_table_does_not_label_a_peak_when_steps_stalled():
+    steps = [{"concurrency": 1, "rps": 460, "latency_ms": 2, "failed": 0},
+             {"concurrency": 2, "rps": 199, "latency_ms": 10, "failed": 0, "stalled": True},
+             {"concurrency": 4, "rps": 419, "latency_ms": 9, "failed": 0}]
+    labels = bc.analyze_capacity(steps)["labels"]
+    assert "peak" not in labels[1] and "recommended" not in labels[1] and labels[2].startswith("stalled")

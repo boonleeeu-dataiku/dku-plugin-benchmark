@@ -336,3 +336,10 @@ def test_run_ab_failure_without_output_and_long_output(tmp_path):
     assert msg.count("y") == 800 and "It reported: ..." in msg
     assert "printed nothing" in lg._ab_failure_message(2, b"", b"")
     assert "boom" in lg._ab_failure_message(2, b"boom", b"")   # falls back to stdout when stderr is empty
+
+
+def test_fixed_count_throughput_is_not_stretched_by_the_drain(server):
+    s = lg.run_load(server, "{}", n=200, concurrency=8)
+    assert s["total"] == 200
+    # requests finished before the last one started / that time: close to total / wall when there is no straggler
+    assert 0.8 * s["total"] / s["wall_s"] <= s["rps"] <= 1.2 * s["total"] / s["wall_s"]

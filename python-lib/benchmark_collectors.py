@@ -463,6 +463,12 @@ def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
     for s in steps:
         if s.get("stalled"):
             labels[s["concurrency"]] = "stalled (node not busy)"
+    if any(s.get("stalled") for s in steps):
+        # The summary gives no peak or recommendation when steps stalled, so the table must not label one either.
+        for c, text in list(labels.items()):
+            if not text.startswith("stalled"):
+                labels[c] = text.replace("peak, recommended", "highest usable step").replace("peak", "highest usable step") \
+                    .replace("recommended", "").strip(", ")
     target = None
     if latency_target_ms:
         key = "p%d" % int(target_percentile)
@@ -500,14 +506,24 @@ RAMP_STOP_TEXT = {
     "max_concurrency": "the maximum ramp concurrency was reached without confirming a knee (raise it, or the server may scale further)",
     "errors": "a step had failed requests, so higher concurrency was not tried (see the failed column)",
     "generator_bound": "the load generator became saturated, so higher concurrency would only measure the generator",
+    "knee_unconfirmed": "the steps after the throughput drop stalled (the node was not busy), so no knee was confirmed; repeat the ramp",
 }
 
 
-def adaptive_ramp(step_fn, max_concurrency, gain=1.10):
+def knee_confirmed_without_stalled(steps, gain=1.10):
+    """Is the knee confirmed by steps that did not stall? Stalled steps (flagged by mark_stalled_steps) say nothing about
+    the node, so they must not count as 'did not scale'."""
+    usable = [r for r in steps if r.get("rps") and not r.get("stalled")]
+    return len(usable) >= 3 and find_knee(usable, gain)[1]
+
+
+def adaptive_ramp(step_fn, max_concurrency, gain=1.10, mark_stalled=None):
     """Run steps at concurrency 1, 2, 4, ... until the knee is confirmed, a step fails or saturates the
     load generator, or max_concurrency is reached. step_fn(c) -> dict(rps, latency_ms, failed[, gen_bound]).
 
     Returns (steps, stop_reason) with stop_reason in RAMP_STOP_TEXT. Each step gets its 'concurrency' set.
+    mark_stalled: optional callable(steps) that flags stalled steps (step['stalled'] = True) from node CPU readings.
+    Stalled steps do not count towards confirming the knee, so the ramp keeps going past them.
     """
     max_concurrency = max(1, int(max_concurrency))
     steps, c = [], 1
@@ -519,7 +535,9 @@ def adaptive_ramp(step_fn, max_concurrency, gain=1.10):
             return steps, "errors"
         if step.get("gen_bound"):
             return steps, "generator_bound"
-        usable = [r for r in steps if r.get("rps")]
+        if mark_stalled:
+            mark_stalled(steps)
+        usable = [r for r in steps if r.get("rps") and not r.get("stalled")]
         if len(usable) >= 3 and find_knee(usable, gain)[1]:
             return steps, "knee_confirmed"
         if c >= max_concurrency:

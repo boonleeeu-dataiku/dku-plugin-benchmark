@@ -241,7 +241,18 @@ class MyRunnable(Runnable):
             step_s = max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S))
             max_c = int(self.config.get('ramp_max_concurrency') or DEFAULT_RAMP_MAX_C)
             ramp_step(min(2, max_c), RAMP_WARMUP_S)  # discarded: warms server caches/workers and our client
-            ramp, ramp_stop = bc.adaptive_ramp(lambda c: ramp_step(c, step_s), max_c)
+            def mark_stalled_live(steps):
+                # Stalled steps (throughput collapsed, node CPU low) must not count towards the knee, so the ramp
+                # needs them flagged while it runs. Needs measured CPU, so only with SSH or Kubernetes.
+                for st in steps:
+                    st.pop('stalled', None)
+                    if st.get('t_end') is not None:   # recomputed each time: readings for a step keep arriving
+                        cpu = bc.step_node_cpu([x for col in collectors for x in col.samples], st.get('t_start'), st.get('t_end'))
+                        if cpu:
+                            st['node_cpu_avg'], st['node_cpu_peak'], st['node_cpu_samples'] = cpu['avg'], cpu['peak'], cpu['samples']
+                bc.mark_stalled_steps(steps)
+
+            ramp, ramp_stop = bc.adaptive_ramp(lambda c: ramp_step(c, step_s), max_c, mark_stalled=mark_stalled_live)
             logger.info("Ramp stopped at concurrency %d: %s", ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
         target_ms = self.config.get('latency_target_ms') or None
         target_pct = int(str(self.config.get('latency_target_percentile') or 'p95').lstrip('p'))
@@ -281,7 +292,11 @@ class MyRunnable(Runnable):
             if cpu:
                 step['node_cpu_avg'], step['node_cpu_peak'], step['node_cpu_samples'] = cpu['avg'], cpu['peak'], cpu['samples']
                 node_cpu_by_c[step['concurrency']] = cpu
+        for st in ramp:
+            st.pop('stalled', None)
         stalled_steps = bc.mark_stalled_steps(ramp)
+        if stalled_steps and ramp_stop == 'knee_confirmed' and not bc.knee_confirmed_without_stalled(ramp):
+            ramp_stop = 'knee_unconfirmed'   # CPU readings for the last steps arrived late: the knee rests on stalled steps
         if stalled_steps:
             cap = bc.analyze_capacity(ramp, target_ms, target_pct)   # without the stalled steps
             logger.info("STALLED RAMP STEPS (throughput collapsed while node CPU was low, excluded from the capacity result): "
@@ -741,7 +756,7 @@ class MyRunnable(Runnable):
             if ramp_stop:
                 html += "<p>Ramp stopped at concurrency %d because %s.%s</p>" % (
                     ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop],
-                    " Steps marked stalled count towards that, so it is not a real knee." if any(st.get('stalled') for st in ramp) else "")
+                    " Steps marked stalled were not counted towards the knee." if any(st.get('stalled') for st in ramp) else "")
             if any(step.get('gen_bound') for step in ramp):
                 html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see the load generator "
                          "CPU column), so those results may reflect the generator, not the node.</p>")
