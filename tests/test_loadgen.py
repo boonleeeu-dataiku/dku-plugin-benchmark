@@ -50,11 +50,17 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
 
+class _Server(ThreadingHTTPServer):
+    # the default queue of 5 overflows when several new connections arrive at once; on Linux the client then retries
+    # after about 1 s, a straggler no test asked for
+    request_queue_size = 128
+
+
 @pytest.fixture
 def server():
     pytest.importorskip("aiohttp")
     _Handler.delay, _Handler.status, _Handler.seen, _Handler.reply = 0.02, 200, [], b"{}"
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    srv = _Server(("127.0.0.1", 0), _Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield "http://127.0.0.1:%d/x" % srv.server_address[1]
     srv.shutdown()
@@ -242,7 +248,7 @@ def https_server(tmp_path):
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
                     "-days", "1", "-subj", "/CN=localhost"], check=True, capture_output=True)
     _Handler.delay, _Handler.status, _Handler.seen, _Handler.reply = 0.0, 200, [], b"{}"
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    srv = _Server(("127.0.0.1", 0), _Handler)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
