@@ -48,26 +48,45 @@ MEM_USED_MB, MEM_TOTAL_MB = 1000.0, 4000.0
 
 
 class Server(object):
-    """Throughput grows with concurrency up to `knee`, then stays at `capacity`; CPU follows throughput.
+    """How the API node behaves. By default throughput grows with concurrency up to `knee`, then stays at `capacity`,
+    and CPU follows throughput. Everything else is switched on per scenario.
 
-    failures: optional callable(load number, requests) -> how many of them fail with HTTP 503.
+    rps_at, cpu_at     {concurrency: value} overrides, for collapses, stalls and noisy curves
+    failures           callable(load number, requests) -> how many of them fail
+    failing            callable(concurrency, requests) -> how many of them fail
+    error, error_body  what a failed request gets back: an HTTP status, or "timeout"
+    tail               (share of requests, extra ms): requests that lose that long before being served
+    straggler_s        a timed run's last response arrives this long after the deadline
+    nodes              one CPU factor per host or pod (1.0 = does the full load)
+    cpu_limit          False: Kubernetes pods without a CPU limit or request
+    generator_cpu      share of its CPU budget the load generator uses
+    collector_errors   warnings the collector collected without failing
+    metrics_every      (min, max) seconds between metrics-server readings, when it is slower than usual
     """
 
-    def __init__(self, capacity=100.0, knee=4, full_cpu=99.0, failures=None):
-        self.capacity, self.knee, self.full_cpu, self.failures = float(capacity), knee, full_cpu, failures
+    def __init__(self, capacity=100.0, knee=4, full_cpu=99.0, failures=None, failing=None, rps_at=None, cpu_at=None,
+                 error=503, error_body='{"message": "Request queue is full"}', tail=None, straggler_s=0.0,
+                 nodes=(1.0,), cpu_limit=True, generator_cpu=GEN_CPU_SHARE, collector_errors=(), metrics_every=None):
+        self.capacity, self.knee, self.full_cpu = float(capacity), knee, full_cpu
+        self.failures, self.failing, self.error, self.error_body = failures, failing, error, error_body
+        self.rps_at, self.cpu_at, self.tail, self.straggler_s = rps_at or {}, cpu_at or {}, tail, straggler_s
+        self.nodes, self.cpu_limit, self.generator_cpu = nodes, cpu_limit, generator_cpu
+        self.collector_errors = list(collector_errors)
+        self.metrics_every = metrics_every or K8S_EVERY_S
 
     def rps(self, concurrency):
+        if concurrency in self.rps_at:
+            return float(self.rps_at[concurrency])
         return self.capacity * min(concurrency, self.knee) / self.knee
 
-    def cpu(self, rps):
+    def cpu(self, rps, concurrency=None):
+        if concurrency in self.cpu_at:
+            return float(self.cpu_at[concurrency])
         return IDLE_CPU + (self.full_cpu - IDLE_CPU) * min(1.0, rps / self.capacity)
 
 
 # one load the generator sent: what really happened
 Load = namedtuple("Load", "start end concurrency rate total failed rps latency_ms p50 p95 p99 cpu")
-
-ERROR_BODY = b'{"message": "Request queue is full"}'
-
 
 def _percentiles(values):
     if len(values) < 2:
@@ -75,6 +94,10 @@ def _percentiles(values):
         return v, v, v
     cuts = statistics.quantiles(values, n=100, method="inclusive")
     return cuts[49], cuts[94], cuts[98]
+
+
+def node_cpu(cpu, factor):
+    return IDLE_CPU + (cpu - IDLE_CPU) * factor
 
 
 class World(object):
@@ -87,10 +110,11 @@ class World(object):
         self._rng = random.Random(seed)
         self._phase = self._rng.random()
         self._k8s = []         # (timestamp, readable from)
-        t = self.t0 - 40.0 + self._phase * K8S_EVERY_S[1]
+        every = self.server.metrics_every
+        t = self.t0 - 40.0 + self._phase * every[1]
         while t < self.t0 + 3000.0:
             self._k8s.append((t, t + self._rng.uniform(*K8S_PUBLISH_DELAY_S)))
-            t += self._rng.uniform(*K8S_EVERY_S)
+            t += self._rng.uniform(*every)
         self._cpu_time = 0.0   # CPU used by the load generator
         self._ab_files = {}
 
@@ -102,11 +126,12 @@ class World(object):
         self.now += max(0.0, seconds)
 
     # -- node -------------------------------------------------------------
-    def true_cpu(self, a, b):
-        """Average node CPU between two moments."""
+    def true_cpu(self, a, b, factor=1.0):
+        """Average CPU between two moments of a node doing `factor` of the load."""
         busy = [(max(a, l.start), min(b, l.end), l.cpu) for l in self.loads if l.end > a and l.start < b]
         covered = sum(e - s for s, e, _ in busy)
-        return (sum((e - s) * c for s, e, c in busy) + (b - a - covered) * IDLE_CPU) / (b - a)
+        average = (sum((e - s) * c for s, e, c in busy) + (b - a - covered) * IDLE_CPU) / (b - a)
+        return node_cpu(average, factor)
 
     def readings(self, until):
         """(timestamp, span) of every CPU reading a collector could have seen by `until`."""
@@ -120,31 +145,50 @@ class World(object):
         """Apply one load to the server and return (records, wall seconds). Records: (latency_ms, ok)."""
         server = self.server
         rps = min(rate, server.capacity) if rate else server.rps(concurrency)
-        if seconds:
+        base = 1000.0 * (server.knee if rate else concurrency) / rps   # Little's law
+        done = None   # requests finished within a timed run's window
+        if seconds and base / 1000.0 > seconds:   # slower than the run: one request per worker, none done in time
+            total, wall, done = int(concurrency or 1), base / 1000.0, 0
+        elif seconds:
             total, wall = int(round((rate or rps) * seconds)), float(seconds)
         else:
             total = max(requests, int(round(rps * (min_seconds or 0))))
             wall = total / rps
         overload = (total - int(round(rps * wall))) if rate and rate > server.capacity else 0
         failed = overload + (server.failures(len(self.loads), total) if server.failures else 0)
-        base = 1000.0 * (server.knee if rate else concurrency) / rps   # Little's law
+        failed += server.failing(concurrency, total) if server.failing else 0
+        failed = min(total, failed)
         latencies = [base * (0.8 + 0.4 * (i % 101) / 100.0) for i in range(total)]
+        if server.tail:
+            share, extra = server.tail
+            every = max(1, int(round(1.0 / share)))
+            latencies = [ms + (extra if i % every == every - 1 else 0.0) for i, ms in enumerate(latencies)]
         records = [(latencies[i], i >= failed) for i in range(total)]
         good = [ms for ms, ok in records if ok]
         p50, p95, p99 = _percentiles(good)
-        self.loads.append(Load(self.now, self.now + wall, concurrency, rate, total, failed, (rate or rps),
-                               sum(good) / len(good) if good else None, p50, p95, p99, server.cpu(rps)))
-        self.now += wall
-        self._cpu_time += wall * GEN_CPU_SHARE
+        true_rps = rate or rps
+        self.loads.append(Load(self.now, self.now + wall, concurrency, rate, total, failed, true_rps,
+                               sum(good) / len(good) if good else None, p50, p95, p99, server.cpu(rps, concurrency)))
+        straggle = server.straggler_s if seconds and done is None else 0.0
+        self.now += wall + straggle
+        self._cpu_time += wall * server.generator_cpu
         return records, wall
+
+    def _error_label(self):
+        return "timeout" if self.server.error == "timeout" else "HTTP %d" % self.server.error
 
     # -- Python generator --------------------------------------------------
     async def python_run(self, url, body, n, concurrency, api_key, timeout_s, keep_alive, duration_s=None,
                          verify_ssl=True, abort=None, min_duration_s=None):
         records, wall = self.send(concurrency=concurrency, requests=n, seconds=duration_s, min_seconds=min_duration_s)
-        out = [{"latency_ms": ms, "ok": ok, "error": None if ok else "HTTP 503",
-                "body": None if ok else ERROR_BODY.decode(), "end": 0.0} for ms, ok in records]
-        return out, wall, [1.0] * 100, None
+        body = None if self.server.error == "timeout" else self.server.error_body
+        out = [{"latency_ms": ms, "ok": ok, "error": None if ok else self._error_label(),
+                "body": None if ok else body, "end": 0.0} for ms, ok in records]
+        load = self.loads[-1]
+        # like the real generator: a timed run's throughput counts what finished inside the window
+        window = (load.total if wall <= duration_s else 0, duration_s) if duration_s else None
+        slow = self.server.straggler_s if duration_s else 0.0
+        return out, wall + slow, [1.0] * 100, window
 
     # -- vegeta and Apache Bench -------------------------------------------
     def subprocess_run(self, args, **kwargs):
@@ -158,19 +202,28 @@ class World(object):
             start = self.now
             records, wall = self.send(concurrency=workers, rate=rate, seconds=float(flag("-duration").rstrip("s")))
             self._attack = (start, records, wall)
+            self._cpu_time += wall * self.server.generator_cpu * 7   # vegeta's budget is all 8 cores, not one
             return subprocess.CompletedProcess(args, 0, b"", b"")
         return subprocess.CompletedProcess(args, 0, self._vegeta_json().encode(), b"")
 
     def _vegeta_json(self):
         start, records, wall = self._attack
+        straggle = self.server.straggler_s
         gap = (wall - records[-1][0] / 1000.0) / max(1, len(records) - 1)   # the last response ends the attack
         lines = []
         for i, (ms, ok) in enumerate(records):
             stamp = datetime.fromtimestamp(start + i * gap, timezone.utc).isoformat().replace("+00:00", "Z")
-            line = {"code": 200 if ok else 503, "error": "" if ok else "503 Service Unavailable",
-                    "latency": int(ms * 1e6), "timestamp": stamp}
-            if not ok:
-                line["body"] = base64.b64encode(ERROR_BODY).decode()
+            if straggle and i == len(records) - 1:
+                ms += straggle * 1000.0
+            if ok:
+                code, error = 200, ""
+            elif self.server.error == "timeout":
+                code, error = 0, "timeout"
+            else:
+                code, error = self.server.error, "%d error" % self.server.error
+            line = {"code": code, "error": error, "latency": int(ms * 1e6), "timestamp": stamp}
+            if not ok and code:
+                line["body"] = base64.b64encode(self.server.error_body.encode()).decode()
             lines.append(json.dumps(line))
         return "\n".join(lines)
 
@@ -210,9 +263,12 @@ class SimCollector(bc.Collector):
         self.world, self.stopped_at = world, None
         bc.Collector.__init__(self)
         self.label = "sim:" + world.mode
-        self.cores = 2.0
-        self.has_cpu_limit = world.mode == "kubernetes"
-        self.node = "pod-1" if world.mode == "kubernetes" else "node-1"
+        kube = world.mode == "kubernetes"
+        self.nodes = [("%s-%d" % ("pod" if kube else "node", i + 1), f) for i, f in enumerate(world.server.nodes)]
+        self.has_cpu_limit = kube and world.server.cpu_limit
+        # like the real collectors: SSH reports a host's cores, Kubernetes the pods' limits added up
+        self.cores = (2.0 * len(self.nodes) if self.has_cpu_limit else None) if kube else 2.0
+        self.errors = list(world.server.collector_errors)
 
     def start(self, t0=None):
         self._t0 = t0
@@ -227,15 +283,18 @@ class SimCollector(bc.Collector):
         if self._t0 is None:
             return []
         until = self.stopped_at if self.stopped_at is not None else self.world.now
-        return [{"t": t - self._t0, "node": self.node, "cpu_pct": self.world.true_cpu(t - span, t),
-                 "mem_used_mb": MEM_USED_MB, "mem_total_mb": MEM_TOTAL_MB} for t, span in self.world.readings(until)]
+        return [{"t": t - self._t0, "node": node, "cpu_pct": self.world.true_cpu(t - span, t, factor),
+                 "mem_used_mb": MEM_USED_MB, "mem_total_mb": MEM_TOTAL_MB}
+                for t, span in self.world.readings(until) for node, factor in self.nodes]
 
     @samples.setter
     def samples(self, value):   # Collector.__init__ assigns an empty list
         pass
 
     def limits_text(self):
-        return "CPU 2 cores per pod (1 pod; the limit)" if self.world.mode == "kubernetes" else None
+        if not self.has_cpu_limit:
+            return None
+        return "CPU 2 cores per pod (%d pod; the limit)" % len(self.nodes)
 
 
 def config(generator="python", mode="none", ramp=True, **extra):

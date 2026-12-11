@@ -1,0 +1,52 @@
+## Capacity summary
+- Peak throughput: about 25 requests/s, reached with 1 concurrent request (typical response mean n/a).
+- Recommended concurrency: 1. It is the lowest level that reaches 90% of the peak throughput; it is the highest level tested, so higher levels were not tried.
+- No slowdown was seen up to 1 concurrent request, so the real limit may be higher. The ramp stopped because a step had failed requests, so higher concurrency was not tried (see the failed column).
+- One request on its own typically (median) takes about n/a.
+- Some requests failed during the ramp, so it stopped early. See the failed column below.
+Measured from the DSS host in steps of 5 s at concurrency levels 1; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
+## Concurrency ramp: 5 s steps at concurrency 1
+### Ramp: results per concurrency level (measured from outside the node)
+Concurrent requests | Requests/s | Mean | p50 | p95 | p99 | Failed | Load generator CPU (of one core) | Note |
+1 | 25 | n/a | n/a | n/a | n/a | 125 | 10% | peak, recommended, failed requests |
+Failed requests in the ramp.
+- 1 concurrent requests: 125 failed (HTTP 401: 125)
+First error response: HTTP 401: {"message": "Unauthorized"}
+Ramp stopped at concurrency 1 because a step had failed requests, so higher concurrency was not tried (see the failed column).
+## Main run: 3000 requests, concurrency 8 (closed loop)
+PYTHON LOAD GENERATOR:
+Python asyncio, closed loop, 3000 requests, concurrency 8, a new TCP connection per request
+POST http://127.0.0.1:9/public/api/v1/s/e/predict
+### Main run: result
+Requests | Failed | Wall time (s) | Requests/s | Mean (ms) | Min (ms) | Max (ms) |
+3000 | 3000 | 30.00 | 100.00 | n/a | n/a | n/a |
+### Main run: latency percentiles (successful requests)
+p50 | p75 | p90 | p95 | p99 | p99.9 |
+n/a ms | n/a ms | n/a ms | n/a ms | n/a ms | n/a ms |
+### Errors
+HTTP 401: 3000
+### First error response body
+HTTP 401: {"message": "Unauthorized"}
+Warning: every request failed, so the latency and requests/s figures are not meaningful.
+The ramp did not find the node's peak. This main run reached 100 requests/s with 8 concurrent requests, 300% above the ramp's peak of 25 requests/s at 1. Treat the Capacity summary's peak, recommendation and safe ceiling with care (see any stalled steps in the ramp table) and repeat the ramp.
+How to read this report
+- Concurrent requests (concurrency): how many requests are in flight at the same time. In closed-loop runs (and the ramp) each simulated client sends a request, waits for the answer, then sends the next.
+- Requests/s: how many answers the node returns per second.
+- p50 / p95 / p99: response time that 50%, 95% or 99% of requests beat. p95 = 95 of every 100 requests were at least that fast. Use p95/p99 for what users feel in the worst cases.
+- Peak: the tested concurrency with the highest throughput.
+- Recommended: the lowest concurrency reaching 90% of the peak. Beyond it, throughput barely grows while responses get slower.
+- Degraded: throughput fell below 80% of the peak as concurrency kept rising: the node is overloaded, or hit a connection or queue limit (a Test mode with CPU readings tells which).
+- The ramp doubles the concurrency (1, 2, 4, 8, ...) and stops once throughput stops growing, so the true peak can lie between two tested levels.
+Test conditions
+Date (UTC) | <date> |
+Plugin version | <version> |
+Target | http://127.0.0.1:9/public/api/v1/s/e/predict |
+Test mode | Black-box (no access to the API node) |
+Load generator | Python (asyncio) |
+Load generator host | dss-host (8 CPU cores) |
+Load generator usage (main run) | CPU 10% of one core; event-loop lag p99 1.0 ms (not a limiting factor) |
+Connections | new TCP connection per request |
+Request payload | 16 bytes |
+Request timeout | 60 s |
+Main run | 3000 requests, concurrency 8 (closed loop) |
+Ramp | 5 s per step after a 2 s warm-up, up to concurrency 128; stopped: a step had failed requests, so higher concurrency was not tried (see the failed column) |

@@ -1,6 +1,6 @@
 # Test plan
 
-Written 2026-12-11 at plugin version 0.7.48. Status: **phases 1 and 2 built. Phases 3 to 6 not started.**
+Written 2026-12-11 at plugin version 0.7.48. Status: **phases 1 to 3 built. Phases 4 to 6 not started.**
 
 ## Goal
 
@@ -21,6 +21,7 @@ Reports that are accurate and consistent with what the load generator got back, 
 |---|---|
 | Function-level tests | `tests/test_{collectors,loadgen,report,runnable_report}.py` |
 | Simulated node, report rules, whole-macro scenarios | `tests/simulator.py`, `tests/report_rules.py`, `tests/test_simulated_runs.py` |
+| Behaviour scenarios, snapshots, stability, known faults | `tests/scenarios.py`, `tests/test_{behaviour_runs,snapshots,stability,known_faults}.py`, `tests/snapshots/` |
 | Macro orchestration and report assembly | `python-runnables/ab-benchmarking/runnable.py` (`run`, `_utilization_html`, `_python_report_html`) |
 | Form (not strict JSON: it has `/* */` comments) | `python-runnables/ab-benchmarking/runnable.json` |
 | Collectors, ramp, capacity and CPU rules | `python-lib/benchmark_collectors.py` |
@@ -29,7 +30,7 @@ Reports that are accurate and consistent with what the load generator got back, 
 
 Build on `tests/test_runnable_report.py`: stubbed `dataiku` modules, `_run_config`, `_QuietCollector`, `_FailingCollector`, and the full-`run()` test with a faked `run_load`.
 
-To run the tests: `pip install -r requirements-dev.txt` in a virtualenv, then `python -m pytest tests`. Locally, tests whose packages are missing are skipped; with `CI` set, the run fails instead. Phase 1 added `tests/conftest.py`, `tests/test_form_docs.py` and `.github/workflows/tests.yml` (292 tests and 1 expected failure on Python 3.9 and 3.11).
+To run the tests: `pip install -r requirements-dev.txt` in a virtualenv, then `python -m pytest tests`. Locally, tests whose packages are missing are skipped; with `CI` set, the run fails instead. Phase 1 added `tests/conftest.py`, `tests/test_form_docs.py` and `.github/workflows/tests.yml` (475 tests and 13 expected failures on Python 3.9 and 3.11).
 
 Line coverage is not the target. `benchmark_report.py` is at 98% and still has the faults below. The Apache Bench path through `run()` is not covered at all.
 
@@ -49,6 +50,9 @@ Found while writing this plan. The new tests must catch each one.
 | F8 | vegeta throughput includes the wait for the last responses; the Python generator excludes it (0.7.34, 0.7.36). The same server can give different requests/s | code reading |
 | F9 | The macro log's `measured_node_cpu_main_run` keeps the Kubernetes start-of-run readings that the report table leaves out | code reading |
 | F10 | SSH with 5 s ramp steps: a step's CPU includes the reading left over from the step before (99% shown as 91%) | simulated, phase 2 |
+| F11 | After a collapse the main-run note says "an overloaded node" whenever CPU was measured, even at 40% | simulated, phase 3 |
+| F12 | A server slower than a ramp step: the summary says to tick "Run a concurrency ramp" although it ran, and shows "about 0 requests/s" | simulated, phase 3 |
+| F13 | The too-few-readings note says the reading mostly shows idle time when the ramp had just run, and for Kubernetes that a 15 s reading covers more than a 60 s run | simulated, phase 3 |
 
 ## Past bugs to guard against
 
@@ -158,14 +162,22 @@ Not yet checked by the rules (phase 3):
 
 The rules find claims by their wording, so rewording a sentence can silently switch a rule off. The phase 3 snapshots cover this: any wording change then shows as a diff.
 
+## Phase 3 results
+
+All of F1 to F13 are reproduced by the simulator, F8 and F9 included (found earlier by reading the code only). Each has a strict expected failure in `tests/test_known_faults.py`.
+
+To fix a fault: change the plugin, remove its entry from `KNOWN_FAULT_RULES` in `tests/report_rules.py` and its row in `test_known_faults.py`, then update the snapshots (`UPDATE_SNAPSHOTS=1`) and read the diff. Several snapshots record faulty text on purpose, so each fix shows there.
+
+While a rule is listed as a known fault, the scenario tests ignore it, so a second problem of the same kind would go unnoticed until the fault is fixed.
+
 ## Phases
 
 | Phase | Content | Done when |
 |---|---|---|
 | 1 | Setup, CI, form and docs checks | CI green on the current tests |
 | 2 | Simulator, structure matrix, rules, past bugs | The new tests fail on the commit before each fix in the past-bugs table |
-| 3 | Behaviour and node scenarios, snapshots, stability, cross-generator | F1 to F10 each caught by a rule |
-| 4 | Fix F1 to F10, release 0.7.50 | No expected failures left |
+| 3 | Behaviour and node scenarios, snapshots, stability, cross-generator | F1 to F13 each caught by a rule |
+| 4 | Fix F1 to F13, release 0.7.50 | No expected failures left |
 | 5 | Layer A | Three generators checked against the server log |
 | 6 | Capture and replay of real runs; manual release checklist | One real SSH and one Kubernetes run replayed |
 

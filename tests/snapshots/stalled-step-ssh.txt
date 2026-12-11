@@ -1,0 +1,82 @@
+## Capacity summary
+- Some ramp steps stalled, so no peak, recommendation or safe ceiling is given. At 8 concurrent requests, throughput collapsed (10 requests/s) while the node's CPU was only 13%, so the node was not busy: the requests were not reaching it (connection setup, the network or the load generator) or the service has a limit that is not CPU. This is not node overload. Repeat the ramp, or run it again with Reuse connections, before trusting this ramp.
+- Highest throughput in the usable steps: about 100 requests/s with 4 concurrent requests (typical response p50 39.9 ms, p95 47.0 ms, p99 47.8 ms). That is not the node's peak: the ramp did not reach it. Node CPU there: about 97% on average, peak 99%.
+- One request on its own typically (median) takes about 38.1 ms.
+Measured from the DSS host in steps of 5 s at concurrency levels 1, 2, 4, 8, 16, 32; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
+## Concurrency ramp: 5 s steps at concurrency 1, 2, 4, 8, 16, 32
+### Ramp: throughput and response time by concurrency (measured from outside the node)
+[picture: Throughput and response time against concurrency]
+### Ramp: results per concurrency level (measured from outside the node)
+Concurrent requests | Requests/s | Mean | p50 | p95 | p99 | Failed | Load generator CPU (of one core) | API node CPU (measured) | CPU readings | Note |
+1 | 25 | 38.8 ms | 38.1 ms | 47.0 ms | 47.8 ms | 0 | 10% | 27% (peak 31%) | 5 | |
+2 | 50 | 39.2 ms | 38.6 ms | 47.0 ms | 47.8 ms | 0 | 10% | 50% (peak 50%) | 5 | |
+4 | 100 | 39.9 ms | 39.9 ms | 47.0 ms | 47.8 ms | 0 | 10% | 97% (peak 99%) | 5 | highest usable step |
+8 | 10 | 718 ms | 718 ms | 789 ms | 795 ms | 0 | 10% | 13% (peak 27%) | 5 | stalled (node not busy) |
+16 | 100 | 160 ms | 160 ms | 188 ms | 191 ms | 0 | 10% | 96% (peak 99%) | 5 | |
+32 | 100 | 319 ms | 319 ms | 376 ms | 383 ms | 0 | 10% | 99% (peak 99%) | 5 | |
+Ramp stopped at concurrency 32 because the throughput knee was confirmed by two later steps that did not scale (flat or lower). Steps marked stalled were not counted towards the knee.
+Measured CPU cost per request
+Concurrent requests | Requests/s | Node CPU (avg) | CPU per request |
+1 | 25 | 27% | 21.7 ms |
+2 | 50 | 50% | 19.8 ms |
+4 | 100 | 97% | 19.4 ms |
+8 | 10 | 13% | 26.8 ms |
+16 | 100 | 96% | 19.1 ms |
+32 | 100 | 99% | 19.8 ms |
+CPU per request = average whole-host CPU x 2.0 cores / requests per second. It includes everything running on the node (for example the web server in front), so read it as an upper bound for the API itself. A sharp rise at higher concurrency means the node is spending CPU on overhead, not on answering requests.
+## Main run: 3000 requests, concurrency 8 (closed loop)
+PYTHON LOAD GENERATOR:
+Python asyncio, closed loop, 3000 requests, concurrency 8, a new TCP connection per request
+POST http://127.0.0.1:9/public/api/v1/s/e/predict
+### Main run: result
+Requests | Failed | Wall time (s) | Requests/s | Mean (ms) | Min (ms) | Max (ms) |
+3000 | 0 | 300.00 | 10.00 | 798.86 | 640.00 | 960.00 |
+### Main run: latency percentiles (successful requests)
+p50 | p75 | p90 | p95 | p99 | p99.9 |
+798.40 ms | 880.00 ms | 928.00 ms | 944.00 ms | 956.80 ms | 960.00 ms |
+### Main run: response time of each request, ranked from fastest to slowest
+[picture: Main run: response time of each request, ranked from fastest to slowest]
+### API node utilization during the main run (measured: ssh)
+|
+Avg CPU (%) |
+Peak CPU (%) |
+Avg memory (MiB) |
+Peak memory (MiB) |
+Samples |
+Host |
+|
+|
+|
+|
+|
+node-1 |
+10.0 |
+10.0 |
+1000.0 |
+1000.0 |
+299 |
+Average, peak and Samples leave out the first second of the run (its reading mostly shows the time before it).
+## API node CPU and memory over the whole test (main run and ramp)
+[picture: API node CPU and memory over time, with the main run and ramp steps marked]
+Grey area = main run; blue and orange bands = ramp steps (c = concurrent requests). SSH: whole-host CPU/memory (MemTotal-MemAvailable).
+How to read this report
+- Concurrent requests (concurrency): how many requests are in flight at the same time. In closed-loop runs (and the ramp) each simulated client sends a request, waits for the answer, then sends the next.
+- Requests/s: how many answers the node returns per second.
+- p50 / p95 / p99: response time that 50%, 95% or 99% of requests beat. p95 = 95 of every 100 requests were at least that fast. Use p95/p99 for what users feel in the worst cases.
+- Peak: the tested concurrency with the highest throughput.
+- Recommended: the lowest concurrency reaching 90% of the peak. Beyond it, throughput barely grows while responses get slower.
+- Degraded: throughput fell below 80% of the peak as concurrency kept rising: the node is overloaded, or hit a connection or queue limit (a Test mode with CPU readings tells which).
+- The ramp doubles the concurrency (1, 2, 4, 8, ...) and stops once throughput stops growing, so the true peak can lie between two tested levels.
+Test conditions
+Date (UTC) | <date> |
+Plugin version | <version> |
+Target | http://127.0.0.1:9/public/api/v1/s/e/predict |
+Test mode | SSH (API node CPU and memory read from node-1) |
+Load generator | Python (asyncio) |
+Load generator host | dss-host (8 CPU cores) |
+Load generator usage (main run) | CPU 10% of one core; event-loop lag p99 1.0 ms (not a limiting factor) |
+Connections | new TCP connection per request |
+Request payload | 16 bytes |
+Request timeout | 60 s |
+Main run | 3000 requests, concurrency 8 (closed loop) |
+Ramp | 5 s per step after a 2 s warm-up, up to concurrency 128; stopped: the throughput knee was confirmed by two later steps that did not scale (flat or lower) |

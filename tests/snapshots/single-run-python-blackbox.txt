@@ -1,0 +1,37 @@
+## Run summary
+- Single run, not a capacity test. This is one measurement at 8 concurrent requests: about 100 requests/s (p50 79.8 ms, p95 94.4 ms, p99 95.7 ms).
+- Peak throughput, recommended concurrency and the safe ceiling are not available. Tick Run a concurrency ramp to get them.
+## Main run: 3000 requests, concurrency 8 (closed loop)
+PYTHON LOAD GENERATOR:
+Python asyncio, closed loop, 3000 requests, concurrency 8, a new TCP connection per request
+POST http://127.0.0.1:9/public/api/v1/s/e/predict
+### Main run: result
+Requests | Failed | Wall time (s) | Requests/s | Mean (ms) | Min (ms) | Max (ms) |
+3000 | 0 | 30.00 | 100.00 | 79.89 | 64.00 | 96.00 |
+### Main run: latency percentiles (successful requests)
+p50 | p75 | p90 | p95 | p99 | p99.9 |
+79.84 ms | 88.00 ms | 92.80 ms | 94.40 ms | 95.68 ms | 96.00 ms |
+### Main run: response time of each request, ranked from fastest to slowest
+[picture: Main run: response time of each request, ranked from fastest to slowest]
+No peak value in this report. Requests/s above is the average over this single run, and Max (ms) is the slowest single response, not a throughput peak. A peak (and the recommended concurrency) needs the concurrency ramp: tick Run a concurrency ramp and run again.
+How to read this report
+- Concurrent requests (concurrency): how many requests are in flight at the same time. In closed-loop runs (and the ramp) each simulated client sends a request, waits for the answer, then sends the next.
+- Requests/s: how many answers the node returns per second.
+- p50 / p95 / p99: response time that 50%, 95% or 99% of requests beat. p95 = 95 of every 100 requests were at least that fast. Use p95/p99 for what users feel in the worst cases.
+- Peak: the tested concurrency with the highest throughput.
+- Recommended: the lowest concurrency reaching 90% of the peak. Beyond it, throughput barely grows while responses get slower.
+- Degraded: throughput fell below 80% of the peak as concurrency kept rising: the node is overloaded, or hit a connection or queue limit (a Test mode with CPU readings tells which).
+- The ramp doubles the concurrency (1, 2, 4, 8, ...) and stops once throughput stops growing, so the true peak can lie between two tested levels.
+Test conditions
+Date (UTC) | <date> |
+Plugin version | <version> |
+Target | http://127.0.0.1:9/public/api/v1/s/e/predict |
+Test mode | Black-box (no access to the API node) |
+Load generator | Python (asyncio) |
+Load generator host | dss-host (8 CPU cores) |
+Load generator usage (main run) | CPU 10% of one core; event-loop lag p99 1.0 ms (not a limiting factor) |
+Connections | new TCP connection per request |
+Request payload | 16 bytes |
+Request timeout | 60 s |
+Main run | 3000 requests, concurrency 8 (closed loop) |
+Ramp | disabled ('Run a concurrency ramp' is off) |

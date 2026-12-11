@@ -7,6 +7,13 @@ import pytest
 REQUIRED_IN_CI = ("pandas", "matplotlib", "aiohttp")
 
 
+@pytest.fixture
+def macro(monkeypatch, tmp_path, caplog):
+    """Run the whole macro against a simulated node: macro(config, server, seed) -> simulator.Run."""
+    from simulator import run_macro
+    return lambda cfg, server=None, seed=0: run_macro(monkeypatch, tmp_path, caplog, cfg, server, seed)
+
+
 def pytest_configure(config):
     if not os.environ.get("CI"):
         return
