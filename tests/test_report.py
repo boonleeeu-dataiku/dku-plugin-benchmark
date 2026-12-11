@@ -481,3 +481,14 @@ def test_failure_rates_that_round_alike_are_shown_once():
                           "rps": 300, "p95": 12, "p99": 200}
     kind, text = br.repeat_line({"runs": [run(0), run(98), run(95)], "rate": 300, "run_s": 30})
     assert "with 1.1% of requests failing" in text
+
+
+def test_lagging_cpu_is_not_reported_as_the_node_not_being_the_limit():
+    ramp = [{"concurrency": c, "rps": r, "latency_ms": 2, "p50": 2, "p95": 3, "p99": 4, "failed": 0, "total": 1000}
+            for c, r in ((4, 2000), (8, 2871), (16, 2732), (32, 2639))]
+    cap = bc.analyze_capacity(ramp)
+    low = {"avg": 52.0, "peak": 52.0, "samples": 1, "settled": False}
+    text = br.capacity_summary_text(cap, None, {"tested": [4, 8, 16, 32], "node_cpu_by_c": {8: low}})
+    assert "not the limit" not in text and "No reliable API node CPU figure" in text
+    settled = br.capacity_summary_text(cap, None, {"tested": [4, 8, 16, 32], "node_cpu_by_c": {8: dict(low, settled=True)}})
+    assert "not the limit" in settled

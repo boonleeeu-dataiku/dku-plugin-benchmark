@@ -238,6 +238,7 @@ class MyRunnable(Runnable):
         # Optional ramp (black-box inference): fixed-duration runs at concurrency 1, 2, 4, ... after a warm-up,
         # until the throughput knee is confirmed (or a safety stop / the maximum is reached)
         ramp, ramp_stop = [], None
+        cpu_window_s = bc.K8S_METRICS_WINDOW_S if self.config.get('collector') == 'kubernetes' else 0
         retrans0 = bc.tcp_retransmits()   # TCP retransmits on this host during the whole run (Linux only)
         if self.config.get('infer_utilization', True):
             step_s = max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S))
@@ -249,9 +250,11 @@ class MyRunnable(Runnable):
                 for st in steps:
                     st.pop('stalled', None)
                     if st.get('t_end') is not None:   # recomputed each time: readings for a step keep arriving
-                        cpu = bc.step_node_cpu([x for col in collectors for x in col.samples], st.get('t_start'), st.get('t_end'))
+                        cpu = bc.step_node_cpu([x for col in collectors for x in col.samples], st.get('t_start'),
+                                               st.get('t_end'), cpu_window_s)
                         if cpu:
                             st['node_cpu_avg'], st['node_cpu_peak'], st['node_cpu_samples'] = cpu['avg'], cpu['peak'], cpu['samples']
+                            st['node_cpu_settled'] = cpu['settled']
                 bc.mark_stalled_steps(steps)
 
             ramp, ramp_stop = bc.adaptive_ramp(lambda c: ramp_step(c, step_s), max_c, mark_stalled=mark_stalled_live)
@@ -294,9 +297,11 @@ class MyRunnable(Runnable):
 
         node_cpu_by_c = {}
         for step in ramp:
-            cpu = bc.step_node_cpu([x for col in collectors for x in col.samples], step.get('t_start'), step.get('t_end'))
+            cpu = bc.step_node_cpu([x for col in collectors for x in col.samples], step.get('t_start'), step.get('t_end'),
+                                   cpu_window_s)
             if cpu:
                 step['node_cpu_avg'], step['node_cpu_peak'], step['node_cpu_samples'] = cpu['avg'], cpu['peak'], cpu['samples']
+                step['node_cpu_settled'] = cpu['settled']
                 node_cpu_by_c[step['concurrency']] = cpu
         for st in ramp:
             st.pop('stalled', None)

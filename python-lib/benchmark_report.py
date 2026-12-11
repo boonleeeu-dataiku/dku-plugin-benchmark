@@ -276,7 +276,12 @@ def _capacity_lines(cap, inf=None, ctx=None):
                             "throughput (%s requests/s there, response %s); going higher adds latency for little gain."
                       % (rec["concurrency"], _pct_text(RECOMMEND_FRACTION), _rps(rec["rps"]), _pcts(rec))))
     nc = (ctx.get("node_cpu_by_c") or {}).get(rec["concurrency"])
-    if nc:
+    if nc and not nc.get("settled", True) and nc["avg"] < 85:   # lagging and low: do not quote it as the CPU there
+        lines.append(("info", "<b>No reliable API node CPU figure for %d concurrent requests.</b> The ramp steps are "
+                              "shorter than the time one Kubernetes reading averages (about 15 s), so its reading includes "
+                              "lighter load from before the step. Set <b>Ramp step duration</b> to 60 s to measure it."
+                      % rec["concurrency"]))
+    elif nc:
         lines.append(("info", "API node CPU at %d concurrent requests (measured): about <b>%.0f%%</b> on average, peak %.0f%%."
                       % (rec["concurrency"], nc["avg"], nc["peak"])))
         if nc["avg"] >= 85:
@@ -294,7 +299,7 @@ def _capacity_lines(cap, inf=None, ctx=None):
                               "<code>throttled_usec</code> in <code>/sys/fs/cgroup/cpu.stat</code> inside the pod during "
                               "the run." % (hot["avg"], ", ".join(str(c) for c in hot_c))))
     np_ = by_c0.get(peak["concurrency"])
-    if np_ and np_["avg"] < 70:
+    if np_ and np_.get("settled", True) and np_["avg"] < 70:
         lines.append(("warn", "<b>The node was not the limit.</b> At the peak (%d concurrent requests) the node used only about "
                               "%.0f%% of its CPU, so the peak reflects something else: connection setup, a load balancer or "
                               "the network, the load generator, or a request queue in the service. It is not the node's CPU "
@@ -563,6 +568,9 @@ def ramp_cpu_lag_note_html(ramp, min_readings=3):
     text = ("<p><i>Each Kubernetes CPU reading averages pod usage over the previous 15 s or so, so the first reading in a step "
             "includes the load of the step before it. When load rises from step to step, a step's CPU can be understated, "
             "most at the first steps where CPU is climbing.")
+    if any(not s.get("node_cpu_settled", True) for s in steps):
+        text += (" Figures marked <b>lagging</b> have no reading taken wholly inside their step, so do not read them as "
+                 "the CPU at that concurrency.")
     if thin:
         text += (" Fewer than %d readings in the step%s at concurrency %s, so treat %s as approximate; a longer "
                  "<b>Ramp step duration</b> (60 s) gives more." % (min_readings, "" if len(thin) == 1 else "s",
@@ -695,7 +703,8 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
         if has_gen:
             cells.append("n/a" if s.get("gen_cpu_pct") is None else "%.0f%%" % s["gen_cpu_pct"])
         if has_node:
-            cells.append("n/a" if s.get("node_cpu_avg") is None else "%.0f%% (peak %.0f%%)" % (s["node_cpu_avg"], s["node_cpu_peak"]))
+            cells.append("n/a" if s.get("node_cpu_avg") is None else "%.0f%% (peak %.0f%%)%s" % (
+                s["node_cpu_avg"], s["node_cpu_peak"], "" if s.get("node_cpu_settled", True) else ", lagging"))
         if has_readings:
             cells.append(str(s.get("node_cpu_samples") or 0))
         cells.append(note)

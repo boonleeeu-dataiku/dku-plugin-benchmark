@@ -473,3 +473,16 @@ def test_verdict_lists_queue_full_steps():
             {"concurrency": 64, "latency_ms": 79, "p50": 1.5, "p99": 2047, "errors": err, "error_samples": smp}]
     v = bc.inconclusive_verdict(ramp, {"latency_ms": 2, "p50": 1, "p99": 3})
     assert v["queue_full"] == [64]
+
+
+def test_step_cpu_prefers_readings_taken_wholly_inside_the_step():
+    s = [{"t": t, "node": "p", "cpu_pct": v} for t, v in ((22.0, 52.0), (40.0, 90.0), (55.0, 100.0))]
+    assert bc.step_node_cpu(s, 21.0, 26.0, 15)["settled"] is False
+    full = bc.step_node_cpu(s, 20.0, 60.0, 15)
+    assert full["settled"] is True and full["samples"] == 2 and full["avg"] == 95.0
+    assert bc.step_node_cpu(s, 21.0, 26.0)["settled"] is True   # SSH: no window
+
+
+def test_lagging_low_cpu_does_not_mark_a_step_stalled():
+    steps = [{"concurrency": 4, "rps": 2000}, {"concurrency": 8, "rps": 100, "node_cpu_avg": 10.0, "node_cpu_settled": False}]
+    assert bc.mark_stalled_steps(steps) == []

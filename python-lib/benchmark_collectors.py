@@ -410,7 +410,7 @@ def mark_stalled_steps(steps):
     stalled, best = [], 0.0
     for s in steps:
         rps = s.get("rps") or 0.0
-        if best and rps < COLLAPSE_FRACTION * best and s.get("node_cpu_avg") is not None \
+        if best and rps < COLLAPSE_FRACTION * best and s.get("node_cpu_avg") is not None and s.get("node_cpu_settled", True) \
                 and s["node_cpu_avg"] < STALL_CPU_PCT:
             s["stalled"] = True
             stalled.append(s)
@@ -569,7 +569,8 @@ def inconclusive_verdict(ramp, main_stats, main_node_cpu=None, retrans=None):
     steps = []
     for st in ramp:
         st.pop("delayed", None)
-        if has_connection_delays(st, st.get("node_cpu_avg")):
+        # a lagging CPU reading says nothing about how busy the node was in this step
+        if has_connection_delays(st, st.get("node_cpu_avg") if st.get("node_cpu_settled", True) else None):
             st["delayed"] = True
             steps.append(st["concurrency"])
     main = has_connection_delays(main_stats or {}, main_node_cpu)
@@ -668,20 +669,25 @@ def main_run_gaps(samples, t_start, t_end, pauses, lag_s, min_keep=2):
     return gaps if max(per_node.values(), default=0) >= min_keep else list(pauses)
 
 
-def step_node_cpu(samples, t_start, t_end):
+def step_node_cpu(samples, t_start, t_end, window_s=0):
     """Measured node CPU during one ramp step: dict(avg, peak, samples) or None. With several nodes, the busiest
-    node's average is reported. samples: collector samples (t, node, cpu_pct)."""
+    node's average is reported. samples: collector samples (t, node, cpu_pct).
+
+    window_s: how long a reading averages before its timestamp (metrics-server). A reading is settled when that whole
+    window lies inside the step. Settled readings are used when there are any; otherwise all readings are, and the
+    result says settled=False: it includes earlier load, so a low figure proves nothing."""
     if t_start is None or t_end is None:
         return None
+    inside = [s for s in samples if t_start <= s["t"] <= t_end and s.get("cpu_pct") is not None]
+    full = [s for s in inside if s["t"] >= t_start + window_s]
     per_node = {}
-    for s in samples:
-        if t_start <= s["t"] <= t_end and s.get("cpu_pct") is not None:
-            per_node.setdefault(s["node"], []).append(s["cpu_pct"])
+    for s in full or inside:
+        per_node.setdefault(s["node"], []).append(s["cpu_pct"])
     if not per_node:
         return None
     node = max(per_node, key=lambda n: sum(per_node[n]) / len(per_node[n]))
     vals = per_node[node]
-    return {"avg": sum(vals) / len(vals), "peak": max(vals), "samples": len(vals)}
+    return {"avg": sum(vals) / len(vals), "peak": max(vals), "samples": len(vals), "settled": bool(full)}
 
 
 def infer_utilization(ramp, main_rps, cores, main_concurrency=None):

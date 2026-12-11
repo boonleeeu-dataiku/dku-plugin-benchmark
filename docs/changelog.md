@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.44
+- Kubernetes: a ramp step's CPU now uses readings whose 15 s window lies inside the step. A step with none is marked "lagging" in the ramp table, and a low lagging figure no longer leads to "The node was not the limit", to a step being marked stalled, or to it counting as idle in the "Results not conclusive" check. With the default 5 s steps the summary says there is no reliable CPU figure and to use 60 s steps.
+
 ## 0.7.43
 - CPU and memory chart: each reading is marked with a dot when there are 30 or fewer per pod or host.
 - Kubernetes: when readings covering time before the main run are kept (too few would remain without them), the note under the utilization table says how many, and that the average is affected.
