@@ -1,0 +1,5 @@
+# Needed to run the tests (not part of the plugin bundle; the plugin's own code env is in code-env/).
+pytest
+pandas<3          # provided by DSS at run time
+matplotlib
+aiohttp

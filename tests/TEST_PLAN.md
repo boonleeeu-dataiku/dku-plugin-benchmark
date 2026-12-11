@@ -1,6 +1,6 @@
 # Test plan
 
-Written 2026-12-11 at plugin version 0.7.48. Status: **plan only, nothing built.** Replaces the handoff note of the same day.
+Written 2026-12-11 at plugin version 0.7.48. Status: **phase 1 built; CI not yet run on GitHub. Phases 2 to 6 not started.**
 
 ## Goal
 
@@ -28,7 +28,7 @@ Reports that are accurate and consistent with what the load generator got back, 
 
 Build on `tests/test_runnable_report.py`: stubbed `dataiku` modules, `_run_config`, `_QuietCollector`, `_FailingCollector`, and the full-`run()` test with a faked `run_load`.
 
-Running tests needs `pytest pandas matplotlib aiohttp` in a virtualenv. Without `pandas` and `matplotlib`, `test_runnable_report.py` is silently skipped.
+To run the tests: `pip install -r requirements-dev.txt` in a virtualenv, then `python -m pytest tests`. Locally, tests whose packages are missing are skipped; with `CI` set, the run fails instead. Phase 1 added `tests/conftest.py`, `tests/test_form_docs.py` and `.github/workflows/tests.yml` (213 tests passing on Python 3.9 and 3.11, macOS).
 
 Line coverage is not the target. `benchmark_report.py` is at 98% and still has the faults below. The Apache Bench path through `run()` is not covered at all.
 
@@ -163,11 +163,9 @@ Phase 6 needs a bundle change: the macro writes step results and CPU readings to
 - That SSH, Kubernetes RBAC and metrics-server work in a real environment.
 - Whether the simulator still matches reality. Repeat a real run when DSS, metrics-server or a generator version changes.
 
-## Open decisions
+## Decisions (agreed 2026-12-11)
 
-Defaults apply unless changed.
-
-| Decision | Default |
+| Question | Decision |
 |---|---|
 | Fix F1 to F9 within this work? | Yes, phase 4, as its own release |
 | What the report says when requests fail (F1) | When no ramp step has at least 99% successful requests: no peak or recommendation, only a "results not usable" box with the error kinds. The same box for a single run with over 1% failures in closed loop |
