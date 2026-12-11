@@ -115,8 +115,9 @@ def repeat_line(rep):
             errs[k] = errs.get(k, 0) + v
     kinds = " (%s)" % _error_kinds(errs) if errs else ""
     pcts = [_fail_pct(r) for r in bad]
-    spread = ("%.1f%%" % pcts[0] if len(pcts) == 1 or min(pcts) == max(pcts)
-              else "%.1f%% to %.1f%%" % (min(pcts), max(pcts))) if pcts else ""
+    shown = ["%.1f%%" % v for v in (min(pcts), max(pcts))] if pcts else []
+    # compare as printed, so two rates that round alike do not read as "1.1% to 1.1%"
+    spread = (shown[0] if shown[0] == shown[1] else " to ".join(shown)) if shown else ""
     if rep.get("rate"):
         head = "<b>Open-loop test at %s requests/s, %d runs of %s s:</b> " % (rep["rate"], n, rep.get("run_s"))
         if not bad:

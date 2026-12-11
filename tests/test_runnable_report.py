@@ -196,3 +196,18 @@ def test_timeline_labels_mention_the_ramp_only_when_it_ran(with_ramp):
                                 True, 4, 6, False, parts=True)
     assert ("ramp" in br.timeline_title(with_ramp)) == with_ramp
     assert ("ramp" in parts["timeline"]) == with_ramp
+
+
+def test_main_run_cpu_leaves_out_the_pauses_between_repeats():
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": "ssh", "load_generator": "vegeta"}
+    busy = lambda t: not (30 < t <= 35)
+    col = types.SimpleNamespace(errors=[], cores=2.0, samples=[
+        {"t": float(t), "node": "h", "cpu_pct": 100.0 if busy(t) else 0.0, "mem_used_mb": 100.0, "mem_total_mb": 1000.0}
+        for t in range(1, 66)])
+    pauses = [(30.0, 35.0)]
+    assert all(x["cpu_pct"] == 100.0 for x in bc.without_pauses(col.samples, pauses, 1.2))
+    args = (bc, [col], None, None, None, None, 2.0, 0.5, 65.0, 32, 280, False, 80, 1, False)
+    with_pauses_out = r._utilization_html(*args, parts=True, pauses=pauses)["main"]
+    assert "<td>100.0</td>" in with_pauses_out and "leave out the idle pauses" in with_pauses_out
+    assert "<td>92.3</td>" in r._utilization_html(*args, parts=True)["main"]

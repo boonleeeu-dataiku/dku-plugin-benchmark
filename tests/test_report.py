@@ -474,3 +474,10 @@ def test_throttling_warning_names_every_level_at_the_limit():
            "node_cpu_by_c": {2: {"avg": 86, "peak": 91}, 4: {"avg": 100, "peak": 100}, 8: {"avg": 100, "peak": 100}}}
     text = br.capacity_summary_text(cap, None, ctx)
     assert "at its CPU limit" in text and "4, 8 concurrent requests" in text
+
+
+def test_failure_rates_that_round_alike_are_shown_once():
+    run = lambda failed: {"failed": failed, "total": 9000, "errors": {"HTTP 503": failed} if failed else {},
+                          "rps": 300, "p95": 12, "p99": 200}
+    kind, text = br.repeat_line({"runs": [run(0), run(98), run(95)], "rate": 300, "run_s": 30})
+    assert "with 1.1% of requests failing" in text

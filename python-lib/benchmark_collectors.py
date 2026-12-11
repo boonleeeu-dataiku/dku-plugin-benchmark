@@ -650,6 +650,12 @@ def readings_in_run(samples, t_start, t_end, skip_s=0.0, min_keep=2):
     return inside, 0
 
 
+def without_pauses(samples, pauses, lag_s):
+    """Collector samples without those taken during a pause between repeated main runs. pauses: [(start, end)] on the
+    samples' clock. A reading covers the interval before it, so readings up to lag_s after a pause are left out too."""
+    return [x for x in samples if not any(start < x["t"] <= end + lag_s for start, end in pauses)]
+
+
 def step_node_cpu(samples, t_start, t_end):
     """Measured node CPU during one ramp step: dict(avg, peak, samples) or None. With several nodes, the busiest
     node's average is reported. samples: collector samples (t, node, cpu_pct)."""
