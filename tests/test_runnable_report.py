@@ -165,3 +165,22 @@ def test_trust_all_ssl_default_verifies_and_old_saved_settings_keep_their_behavi
     assert t({"verify_ssl": False}) is True      # saved with the old checkbox off: certificates were not verified
     assert t({"verify_ssl": True}) is False
     assert t({}) is True                          # nothing saved: the old default (not verified) is kept
+
+
+def test_utilization_parts_keep_main_run_timeline_and_ramp_separate():
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": "kubernetes", "load_generator": "python", "ramp_step_seconds": 30}
+    col = _collector([(-10, 0.1), (60, 17.0), (75, 99.0), (90, 99.5), (105, 99.4)])
+    args = (bc, [col], _ramp(), None, None, None, 2.0, 58, 110, 32, 2500, True, 4, 6, False)
+    parts = r._utilization_html(*args, parts=True)
+    assert "API node utilization during the main run" in parts["main"]
+    assert "<img" not in parts["main"] and "Ramp" not in parts["main"]
+    assert parts["timeline"].count("<img") == 1 and "Ramp" not in parts["timeline"]
+    assert "Ramp: results per concurrency level" in parts["ramp"] and "API node utilization" not in parts["ramp"]
+    assert parts["main"] + parts["timeline"] + parts["ramp"] + parts["warnings"] == r._utilization_html(*args)
+
+
+def test_section_html_labels_a_block_and_skips_empty_ones():
+    import benchmark_report as br
+    assert br.section_html("Main run: x", "") == ""
+    assert "<h2" in br.section_html("Main run: 10 requests <b>", "<p>x</p>") and "&lt;b&gt;" in br.section_html("a <b>", "x")

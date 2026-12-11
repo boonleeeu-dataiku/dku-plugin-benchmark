@@ -332,11 +332,11 @@ class MyRunnable(Runnable):
 
             # Turn plot into html
             data_uri = base64.b64encode(buf.getvalue()).decode('ascii')
-            img_tag = '<img alt="Response time of each request, ranked from fastest to slowest" src="data:image/png;base64,{0}">'.format(data_uri)
+            img_tag = '<img alt="Main run: response time of each request, ranked from fastest to slowest" src="data:image/png;base64,{0}">'.format(data_uri)
             ab_main = bc.parse_ab_text(text_output)
             main_rps = ab_main.get('rps')
             main_failed = ab_main.get('failed')
-            report_html = ("<pre> APACHE BENCH CALL: \n" + call_desc + "\n </pre>" + "<pre>"
+            report_html = ("<pre> APACHE BENCH CALL: \n" + call_desc + "\n </pre>" + "<h3>Main run: Apache Bench output</h3><pre>"
                            + text_output + "</pre>")
             if ab_main.get('failed'):
                 report_html += ("<p><b>Warning:</b> %d requests failed or returned an HTTP error (%d non-2xx "
@@ -357,7 +357,7 @@ class MyRunnable(Runnable):
                                 "single-threaded), so throughput may be capped by ab and latencies include client-side "
                                 "delay. The server's real capacity is likely higher than measured. Lower the concurrency, "
                                 "run from a less loaded host, or use vegeta, which uses all cores.</p>" % ab_gen['generator_cpu_pct'])
-            report_html += img_tag
+            report_html += "<h3>Main run: response time of each request, ranked from fastest to slowest</h3>" + img_tag
             ab_det = bc.parse_ab_details(text_output)
             logger.info("BENCHMARK SUMMARY (ab): total=%s failed=%s (non-2xx=%s) rps=%s mean=%sms p50=%s p95=%s p99=%s",
                         ab_det.get('total'), ab_main.get('failed'), ab_main.get('non_2xx'), ab_main.get('rps'),
@@ -467,16 +467,27 @@ class MyRunnable(Runnable):
         else:
             main_p50 = None if use_python else bc.parse_ab_details(text_output).get('p50')
             main_gen_cpu = (ab_gen or {}).get('generator_cpu_pct')
-        util_html = self._utilization_html(bc, collectors, ramp, ramp_stop, None if verdict else cap, inferred, cores, ab_start, ab_end, main_c,
-                                           main_rps, generator != 'vegeta', main_p50, main_gen_cpu,
-                                           self._new_connections(keep_alive, generator, text_output if generator == 'ab' else None))
+        util = self._utilization_html(bc, collectors, ramp, ramp_stop, None if verdict else cap, inferred, cores, ab_start, ab_end, main_c,
+                                      main_rps, generator != 'vegeta', main_p50, main_gen_cpu,
+                                      self._new_connections(keep_alive, generator, text_output if generator == 'ab' else None),
+                                      parts=True)
+        main_desc = conditions[[k for k, _ in conditions].index("Main run")][1]
+        ramp_desc = ("%s s steps at concurrency %s" % (step_s, ", ".join(str(st['concurrency']) for st in ramp))) if ramp else ""
 
         # Return HTML: answer first, then the details
         repeat_html = br.repeat_table_html(repeat["runs"], target_rate, concurrency) if repeat else ""
+        # Three labelled blocks, none mixed with another: the ramp (answers the capacity question), the main run
+        # (one run at the configured load) and the node's CPU and memory over the whole test.
+        ramp_block = br.section_html("Concurrency ramp: %s" % ramp_desc, util["ramp"]) if ramp else ""
+        timeline_block = br.section_html("API node CPU and memory over the whole test (main run and ramp)", util["timeline"])
+        warnings = util["warnings"]
         if verdict:   # figures stay as evidence, greyed, with no derived notes (peak comparison, "no peak" hints)
-            return (summary_html + br.reference_only_open_html() + report_html + repeat_html + util_html + "</div>"
+            main_block = br.section_html("Main run: %s" % main_desc, report_html + repeat_html + util["main"])
+            return (summary_html + br.reference_only_open_html() + ramp_block + main_block + timeline_block + warnings + "</div>"
                     + br.legend_html(open_loop) + br.conditions_html(conditions))
-        return (summary_html + report_html + repeat_html + (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c, main_rps, bool(ramp) and any(st.get('node_cpu_avg') is not None for st in ramp))) if cap else br.no_peak_note_html(repeats))) + util_html
+        main_note = (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c, main_rps, bool(ramp) and any(st.get('node_cpu_avg') is not None for st in ramp))) if cap else br.no_peak_note_html(repeats)))
+        main_block = br.section_html("Main run: %s" % main_desc, report_html + repeat_html + util["main"] + main_note)
+        return (summary_html + ramp_block + main_block + timeline_block + warnings
                 + br.legend_html(open_loop) + br.conditions_html(conditions))
 
     @staticmethod
@@ -613,12 +624,13 @@ class MyRunnable(Runnable):
             return "n/a" if v is None else "%.2f" % v
 
         html = "<pre> " + ("VEGETA" if r['generator'] == 'vegeta' else "PYTHON LOAD GENERATOR") + ": \n" + call_desc + "\n </pre>"
+        html += "<h3>Main run: result</h3>"
         html += "<table border='1' cellpadding='4'><tr><th>Requests</th><th>Failed</th><th>Wall time (s)</th>" \
                 "<th>Requests/s</th><th>Mean (ms)</th><th>Min (ms)</th><th>Max (ms)</th></tr>"
         html += "<tr><td>%d</td><td>%d</td><td>%.2f</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr></table>" % (
             r['total'], r['failed'], r['wall_s'], fmt(r['rps']), fmt(r['latency_ms']),
             fmt(r['min_ms']), fmt(r['max_ms']))
-        html += "<h3>Latency percentiles (successful requests)</h3><table border='1' cellpadding='4'><tr>"
+        html += "<h3>Main run: latency percentiles (successful requests)</h3><table border='1' cellpadding='4'><tr>"
         html += "".join("<th>p%s</th>" % p for p in r['percentiles_ms'])
         html += "</tr><tr>" + "".join("<td>%s ms</td>" % fmt(v) for v in r['percentiles_ms'].values()) + "</tr></table>"
         if r['errors']:
@@ -648,7 +660,8 @@ class MyRunnable(Runnable):
             buf = io.BytesIO()
             fig.savefig(buf, format='png'); plt.close(fig)
             data_uri = base64.b64encode(buf.getvalue()).decode('ascii')
-            html += '<img alt="Response time of each request, ranked from fastest to slowest" src="data:image/png;base64,{0}">'.format(data_uri)
+            html += "<h3>Main run: response time of each request, ranked from fastest to slowest</h3>"
+            html += '<img alt="Main run: response time of each request, ranked from fastest to slowest" src="data:image/png;base64,{0}">'.format(data_uri)
         return html
 
     # ------------------------------------------------------------------
@@ -671,7 +684,10 @@ class MyRunnable(Runnable):
         return []
 
     def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c=None,
-                          main_rps=None, by_requests=True, main_p50=None, main_gen_cpu=None, new_conn=False):
+                          main_rps=None, by_requests=True, main_p50=None, main_gen_cpu=None, new_conn=False, parts=False):
+        """The node-utilization and ramp HTML. parts=False: one string. parts=True: a dict with the pieces, so the caller
+        can place each under its own heading: main (node use during the main run), timeline (CPU and memory over the
+        whole test), ramp (ramp chart, table and notes) and warnings."""
         import io
         import os
         import base64
@@ -679,6 +695,7 @@ class MyRunnable(Runnable):
         import matplotlib.pyplot as plt
 
         html = ""
+        cut_t0 = cut_t1 = None   # where the whole-test CPU/memory chart starts and ends in html
         errors = [e for col in collectors for e in col.errors]
         samples = [s for col in collectors for s in col.samples]
         if collectors and not errors and not samples:
@@ -706,7 +723,7 @@ class MyRunnable(Runnable):
                                                      samples=('t', 'count')).round(1)
                 summary.columns = ["Avg CPU (%)", "Peak CPU (%)", "Avg memory (MiB)", "Peak memory (MiB)", "Samples"]
                 summary.index.name = "Pod" if kube else "Host"
-                html += "<h3>API node utilization (measured: %s)</h3>" % self.config.get('collector')
+                html += "<h3>API node utilization during the main run (measured: %s)</h3>" % self.config.get('collector')
                 html += summary.to_html()
                 notes = []
                 if int(summary["Samples"].min()) < 3:
@@ -729,6 +746,7 @@ class MyRunnable(Runnable):
                 for n in notes:
                     html += "<p><i>%s</i></p>" % n
             if in_run or ramp:   # a chart with no reading in the run (and no ramp steps) would be empty
+                cut_t0 = len(html)
                 fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(8, 6))
                 for node, g in df.groupby('node'):
                     ax1.plot(g.t, g.cpu_pct, label=node)
@@ -763,12 +781,16 @@ class MyRunnable(Runnable):
                                    if self.config.get('collector') == 'kubernetes' else
                                    "SSH: whole-host CPU/memory (MemTotal-MemAvailable).")
                 html += "<p><i>%s</i></p>" % caption
+                cut_t1 = len(html)
 
+        cut_r0 = len(html)
         if ramp:
             import benchmark_report as br
             t = (cap or {}).get('target')
-            html += "<h3>Ramp results (measured from outside the node)</h3>"
-            html += br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
+            chart = br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
+            if chart:
+                html += "<h3>Ramp: throughput and response time by concurrency (measured from outside the node)</h3>" + chart
+            html += "<h3>Ramp: results per concurrency level (measured from outside the node)</h3>"
             html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
             html += br.ramp_failures_html(ramp)
             if self.config.get('collector') == 'kubernetes':
@@ -788,6 +810,12 @@ class MyRunnable(Runnable):
             else:
                 html += br.cpu_details_html(inferred, cores, main_c)
 
+        cut_r1 = len(html)
         if errors:
             html += "<h3>Collector warnings</h3><pre>" + "\n".join(errors) + "</pre>"
-        return html
+        if cut_t0 is None:
+            cut_t0 = cut_t1 = cut_r0
+        if not parts:
+            return html
+        return {"main": html[:cut_t0] + html[cut_t1:cut_r0], "timeline": html[cut_t0:cut_t1],
+                "ramp": html[cut_r0:cut_r1], "warnings": html[cut_r1:]}

@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.39
+- Report layout: the details are now in three labelled blocks that do not mix. "Concurrency ramp" holds the ramp chart, table and notes; "Main run" holds the result table, latency percentiles, response-time chart and the API node use during that run; "API node CPU and memory over the whole test (main run and ramp)" holds the time-series chart. Every table and chart title says whether it is the main run or the ramp. The ramp block comes first because the Capacity summary comes from it.
+
 ## 0.7.38
 - Results-not-conclusive box: the node CPU figure is shown only when the main run itself is affected; the box now also lists ramp steps where the API node's request queue was full (HTTP 503 "Request queue is full") as a real service-side limit, with a note that the level reached may be affected by the delays.
 - The ramp footer no longer mentions "stalled" steps when the verdict hides the stalled labels.

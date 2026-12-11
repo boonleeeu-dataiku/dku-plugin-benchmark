@@ -17,6 +17,8 @@ All figures are measured from the DSS host, so response times include network ti
 - **CPU limit and throttling (Kubernetes)**: a pod at its CPU limit is paused for the rest of each 100 ms period once its quota is used, so expect a group of slow requests at p90 and above. Check `nr_throttled` and `throttled_usec` in `/sys/fs/cgroup/cpu.stat` inside the pod, and raise the limit or lower the concurrency.
 - **Warnings**: failed requests, a generator-bound result, a main run above the safe ceiling.
 
+**Layout of the details**: three labelled blocks follow the summary. **Concurrency ramp** (shown when the ramp is on) holds the ramp chart, the ramp table and its notes; every row there is a timed ramp step. **Main run** holds the result table, latency percentiles, the response-time chart and the API node use during that run; these are one run at the configured Requests and Concurrency (or Run length). **API node CPU and memory over the whole test** holds the time-series chart covering the main run and the ramp steps. The Capacity summary comes from the ramp block, not the main run.
+
 **Ramp chart and table**: requests/s and p50/p95/p99 (log scale) per concurrency, the target line, and shading for degraded levels. The table adds mean, failed requests and generator CPU, and a Note column marking the peak, recommended and degraded rows.
 
 **Collapsed sections**: the indicative CPU estimate, a "How to read this report" legend, and the test conditions (date in UTC, plugin version, target URL, generator and host, load generator CPU use in the main run, connection mode, payload size, timeout, main run, ramp settings, latency target, cores entered).

@@ -196,6 +196,14 @@ def inconclusive_summary_text(v):
                ", ".join(str(c) for c in v.get("steps", [])) or "none"))
 
 
+def section_html(title, body):
+    """One labelled block of the report (ramp, main run, node usage over time). Empty body: nothing is drawn."""
+    if not body:
+        return ""
+    return ('<div style="border:1px solid %s;border-radius:8px;padding:4px 16px 8px 16px;margin:16px 0">'
+            '<h2 style="margin:8px 0">%s</h2>%s</div>' % (GREY, escape(title), body))
+
+
 def reference_only_open_html():
     return ('<div style="opacity:.6"><p style="margin:8px 0"><b>Reference only: not usable for capacity decisions.</b></p>')
 
