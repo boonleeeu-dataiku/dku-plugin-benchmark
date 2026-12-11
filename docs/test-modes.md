@@ -10,7 +10,7 @@ Test mode is chosen right after the load generator. All modes are agentless: not
 | SSH | Test mode: SSH | Whole-host CPU % and memory used, sampled every second from `/proc/stat` and `/proc/meminfo`, for one or more hosts | SSH access from the DSS host, by private key (file path or pasted, optional passphrase) or password |
 | Kubernetes | Test mode: Kubernetes | Pod CPU (relative to the pod limit/request) and memory from metrics-server, one sample per metrics-server refresh (polled every 5 s, repeated readings dropped) | A kubeconfig (or in-cluster access) and metrics-server. Its resolution is coarse, so ramp steps are at least 45 s and the main run at least 60 s |
 
-SSH host keys are accepted automatically. Collector failures never fail the benchmark; they appear as warnings in the report.
+SSH host keys are accepted automatically. A collector that cannot start or stops delivering readings stops the run ([details](#if-the-ssh-or-kubernetes-connection-fails)).
 
 ## Setup per option
 
@@ -31,6 +31,8 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 5. Choose "Private key" and give either the key file path (readable by the DSS OS user) or paste the key text. Fill the passphrase only if the key is encrypted. Or choose "Password" and enter it.
 6. Make sure the code env includes `paramiko` (it is in `requirements.txt`; update the code env after installing or upgrading the plugin).
 
+CPU is read every second, so short runs and 5 s ramp steps are fine. The main run's CPU and memory figures leave out its first second (that reading mostly shows the load before it, often the last ramp step) and, with Repeat main run, the pauses between repeats. The time-series chart shows the whole test.
+
 ### If the SSH or Kubernetes connection fails
 
 The mode you choose is required. If the collector cannot start (unresolvable Kubernetes API host, wrong SSH key or host, no pod matching the selector, metrics-server missing) the run stops before any load is sent and the error says why; it does not fall back to Black-box. The same happens if the collector fails during the run (3 readings in a row), and no report is produced. Set Test mode to Black-box if you want a run without node access.
@@ -43,8 +45,22 @@ Apache Bench is not supported in this mode (the run is rejected). Use the Python
 3. Find the API node pods' namespace and a label that selects only them: `kubectl get pods -n <namespace> --show-labels` (e.g. `app=my-api-service`).
 4. In the macro: set "Test mode" to Kubernetes, enter namespace and label selector. Kubeconfig path and context are optional; if blank it tries in-cluster config, then `~/.kube/config` of the OS user that runs DSS, so set that kubeconfig up for that user (for example `aws eks update-kubeconfig --name <cluster> --region <region>` run as that user) or fill in the path.
 5. Set pod CPU and memory limits (or requests) on the deployment so CPU % is meaningful; without them CPU is shown as cores x 100.
-6. Use a run of 30 seconds or more, since metrics-server updates only every 15-60 s.
+6. Leave **Ramp step duration** (and vegeta's **Run length**) empty. See the timing rules below.
 7. Make sure the code env includes `kubernetes` (in `requirements.txt`).
+
+### Kubernetes timing rules
+
+A metrics-server reading averages pod usage over about the previous 15 s, and a new one appears only about every 15 s (sometimes 20 s or more). So:
+
+| Setting | Left empty | Too short |
+|---|---|---|
+| Ramp step duration | 60 s | under 45 s: refused before any traffic is sent |
+| vegeta Run length | 60 s | under 60 s: refused before any traffic is sent |
+| Python main run | sends Requests, then keeps going until 60 s have passed | not refused |
+
+- The Python rule means the endpoint can receive far more requests than entered. Keep **Reuse connections** ticked for long runs, or the generator opens a very large number of connections.
+- A ramp step uses only readings whose 15 s window lies inside the step. A step with none is marked **lagging** in the ramp table: its figure includes earlier, lighter load, so a low value does not show that the node was idle.
+- In the main run, readings from its first 15 s are left out when at least two others remain. Otherwise they are kept and a note under the table says so.
 
 ### Checking CPU throttling (Kubernetes)
 

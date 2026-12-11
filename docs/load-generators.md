@@ -9,12 +9,12 @@ Three load generators are available. All send the same POST payload and feed the
 | | Python (asyncio) | Apache Bench | vegeta |
 |---|---|---|---|
 | Install | Nothing (`aiohttp` from the code env) | `ab` on the DSS host's `PATH` | Single binary on the DSS host (`PATH` or "vegeta path") |
-| Load model | Closed loop | Closed loop | Closed loop (default) or open loop at a fixed rate, both timed (Run length, default 30 s) |
+| Load model | Closed loop | Closed loop | Closed loop (default) or open loop at a fixed rate, both timed (Run length, default 30 s; 60 s in Kubernetes mode) |
 | Latency resolution | Sub-millisecond, p50 to p99.9 | Integer milliseconds, coarse percentile table | Nanosecond-level, p50 to p99.9 |
 | Latency basis in open loop | n/a (closed loop only) | n/a | From the actual send time. Workers scale up as needed, so client-side queueing is small |
-| Connections | New connection per request by default; reused when "Reuse connections" is ticked | Same (`-k` when reuse is ticked) | Same |
+| Connections | New connection per request by default; reused when "Reuse connections" is ticked | `-k` when reuse is ticked. ab speaks HTTP/1.0 and some servers then do not keep its connections open; the report says how many were reused | Same as Python |
 | Client efficiency | Single Python process (one core, GIL) | Single-threaded C | Multi-core Go, the most efficient of the three |
-| Run length | Exactly `Requests` | Exactly `Requests` | Timed: Run length seconds (default 30), `Requests` not used |
+| Run length | Exactly `Requests` (Kubernetes: at least `Requests` and at least 60 s) | Exactly `Requests` | Timed: Run length seconds (default 30; Kubernetes 60), `Requests` not used |
 | Generator CPU and overload warning | Yes: CPU of one core plus event-loop lag | Yes: CPU of one core (ab is single-threaded). Not available on Windows | Yes: CPU of all cores. Not available on Windows |
 
 ## Strengths
@@ -32,7 +32,7 @@ Three load generators are available. All send the same POST payload and feed the
 | Tail latency (p99, p99.9) that is not distorted by a slow server | vegeta (open loop) |
 | To answer "does the endpoint hold N requests/s?" | vegeta (open loop) |
 | Throughput above what one Python core can send (roughly a few thousand requests/s) | vegeta |
-| An exact number of requests | Apache Bench or Python |
+| An exact number of requests | Apache Bench or Python (not Python in Kubernetes mode) |
 | Maximum throughput with N concurrent clients (closed loop) | Apache Bench, Python or vegeta (Loop type = Closed) |
 | The least client-side measurement noise | vegeta |
 | The CPU inference ramp without installing anything | Python (asyncio) |

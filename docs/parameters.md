@@ -24,7 +24,7 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Load generator | Python (asyncio) (default), Apache Bench or vegeta. See [Load generators](load-generators.md). Apache Bench is not supported with the Kubernetes test mode (the form warns and the run is rejected) |
 | Test mode | Black-box (default), SSH or Kubernetes. See [Test modes](test-modes.md). Selecting SSH or Kubernetes shows the connection fields directly below. The mode is required: if the SSH or Kubernetes connection cannot be made, the run stops with the reason instead of running as Black-box |
 | Loop type | vegeta only (Apache Bench is closed loop only; Python open loop is not built yet). Closed loop (default): Concurrency workers send as fast as the server answers. Open loop: requests are sent at a fixed Target rate. Shown right below Test mode. Configs saved before this field existed use open loop when Target rate was above 0 |
-| Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive |
+| Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive (Apache Bench may not get it; see [Load generators](load-generators.md)) |
 | Requests | Python and Apache Bench only. Total number of requests to send (default 100). In Kubernetes mode with Python it is a minimum: the main run keeps sending until 60 s have passed. Hidden for vegeta, which runs for Run length |
 | Concurrency | Number of simultaneous requests (default 10). Hidden in an open-loop run, where it is not used |
 | Run length (s) | vegeta only. Length of the main run, closed or open loop. Empty means 30 s, or 60 s in Kubernetes mode, where less than 60 s is refused. Requests is not used with vegeta |

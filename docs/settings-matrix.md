@@ -19,7 +19,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | Setting | Python | ab | vegeta closed | vegeta open |
 |---|---|---|---|---|
 | Loop type | closed only (open loop not built yet) | closed only | ✅ (Loop type = Closed) | ✅ (Loop type = Open) |
-| `num_requests` | ✅ exact N | ✅ `-n` | ❌ | ❌ |
+| `num_requests` | ✅ exact N (Kubernetes: a minimum, at least 60 s) | ✅ `-n` | ❌ | ❌ |
 | `concurrency` | ✅ workers | ✅ `-c` | ✅ workers | ❌ unused (field hidden) |
 | `run_seconds` | ❌ | ❌ | ✅ | ✅ |
 | `target_rate` | ❌ | ❌ | ❌ (hidden) | ✅ |
@@ -39,9 +39,9 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | Setting | Ramp on | Ramp off |
 |---|---|---|
 | `ramp_max_concurrency` | ✅ safety cap; the warm-up concurrency is `min(2, cap)` | ❌ |
-| `ramp_step_seconds` | ✅ same for all generators | ❌ |
+| `ramp_step_seconds` | ✅ same for all generators (empty: 5 s; Kubernetes: 60 s, minimum 45 s) | ❌ |
 | `cpu_cores` | ✅ fallback if no test mode reports cores | ❌ (shown in the conditions only) |
-| `num_requests` / `concurrency` / `run_seconds` | ❌ not used by ramp steps (timed, at 1, 2, 4, …) | ✅ define the only run |
+| `num_requests` / `concurrency` / `run_seconds` | ✅ size the main run, which follows the ramp (ramp steps are timed, at 1, 2, 4, …, and ignore them) | ✅ size the only run |
 | Output | peak throughput, knee, recommended concurrency, utilization estimate | one "Single run, not a capacity test" summary |
 | Node CPU | per ramp step plus main run | main run only |
 
@@ -56,12 +56,12 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | Memory chart | ❌ | ✅ | ✅ (against the pod limit) |
 | CPU-per-request table (ramp on) | ✅ estimated, "if saturated" | ✅ measured | ❌ not shown |
 | "Estimated CPU" text | ✅ | omitted (measured replaces it) | omitted |
-| Per-step CPU (ramp on) | ❌ | ✅ | ⚠️ see below |
+| Per-step CPU (ramp on) | ❌ | ✅ | ✅ marked "lagging" if no reading lies wholly inside the step |
 | Saturation warning (CPU ≥ 90%, ramp off) | ❌ | ✅ | ✅ |
 
 Apache Bench with Kubernetes is not a supported combination: the form warns and the run is rejected before it starts.
 
 ## Known limitations
 
-1. **Kubernetes sampling is coarse.** metrics-server refreshes about every 15 s (the collector keeps one sample per refresh and ignores repeated readings), so short ramp steps get no usable CPU figure. Kubernetes mode therefore needs ramp steps of at least 45 s (default 60 s) and a main run of at least 60 s.
+1. **Kubernetes sampling is coarse.** metrics-server refreshes about every 15 s (the collector keeps one sample per refresh and ignores repeated readings), so short ramp steps get no usable CPU figure. Kubernetes mode therefore needs longer runs ([timing rules](test-modes.md#kubernetes-timing-rules)).
 2. **Kubernetes cores are computed but not used for per-request CPU.** Only SSH passes `cores` into that part of the report.

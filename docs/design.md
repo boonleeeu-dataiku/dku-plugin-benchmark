@@ -14,7 +14,7 @@ Answer, for a Dataiku API node endpoint: how many requests per second can it han
 2. **Agentless.** Nothing is installed or left on the API node. CPU and memory come from `/proc` over SSH or from metrics-server.
 3. **Black-box first.** The concurrency ramp finds the throughput knee from outside the node. Measured node CPU (SSH or Kubernetes) is added when available, and replaces the timing-based estimate rather than sitting beside a contradicting one.
 4. **Comparable across generators.** All generators use the same defaults where possible: a new connection per request, the same timed ramp steps, the same failure rules. Compare runs only against runs with the same generator and connection setting.
-5. **Honest about limits.** The report says when a result is tentative, when the load generator rather than the node was the bottleneck, when the node's CPU estimate is only an upper bound, and when a single run is not a capacity test.
+5. **Honest about limits.** The report says when a result is tentative, when the load generator rather than the node was the bottleneck, when the node's CPU estimate is only an upper bound, when a measured CPU figure is too coarse to rely on, and when a single run is not a capacity test. Where a run would be too short to measure at all (Kubernetes), it is refused or extended rather than reported without CPU.
 6. **The test mode you choose is required.** If the SSH or Kubernetes collector cannot start, or stops delivering readings during the run (3 readings in a row fail), the run stops with the reason and no report is produced. It never silently becomes a black-box run that looks like a measured one. A single failed reading is tolerated and only shown as a warning.
 7. **Settings you can't use are hidden.** The macro hides parameters that have no effect for the chosen generator, loop type, ramp setting or test mode (see the [settings matrix](settings-matrix.md)).
 8. **Safe by construction.** `ab` and `vegeta` are launched with argument lists, not a shell, so configuration values cannot inject commands. Certificates are verified unless you tick Trust all SSL certificates, and the test conditions record which applied.
@@ -36,8 +36,8 @@ Closed loop (N workers, each waits for its response) measures capacity but a slo
 | `python-lib/benchmark_loadgen.py` | Python asyncio and vegeta load generators, statistics |
 | `python-lib/benchmark_collectors.py` | SSH and Kubernetes collectors, `ab` output parsing, ramp, knee and utilization inference |
 | `python-lib/benchmark_report.py` | Summary text, tables, charts and conditions HTML |
-| `tests/` | Unit tests for the three library modules |
+| `tests/` | Unit tests for the three library modules and the report assembly in `runnable.py` |
 
 ## Testing
 
-Unit tests cover the statistics, parsing, ramp and report wording. The vegeta integration has been tested with a stub binary only; check it against your installed vegeta on first use.
+Unit tests cover the statistics, parsing, ramp, report wording and the macro run with faked load (`pytest`, with `pandas`, `matplotlib` and `aiohttp` installed). The vegeta integration has been tested with a stub binary only; check it against your installed vegeta on first use.
