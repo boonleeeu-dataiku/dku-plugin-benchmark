@@ -1,6 +1,24 @@
 # Test plan
 
-Written 2026-12-11 at plugin version 0.7.48. Status: **phases 1 to 3 built. Phases 4 to 6 not started.**
+Written 2026-12-11 at plugin version 0.7.48. Status: **phases 1 to 3 done. Phases 4 to 6 not started.**
+
+## Pick up here
+
+State on 2026-12-11, at plugin 0.7.50 (commit `4341b56`): CI green, 488 tests and 13 expected failures on Python 3.9 and 3.11.
+
+**Next: phase 4**, fixing F1 to F13 and releasing as 0.7.51. Nothing is started. The choices for F1 and F2 are agreed (see Decisions); the other faults need no further decision to begin. All 13 are still in 0.7.50.
+
+- Most likely to mislead a sizing decision, so fix first: F1, F2, F8.
+- For F2, note that 0.7.50 added measured CPU to the no-ramp summary for a single host or pod only.
+- How to fix one is described under "Phase 3 results".
+- Releases have also been made from other sessions the same day: fetch and read `git log` before starting, and take the next free version number.
+
+To run the tests on a fresh machine:
+
+```
+python3 -m venv /tmp/bench-venv && /tmp/bench-venv/bin/pip install -r requirements-dev.txt
+/tmp/bench-venv/bin/python -m pytest tests
+```
 
 ## Goal
 
@@ -30,13 +48,13 @@ Reports that are accurate and consistent with what the load generator got back, 
 
 Build on `tests/test_runnable_report.py`: stubbed `dataiku` modules, `_run_config`, `_QuietCollector`, `_FailingCollector`, and the full-`run()` test with a faked `run_load`.
 
-To run the tests: `pip install -r requirements-dev.txt` in a virtualenv, then `python -m pytest tests`. Locally, tests whose packages are missing are skipped; with `CI` set, the run fails instead. Phase 1 added `tests/conftest.py`, `tests/test_form_docs.py` and `.github/workflows/tests.yml` (475 tests and 13 expected failures on Python 3.9 and 3.11).
+Form and docs checks are in `tests/test_form_docs.py`; CI is `.github/workflows/tests.yml`. Locally, tests whose packages are missing are skipped; with `CI` set, the run fails instead.
 
-Line coverage is not the target. `benchmark_report.py` is at 98% and still has the faults below. The Apache Bench path through `run()` is not covered at all.
+Line coverage is not the target: `benchmark_report.py` was at 98% when most of the faults below were found.
 
-## Faults present at 0.7.48
+## Open faults (all still present at 0.7.50)
 
-Found while writing this plan. The new tests must catch each one.
+F1 to F9 were found while writing this plan, F10 to F13 by the tests.
 
 | # | Fault | How known |
 |---|---|---|
@@ -156,8 +174,7 @@ A small server in the tests with scripted behaviour (fixed delay, concurrency li
 
 Each past bug was checked by running the new tests on the code just before and just after its fix: every one has a rule that fails before and passes after. 0.7.45 (short Kubernetes settings) is held by the refusal test and the form checks.
 
-Not yet checked by the rules (phase 3):
-- CPU figures in the macro log.
+Still not checked by the rules after phase 3:
 - For Apache Bench, main-run figures other than the request count.
 - The latency lines in the charts.
 
@@ -182,7 +199,7 @@ While a rule is listed as a known fault, the scenario tests ignore it, so a seco
 | 5 | Layer A | Three generators checked against the server log |
 | 6 | Capture and replay of real runs; manual release checklist | One real SSH and one Kubernetes run replayed |
 
-Until phase 4, tests for known faults are `xfail(strict=True)`, so CI stays green and a fix cannot go unnoticed.
+Until a fault is fixed, its test is `xfail(strict=True)`, so CI stays green and a fix cannot go unnoticed.
 
 Phase 6 needs a bundle change: the macro writes step results and CPU readings to its log as one JSON block. It also calibrates the simulator against real metrics-server timing. Remove host names, IPs, pod names and keys before committing a capture: the repository is on GitHub.
 
