@@ -257,3 +257,12 @@ def test_kubernetes_duration_defaults_and_other_modes_unchanged():
     ssh = {"collector": "ssh", "load_generator": "vegeta", "ramp_step_seconds": 5, "run_seconds": 5}
     runnable.check_k8s_durations(ssh)
     assert (runnable.ramp_step_seconds({}), runnable.vegeta_run_seconds({})) == (5, 30)
+
+
+def test_kubernetes_main_note_is_accurate_when_no_reading_predates_the_run():
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": "kubernetes", "load_generator": "python"}
+    col = _collector([(25, 99.0), (40, 99.5), (55, 99.7)])
+    html = r._utilization_html(bc, [col], None, None, None, None, 2.0, 4.0, 64.0, 32, 2700, True, 4, 36, False,
+                               parts=True)["main"]
+    assert "at least that long after the main run began" in html and "idle time" not in html

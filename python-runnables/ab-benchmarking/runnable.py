@@ -810,10 +810,9 @@ class MyRunnable(Runnable):
                                          "the end of the ramp" if ramp else "idle time",
                                          "is" if early == 1 else "are", "it" if early == 1 else "them",
                                          "may not reflect the main run" if ramp else "is understated"))
-                    else:
-                        notes.append("Each reading averages usage over metrics-server's window (about 15 s), so a reading near the "
-                                     "start of the run includes idle time before it and the average can be understated; the peak "
-                                     "is the better figure.")
+                    else:   # no reading's window reaches back before the run
+                        notes.append("Each reading averages pod usage over about the previous 15 s (metrics-server's window); "
+                                     "all those used here were taken at least that long after the main run began.")
                 left_out = []
                 if any(start < ab_start for start, _ in pauses):
                     left_out.append("the first second of the run (its reading mostly shows the time before it)")

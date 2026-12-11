@@ -492,3 +492,10 @@ def test_lagging_cpu_is_not_reported_as_the_node_not_being_the_limit():
     assert "not the limit" not in text and "No reliable API node CPU figure" in text
     settled = br.capacity_summary_text(cap, None, {"tested": [4, 8, 16, 32], "node_cpu_by_c": {8: dict(low, settled=True)}})
     assert "not the limit" in settled
+
+
+def test_ramp_cpu_note_mentions_lagging_only_when_a_step_is_lagging():
+    step = {"concurrency": 8, "node_cpu_avg": 100.0, "node_cpu_samples": 3, "node_cpu_settled": True}
+    clean = br.ramp_cpu_lag_note_html([step])
+    assert "lagging" not in clean and "only readings taken" in clean
+    assert "lagging" in br.ramp_cpu_lag_note_html([step, dict(step, concurrency=16, node_cpu_settled=False)])

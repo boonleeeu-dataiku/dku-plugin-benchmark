@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.46
+- Kubernetes notes under the ramp and main run tables no longer warn about readings that include earlier load or idle time when none were used.
+
 ## 0.7.45
 - Documentation reviewed against the current behaviour; stale statements removed (for example that collector failures only warn, and that a 30 s Kubernetes run is enough).
 - Kubernetes test mode: each ramp step must be at least 45 s and a vegeta Run length at least 60 s; shorter values are refused before any traffic is sent. Both fields are now empty by default, which means 60 s in Kubernetes mode (ramp step 5 s and Run length 30 s elsewhere, as before).

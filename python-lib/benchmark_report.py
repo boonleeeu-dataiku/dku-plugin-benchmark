@@ -565,12 +565,13 @@ def ramp_cpu_lag_note_html(ramp, min_readings=3):
     if not steps:
         return ""
     thin = [s["concurrency"] for s in steps if (s.get("node_cpu_samples") or 0) < min_readings]
-    text = ("<p><i>Each Kubernetes CPU reading averages pod usage over the previous 15 s or so, so the first reading in a step "
-            "includes the load of the step before it. When load rises from step to step, a step's CPU can be understated, "
-            "most at the first steps where CPU is climbing.")
-    if any(not s.get("node_cpu_settled", True) for s in steps):
-        text += (" Figures marked <b>lagging</b> have no reading taken wholly inside their step, so do not read them as "
-                 "the CPU at that concurrency.")
+    text = "<p><i>Each Kubernetes CPU reading averages pod usage over the previous 15 s or so."
+    if all(s.get("node_cpu_settled", True) for s in steps):
+        text += " The figures use only readings taken at least that long after their step began."
+    else:
+        text += (" Figures marked <b>lagging</b> have no reading taken that long after their step began, so they include "
+                 "the load before it: do not read them as the CPU at that concurrency. The other figures use only readings "
+                 "from within their own step.")
     if thin:
         text += (" Fewer than %d readings in the step%s at concurrency %s, so treat %s as approximate; a longer "
                  "<b>Ramp step duration</b> (60 s) gives more." % (min_readings, "" if len(thin) == 1 else "s",
