@@ -1,85 +1,180 @@
-# Testing improvements: handoff
+# Test plan
 
-Written 2026-12-11, at plugin version 0.7.46 (bug list updated to 0.7.48). Status: **agreed to build in a separate thread; nothing built yet.**
+Written 2026-12-11 at plugin version 0.7.48. Status: **plan only, nothing built.** Replaces the handoff note of the same day.
 
-## Why
+## Goal
 
-Versions 0.7.39 to 0.7.46 mostly fixed bugs that were found by a person reading real reports. The tests check functions one at a time with a few hand-made values; none checks that a whole report agrees with itself.
+Reports that are accurate and consistent with what the load generator got back, checked automatically, so that a release does not depend on a person running real tests and comparing reports.
+
+"Correct" means four things, each with its own tests:
+
+| | Question | Tested by |
+|---|---|---|
+| Measurement | Do the generators count and time what the server really did? | Layer A |
+| Reporting | Do the report's numbers equal the measurements, everywhere they appear? | Layer B |
+| Conclusions | Is every verdict, recommendation and warning justified by those numbers? | Layer B |
+| Consistency | Does the same behaviour give the same conclusions across generators, test modes and repeat runs? | Layers A and B |
 
 ## Where things are
 
 | What | Where |
 |---|---|
-| Tests (147 passing at 0.7.46) | `tests/test_{collectors,loadgen,report,runnable_report}.py` |
+| Tests (150 passing at 0.7.48) | `tests/test_{collectors,loadgen,report,runnable_report}.py` |
 | Macro orchestration and report assembly | `python-runnables/ab-benchmarking/runnable.py` (`run`, `_utilization_html`, `_python_report_html`) |
-| Form | `python-runnables/ab-benchmarking/runnable.json` (not strict JSON: `json.load` fails on it) |
-| Collectors, ramp, capacity and CPU rules | `python-lib/benchmark_collectors.py` (`step_node_cpu`, `main_run_gaps`, `without_pauses`, `mark_stalled_steps`, `inconclusive_verdict`, `K8S_METRICS_WINDOW_S`) |
+| Form (not strict JSON: it has `/* */` comments) | `python-runnables/ab-benchmarking/runnable.json` |
+| Collectors, ramp, capacity and CPU rules | `python-lib/benchmark_collectors.py` |
 | Summary text and HTML | `python-lib/benchmark_report.py` |
 | Load generators | `python-lib/benchmark_loadgen.py` |
 
-Existing pieces to build on, in `tests/test_runnable_report.py`: stubbed `dataiku` modules, `_run_config`, `_QuietCollector`, `_FailingCollector`, and `test_whole_macro_builds_the_report_for_a_ramp_that_flattens_and_then_fails` (full `run()` with faked `run_load`).
+Build on `tests/test_runnable_report.py`: stubbed `dataiku` modules, `_run_config`, `_QuietCollector`, `_FailingCollector`, and the full-`run()` test with a faked `run_load`.
 
-Running the tests needs `pytest pandas matplotlib aiohttp` in a virtualenv; none is installed system-wide. `test_runnable_report.py` uses `importorskip`, so without `pandas` and `matplotlib` it is silently skipped.
+Running tests needs `pytest pandas matplotlib aiohttp` in a virtualenv. Without `pandas` and `matplotlib`, `test_runnable_report.py` is silently skipped.
 
-## Bugs to guard against
+Line coverage is not the target. `benchmark_report.py` is at 98% and still has the faults below. The Apache Bench path through `run()` is not covered at all.
 
-Each should be caught by a test that does not just repeat the fix's own unit test.
+## Faults present at 0.7.48
+
+Found while writing this plan. The new tests must catch each one.
+
+| # | Fault | How known |
+|---|---|---|
+| F1 | Every request fails (HTTP 401) with the ramp on: "Peak throughput: about 900 requests/s ... Recommended concurrency: 1" | reproduced |
+| F2 | Two hosts or pods, one at 100% CPU and one at 4%: the summary averages them to 52% and gives no saturation warning. Ramp steps use the busiest node instead | reproduced |
+| F3 | Kubernetes with several replicas: the note says "100% = N cores" with N summed over all pods, but each pod's CPU % is relative to its own limit | code reading |
+| F4 | The ramp's "no CPU reading" note asks for steps of at least 30 s; the run is refused below 45 s | reproduced |
+| F5 | The short-run note says the SSH collector samples every 5 s; it samples every 1 s | reproduced |
+| F6 | One failure in 100,000 prints "with 0.0% of requests failing" | reproduced |
+| F7 | Open-loop rate above the ramp's peak says "the node was overloaded" with no CPU reading and no failures (0.7.30 removed this claim elsewhere) | reproduced |
+| F8 | vegeta throughput includes the wait for the last responses; the Python generator excludes it (0.7.34, 0.7.36). The same server can give different requests/s | code reading |
+| F9 | The macro log's `measured_node_cpu_main_run` keeps the Kubernetes start-of-run readings that the report table leaves out | code reading |
+
+## Past bugs to guard against
 
 | Version | Bug | Condition to reproduce |
 |---|---|---|
 | 0.7.39 | Main-run and ramp tables and charts mixed and unlabelled | any run with the ramp |
 | 0.7.40 | Chart heading and alt text said "main run and ramp" with the ramp off | SSH or Kubernetes, ramp off |
-| 0.7.41 | Main-run average CPU included the idle pauses between repeats (about 55% shown, about 64% true) | SSH, vegeta, Repeat main run > 1 |
-| 0.7.41 | "1.1% to 1.1% of requests failing" | repeats whose failure rates differ but round alike |
-| 0.7.42 | Main-run peak CPU showed the last ramp step (87% on a run under 20%) | SSH, ramp on, light main run |
-| 0.7.43 | Readings from before the run were kept without saying so | Kubernetes, short main run |
-| 0.7.44 | Summary said "the node was not the limit" (52% CPU) while the main run showed 100% | Kubernetes, 5 s ramp steps |
-| 0.7.45 | Old form notices still said 30 s steps were enough, contradicting the new rules | form text |
-| 0.7.46 | Notes warned about idle time or earlier load when no such reading was used | Kubernetes, long steps and run |
-| 0.7.47 | Main-run average CPU included the pauses between repeats (92% shown, about 99% true); the 0.7.41 fix covered SSH only | Kubernetes, vegeta, Repeat main run > 1. Check every CPU rule in **both** collector modes |
-| 0.7.48 | Note said a left-out start reading "mostly shows idle" when it covered the ramp | Kubernetes, ramp on. Check note wording with the ramp on **and** off |
+| 0.7.41 | Main-run average CPU included the idle pauses between repeats | SSH, vegeta, repeats > 1 |
+| 0.7.41 | "1.1% to 1.1% of requests failing" | repeats whose failure rates round alike |
+| 0.7.42 | Main-run peak CPU showed the last ramp step | SSH, ramp on, light main run |
+| 0.7.43 | Readings from before the run kept without saying so | Kubernetes, short main run |
+| 0.7.44 | "The node was not the limit" while the main run showed 100% | Kubernetes, 5 s ramp steps |
+| 0.7.45 | Form notices contradicted the new timing rules | form text |
+| 0.7.46 | Notes warned about idle or earlier-load readings when none were used | Kubernetes, long steps and run |
+| 0.7.47 | Main-run average CPU included the pauses between repeats | Kubernetes, vegeta, repeats > 1 |
+| 0.7.48 | Note said a left-out reading "mostly shows idle" when it covered the ramp | Kubernetes, ramp on |
 
-## Plan
+## Design
 
-Agreed order of value. Suggested first slice: **1, 2 and 6**, plus 3 as it is cheap. The user has not yet picked; confirm the scope before building.
+### Layer B: simulated runs of the whole macro (build first)
 
-### 1. Simulated node for whole-macro tests
-- Fake clock (patch `time.time`, `time.sleep`, `time.perf_counter` consistently) so 60 s Kubernetes steps run instantly. Collectors poll in background threads, so the simulation probably needs to generate samples from the load timeline instead of polling.
-- Fake `run_load` / `run_vegeta` / `run_ab` that records a load timeline (start, end, rate).
-- CPU truth follows the load. Sample it two ways:
-  - SSH: every second, average of the last second.
-  - metrics-server: one reading every 13 to 20 s, each the average of the previous 15 s.
-- Samples are dicts: `t`, `node`, `cpu_pct`, `mem_used_mb`, `mem_total_mb`; `t` is seconds since the run's `t0`.
-- Matrix: generator (python, vegeta, ab) x test mode (none, ssh, kubernetes) x ramp on/off, plus vegeta open loop and repeats. ab with Kubernetes is refused by design.
+One scenario = a form config + a server model + a node model. The real `run()` produces the report; the test knows the truth because it defined it.
 
-### 2. Rules every generated report must pass
-- No mention of the ramp when it was off.
-- The summary never contradicts the main run's measured CPU.
-- Reported CPU is within a stated margin of the simulated truth, or marked as unreliable.
-- Every table and chart title says main run or ramp.
-- No `None`, `nan`, or "X% to X%". HTML tags balanced.
+- **Virtual clock.** Patch `time.time` and `time.sleep` so 60 s steps run instantly.
+- **Fake the load at the lowest practical level**, so the parsing and statistics code runs:
+  - Python: replace `lg._run` (records, wall, lags, window).
+  - vegeta: fake `subprocess.run` and emit `vegeta encode` JSON.
+  - ab: fake `subprocess.run`; emit ab's text output and `output.csv`.
+- **Fake collector** that computes samples from the load timeline when read, with no background thread. Samples must be readable during the ramp, because stalled-step detection reads them live.
+  - SSH: every 1 s, the average of the last second.
+  - metrics-server: every 13 to 20 s, the average of the previous 15 s, published late.
+- **Independent truth.** The simulator keeps its own window and cadence constants and imports no thresholds from the code under test.
+- **Sweep timing.** Run each CPU scenario with several seeded sampling phases. The 0.7.41 to 0.7.48 bugs depend on where a reading lands.
+- **Pin the host.** Fake `platform.node`, `os.cpu_count`, `tcp_retransmits` (it reads real `/proc` on Linux), `shutil.which` and `find_vegeta`.
+
+**Scenario axes**
+
+| Axis | Values |
+|---|---|
+| Structure | generator (python, vegeta, ab) x test mode (black-box, SSH, Kubernetes) x ramp on/off. ab with Kubernetes is refused |
+| Load options | vegeta open loop (below and above peak), repeats, latency target (met, exceeded, unmeasurable), keep-alive |
+| Server behaviour | scales then flat; collapses past the peak; still climbing at the maximum; all fail; some 503 "queue is full"; rare single failure; fails in one repeat only; timeouts; slow tail with an idle node; stalled steps; noisy and erratic; slower than the step length |
+| Node | CPU-bound; idle while throughput is flat; one node; two uneven nodes; pods with no CPU limit; one failed reading; collector dies |
+| Generator | healthy; saturated |
+
+Do not run the full cross product. Run every structure row with a healthy server, then each behaviour, node and generator value against at least one structure per test mode.
+
+**Rules every report must pass**
+
+Numbers:
+- Request, failure and error-kind counts equal the server model's, in the result table, repeat table, ramp table, summary and macro log.
+- Requests/s and percentiles equal the model's within rounding, including the data passed to the charts.
+- CPU in the table, summary and log agree with each other and are within 3 points of the truth, or marked unreliable.
+- Several nodes: each figure says which node, or how nodes were combined.
+
+Conclusions:
+- No peak, recommendation or safe ceiling when failures, stalls, delays or a saturated generator make them meaningless.
+- The recommended and safe concurrency were tested, had no failures, and satisfy the stated percentages.
+- "Overloaded", "saturated", "at its CPU limit" and "not the limit" appear only when measured CPU supports them.
+- "No failures" and "sustainable" appear only when the failure count is zero.
+- The summary, section notes and ramp labels never contradict one another.
 - Warnings about idle or earlier-load readings appear only when such readings were used.
 
-### 3. Form and docs checks
-- Every `config.get(...)` name in `runnable.py` exists in the form, and every name in a `visibilityCondition` exists.
-- Thresholds in the form (45, 60) match `K8S_MIN_RAMP_STEP_S` and `K8S_MIN_MAIN_RUN_S`.
-- Documented defaults match the code; links and anchors in `README.md` and `docs/` resolve.
+Text and form:
+- No mention of the ramp when it was off. Every table and chart title says main run or ramp.
+- No `None`, `nan`, "n/a" in a summary sentence, "X% to X%", or a non-zero failure rate shown as 0.0%. HTML tags balanced.
+- Error text from the server is escaped.
+- Advice in the text (minimum durations, sampling intervals) matches the code's constants.
 
-### 4. Replay of real runs
-- Optional dump of raw step results and CPU readings from the macro, replayable as a test.
-- Remove host names, IPs, pod names and keys before committing anything: the repository is on GitHub.
+**Snapshots.** Save the report of about 20 representative scenarios as normalised text in `tests/snapshots/` (no images, date or host). A change to any wording or number then shows as a diff to review. This is what replaces comparing reports by hand.
 
-### 5. Local test server for the real generators
-- Return HTTP 503 "Request queue is full", stall some requests, close HTTP/1.0 connections (Apache Bench keep-alive).
-- vegeta has only been tested against a stub binary.
+**Stability.** Change throughput and latency by a few percent and move the CPU sampling phase, away from decision thresholds: the verdicts and warnings must not change. Test each threshold (90%, 80%, 30%, 70%, 85%, 90% CPU) on both sides.
 
-### 6. Setup
-- `requirements-dev.txt` and a CI workflow on push.
+**Cross-generator.** The same server model through python, vegeta and ab gives the same verdicts and counts.
+
+### Layer A: real generators against a local server
+
+A small server in the tests with scripted behaviour (fixed delay, concurrency limit, 503 "Request queue is full", stalled requests, a slow last response, HTTP/1.0 close). Its own request log is the truth.
+
+- Python, ab and vegeta each: counts and error kinds match the log; requests/s and percentiles within 10 to 20% using delays of 50 ms or more; keep-alive really reuses connections; timeouts and TLS verification behave as the form says.
+- Save real ab and vegeta output as fixtures, and check that Layer B's fakes have the same shape.
+- CI installs `apache2-utils` and a pinned, checksummed vegeta release. A missing tool fails in CI and skips locally.
+
+### Form and docs checks
+
+- Every `config.get(...)` name exists in the form, and every name in a `visibilityCondition` exists.
+- Form thresholds (45, 60) and documented defaults match the code.
+- Links and anchors in `README.md` and `docs/` resolve.
+
+### Setup
+
+- `requirements-dev.txt`; GitHub Actions on push and pull request.
+- Python 3.9 and 3.11, matching `code-env/python/desc.json`.
 - In CI, fail rather than skip when `pandas` or `matplotlib` is missing.
 
-## Stays manual
-How the form and report look in DSS. A short per-release checklist would cover it.
+## Phases
+
+| Phase | Content | Done when |
+|---|---|---|
+| 1 | Setup, CI, form and docs checks | CI green on the current tests |
+| 2 | Simulator, structure matrix, rules, past bugs | The new tests fail on the commit before each fix in the past-bugs table |
+| 3 | Behaviour and node scenarios, snapshots, stability, cross-generator | F1 to F9 each caught by a rule |
+| 4 | Fix F1 to F9, release 0.7.49 | No expected failures left |
+| 5 | Layer A | Three generators checked against the server log |
+| 6 | Capture and replay of real runs; manual release checklist | One real SSH and one Kubernetes run replayed |
+
+Until phase 4, tests for known faults are `xfail(strict=True)`, so CI stays green and a fix cannot go unnoticed.
+
+Phase 6 needs a bundle change: the macro writes step results and CPU readings to its log as one JSON block. It also calibrates the simulator against real metrics-server timing. Remove host names, IPs, pod names and keys before committing a capture: the repository is on GitHub.
+
+## What stays manual
+
+- How the form and report look in DSS.
+- That SSH, Kubernetes RBAC and metrics-server work in a real environment.
+- Whether the simulator still matches reality. Repeat a real run when DSS, metrics-server or a generator version changes.
+
+## Open decisions
+
+Defaults apply unless changed.
+
+| Decision | Default |
+|---|---|
+| Fix F1 to F9 within this work? | Yes, phase 4, as its own release |
+| What the report says when requests fail (F1) | When no ramp step has at least 99% successful requests: no peak or recommendation, only a "results not usable" box with the error kinds. The same box for a single run with over 1% failures in closed loop |
+| Several nodes (F2) | Judge saturation by the busiest node, as ramp steps already do |
+| Add the capture block to the bundle (phase 6)? | Yes |
 
 ## Working rules
-- The user commits, pushes and builds only when they ask or agree, each time.
+
+- Commit, push and build only when the user asks or agrees, each time.
 - Releases bump `plugin.json` and add a `docs/changelog.md` entry. Test-only changes do not change the bundle (`build.sh` leaves out `tests/`).
