@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 0.7.43
+- CPU and memory chart: each reading is marked with a dot when there are 30 or fewer per pod or host.
+- Kubernetes: when readings covering time before the main run are kept (too few would remain without them), the note under the utilization table says how many, and that the average is affected.
+
 ## 0.7.42
 - SSH test mode: the main run's node CPU and memory figures leave out the first second of the run. That reading mostly covers the time before it, so after a ramp the peak CPU could show the last ramp step (for example 87% on a run that stayed under 20%). It is kept when the run is too short to spare it.
 

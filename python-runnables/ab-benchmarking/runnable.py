@@ -752,6 +752,15 @@ class MyRunnable(Runnable):
                         notes.append("Average and peak leave out the first %d reading%s of the run: each reading averages usage over "
                                      "metrics-server's window (about 15 s), so one near the start covers time before the load and "
                                      "mostly shows idle." % (skipped, "" if skipped == 1 else "s"))
+                    elif int((window.t < ab_start + bc.K8S_METRICS_WINDOW_S).sum()):
+                        early = int(window[window.t < ab_start + bc.K8S_METRICS_WINDOW_S].groupby('node').size().max())
+                        notes.append("<b>%d of the %d reading%s per pod cover%s time before the main run began</b> (%s), and "
+                                     "%s kept because too few readings would remain without %s. So the average %s; the peak is "
+                                     "the better figure. A main run of at least 60 s avoids this." % (
+                                         early, readings, "" if readings == 1 else "s", "s" if early == 1 else "",
+                                         "the end of the ramp" if ramp else "idle time",
+                                         "is" if early == 1 else "are", "it" if early == 1 else "them",
+                                         "may not reflect the main run" if ramp else "is understated"))
                     else:
                         notes.append("Each reading averages usage over metrics-server's window (about 15 s), so a reading near the "
                                      "start of the run includes idle time before it and the average can be understated; the peak "
@@ -769,8 +778,9 @@ class MyRunnable(Runnable):
                 cut_t0 = len(html)
                 fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(8, 6))
                 for node, g in df.groupby('node'):
-                    ax1.plot(g.t, g.cpu_pct, label=node)
-                    ax2.plot(g.t, g.mem_used_mb, label=node)
+                    marker = 'o' if len(g) <= 30 else None   # few readings (metrics-server): show where each one is
+                    ax1.plot(g.t, g.cpu_pct, label=node, marker=marker, markersize=4)
+                    ax2.plot(g.t, g.mem_used_mb, label=node, marker=marker, markersize=4)
                 for ax in (ax1, ax2):
                     ax.axvspan(ab_start, ab_end, color='grey', alpha=0.15)
                 for i, st in enumerate(ramp or []):   # light bands mark the ramp steps

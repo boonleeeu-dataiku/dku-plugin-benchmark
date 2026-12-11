@@ -226,3 +226,13 @@ def test_main_run_cpu_leaves_out_the_reading_left_over_from_the_ramp():
     assert "first second of the run" in html and "idle pauses" not in html
     # too few readings to spare one: keep them all
     assert bc.main_run_gaps(col.samples, 10.5, 12.5, [], 1.2) == []
+
+
+@pytest.mark.parametrize("with_ramp,cause", [(False, "idle time"), (True, "the end of the ramp")])
+def test_kubernetes_note_says_when_readings_from_before_the_run_are_kept(with_ramp, cause):
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": "kubernetes", "load_generator": "python", "ramp_step_seconds": 30}
+    col = _collector([(-16, 0.1), (5.5, 8.0), (15.5, 100.0), (33.5, 100.0)])
+    html = r._utilization_html(bc, [col], _ramp() if with_ramp else None, None, None, None, 2.0, 4.0, 34.0, 32, 1695,
+                               True, 5, 25, False, parts=True)["main"]
+    assert "of the 3 readings per pod cover" in html and cause in html
