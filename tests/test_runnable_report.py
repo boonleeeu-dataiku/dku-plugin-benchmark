@@ -284,3 +284,13 @@ def test_kubernetes_main_run_cpu_leaves_out_readings_covering_the_pauses():
                                parts=True, pauses=pauses, pause_lag_s=20)["main"]
     assert "<td>99.4</td>" in html and "idle pauses" in html and "the first reading of the run" in html
     assert bc.pauses_to_leave_out(col.samples, 19.0, 70.0, [(30.0, 60.0)], 20) == []   # too few left: keep all
+
+
+@pytest.mark.parametrize("with_ramp,cause", [(False, "idle time before the load"), (True, "the end of the ramp")])
+def test_kubernetes_note_names_what_the_left_out_start_reading_covers(with_ramp, cause):
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": "kubernetes", "load_generator": "python", "ramp_step_seconds": 45}
+    col = _collector([(10, 50.0), (30, 99.0), (45, 99.5), (60, 99.7)])
+    html = r._utilization_html(bc, [col], _ramp() if with_ramp else None, None, None, None, 2.0, 4.0, 64.0, 32, 2700,
+                               True, 4, 36, False, parts=True)["main"]
+    assert "the first reading of the run" in html and "also covers %s." % cause in html

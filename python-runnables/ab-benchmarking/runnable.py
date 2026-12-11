@@ -804,9 +804,9 @@ class MyRunnable(Runnable):
                                  "not a share of a limit.")
                     if skipped:
                         notes.append("Average and peak leave out %s of the run: each reading averages usage over "
-                                     "metrics-server's window (about 15 s), so one near the start covers time before the load and "
-                                     "mostly shows idle." % ("the first reading" if skipped == 1
-                                                             else "the first %d readings" % skipped))
+                                     "metrics-server's window (about 15 s), so one near the start also covers %s."
+                                     % ("the first reading" if skipped == 1 else "the first %d readings" % skipped,
+                                        "the end of the ramp" if ramp else "idle time before the load"))
                     elif int((window.t < ab_start + bc.K8S_METRICS_WINDOW_S).sum()):
                         early = int(window[window.t < ab_start + bc.K8S_METRICS_WINDOW_S].groupby('node').size().max())
                         notes.append("<b>%d of the %d reading%s per pod cover%s time before the main run began</b> (%s), and "

@@ -1,6 +1,6 @@
 # Testing improvements: handoff
 
-Written 2026-12-11, at plugin version 0.7.46 (bug list updated to 0.7.47). Status: **agreed to build in a separate thread; nothing built yet.**
+Written 2026-12-11, at plugin version 0.7.46 (bug list updated to 0.7.48). Status: **agreed to build in a separate thread; nothing built yet.**
 
 ## Why
 
@@ -37,6 +37,7 @@ Each should be caught by a test that does not just repeat the fix's own unit tes
 | 0.7.45 | Old form notices still said 30 s steps were enough, contradicting the new rules | form text |
 | 0.7.46 | Notes warned about idle time or earlier load when no such reading was used | Kubernetes, long steps and run |
 | 0.7.47 | Main-run average CPU included the pauses between repeats (92% shown, about 99% true); the 0.7.41 fix covered SSH only | Kubernetes, vegeta, Repeat main run > 1. Check every CPU rule in **both** collector modes |
+| 0.7.48 | Note said a left-out start reading "mostly shows idle" when it covered the ramp | Kubernetes, ramp on. Check note wording with the ramp on **and** off |
 
 ## Plan
 
