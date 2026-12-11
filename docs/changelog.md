@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.47
+- Kubernetes with "Repeat main run": the main run's CPU and memory figures leave out readings that cover the pauses between repeats (up to 20 s after each), which understated the average (for example 92% instead of about 99%). They are kept only if fewer than two readings would remain.
+
 ## 0.7.46
 - Kubernetes notes under the ramp and main run tables no longer warn about readings that include earlier load or idle time when none were used.
 

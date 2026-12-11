@@ -657,6 +657,16 @@ def without_pauses(samples, pauses, lag_s):
     return [x for x in samples if not any(start < x["t"] <= end + lag_s for start, end in pauses)]
 
 
+def pauses_to_leave_out(samples, t_start, t_end, pauses, lag_s, min_keep=2):
+    """The pauses between repeated runs, if leaving their readings out still keeps min_keep readings of one node
+    between t_start and t_end; otherwise none."""
+    per_node = {}
+    for x in without_pauses(samples, pauses, lag_s):
+        if t_start <= x["t"] <= t_end:
+            per_node[x["node"]] = per_node.get(x["node"], 0) + 1
+    return list(pauses) if max(per_node.values(), default=0) >= min_keep else []
+
+
 def main_run_gaps(samples, t_start, t_end, pauses, lag_s, min_keep=2):
     """The intervals whose readings are left out of the main run's figures: the pauses between repeats and the start
     of the run, whose first reading mostly covers what happened before it (often the last ramp step). The start is

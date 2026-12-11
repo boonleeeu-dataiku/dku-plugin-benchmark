@@ -7,6 +7,7 @@ DEFAULT_RAMP_MAX_C = 128   # safety cap for the adaptive ramp (it normally stops
 DEFAULT_VEGETA_RUN_S = 30   # vegeta main run length (closed or open loop) when 'Run length' is empty
 REPEAT_PAUSE_S = 5          # pause between repeated main runs so one run's backlog does not leak into the next
 SSH_READING_SPAN_S = 1.2    # an SSH CPU reading averages about the last second, so one just after a pause is part idle
+K8S_READING_SPAN_S = 20     # a metrics-server reading averages about 15 s, and has shown a pause up to 16 s after it
 MAX_REPEATS = 10
 RAMP_WARMUP_S = 2          # discarded warm-up before the first ramp step
 # Kubernetes: a metrics-server reading averages about 15 s and a new one appears every 13-20 s, so short runs give no
@@ -416,13 +417,16 @@ class MyRunnable(Runnable):
                 logger.info("Generator CPU (ab): %.0f%% of one core, generator_bound=%s",
                             ab_gen['generator_cpu_pct'], ab_gen['generator_bound'])
 
-        # Node CPU readings for the main run, without those covering time outside it: the pauses between repeats and the
-        # first reading, which mostly shows what came before. Only SSH: a Kubernetes reading averages a window far longer
-        # than either (its start-of-run readings are dropped separately).
+        # Node CPU readings for the main run, without those covering idle or earlier load: the pauses between repeats
+        # and, for SSH, the first reading (Kubernetes start-of-run readings are dropped separately).
         all_samples = [x for col in collectors for x in col.samples]
-        pauses = (bc.main_run_gaps(all_samples, ab_start, ab_end, pauses, SSH_READING_SPAN_S)
-                  if self.config.get('collector') == 'ssh' else [])
-        main_samples = bc.without_pauses(all_samples, pauses, SSH_READING_SPAN_S)
+        pause_lag = SSH_READING_SPAN_S
+        if self.config.get('collector') == 'ssh':
+            pauses = bc.main_run_gaps(all_samples, ab_start, ab_end, pauses, pause_lag)
+        elif self.config.get('collector') == 'kubernetes':
+            pause_lag = K8S_READING_SPAN_S
+            pauses = bc.pauses_to_leave_out(all_samples, ab_start + bc.K8S_METRICS_WINDOW_S, ab_end, pauses, pause_lag)
+        main_samples = bc.without_pauses(all_samples, pauses, pause_lag)
 
         # Black-box inference and capacity summary
         cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
@@ -530,7 +534,7 @@ class MyRunnable(Runnable):
         util = self._utilization_html(bc, collectors, ramp, ramp_stop, None if verdict else cap, inferred, cores, ab_start, ab_end, main_c,
                                       main_rps, generator != 'vegeta', main_p50, main_gen_cpu,
                                       self._new_connections(keep_alive, generator, text_output if generator == 'ab' else None),
-                                      parts=True, pauses=pauses)
+                                      parts=True, pauses=pauses, pause_lag_s=pause_lag)
         main_desc = conditions[[k for k, _ in conditions].index("Main run")][1]
         ramp_desc = ("%s s steps at concurrency %s" % (step_s, ", ".join(str(st['concurrency']) for st in ramp))) if ramp else ""
 
@@ -744,7 +748,8 @@ class MyRunnable(Runnable):
         return []
 
     def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c=None,
-                          main_rps=None, by_requests=True, main_p50=None, main_gen_cpu=None, new_conn=False, parts=False, pauses=()):
+                          main_rps=None, by_requests=True, main_p50=None, main_gen_cpu=None, new_conn=False, parts=False, pauses=(),
+                          pause_lag_s=SSH_READING_SPAN_S):
         """The node-utilization and ramp HTML. parts=False: one string. parts=True: a dict with the pieces, so the caller
         can place each under its own heading: main (node use during the main run), timeline (CPU and memory over the
         whole test), ramp (ramp chart, table and notes) and warnings."""
@@ -766,7 +771,7 @@ class MyRunnable(Runnable):
             df = pd.DataFrame(samples)
             window = df[(df.t >= ab_start) & (df.t <= ab_end)]
             for start, end in pauses:   # the start of the run and the idle gaps between repeated main runs are not part of the run
-                window = window[~((window.t > start) & (window.t <= end + SSH_READING_SPAN_S))]
+                window = window[~((window.t > start) & (window.t <= end + pause_lag_s))]
             readings = int(window.groupby('node').size().max()) if not window.empty else 0
             in_run = readings >= 2   # one reading averages a window longer than a short run, so it is not usable
             if not in_run:
@@ -798,9 +803,10 @@ class MyRunnable(Runnable):
                                  "The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
                                  "not a share of a limit.")
                     if skipped:
-                        notes.append("Average and peak leave out the first %d reading%s of the run: each reading averages usage over "
+                        notes.append("Average and peak leave out %s of the run: each reading averages usage over "
                                      "metrics-server's window (about 15 s), so one near the start covers time before the load and "
-                                     "mostly shows idle." % (skipped, "" if skipped == 1 else "s"))
+                                     "mostly shows idle." % ("the first reading" if skipped == 1
+                                                             else "the first %d readings" % skipped))
                     elif int((window.t < ab_start + bc.K8S_METRICS_WINDOW_S).sum()):
                         early = int(window[window.t < ab_start + bc.K8S_METRICS_WINDOW_S].groupby('node').size().max())
                         notes.append("<b>%d of the %d reading%s per pod cover%s time before the main run began</b> (%s), and "

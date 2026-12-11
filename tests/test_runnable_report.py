@@ -266,3 +266,21 @@ def test_kubernetes_main_note_is_accurate_when_no_reading_predates_the_run():
     html = r._utilization_html(bc, [col], None, None, None, None, 2.0, 4.0, 64.0, 32, 2700, True, 4, 36, False,
                                parts=True)["main"]
     assert "at least that long after the main run began" in html and "idle time" not in html
+
+
+def test_kubernetes_main_run_cpu_leaves_out_readings_covering_the_pauses():
+    # the readings of a real run: 3 x 60 s with pauses at 64-69 and 129-134
+    readings = [(16, 65), (35, 99.5), (48, 99.2), (67, 83.6), (85, 72.7), (95, 99.5), (106, 99.5), (122, 99.4),
+                (142, 59.8), (156, 99.3), (175, 99.3), (193, 99.5)]
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": "kubernetes", "load_generator": "vegeta"}
+    col = _collector(readings)
+    col.samples = [dict(x, t=float(t)) for x, (t, _) in zip(col.samples, readings)]
+    pauses = bc.pauses_to_leave_out(col.samples, 19.0, 203.0, [(64.0, 69.0), (129.0, 134.0)], 20)
+    assert len(pauses) == 2
+    kept = [x["cpu_pct"] for x in bc.without_pauses(col.samples, pauses, 20) if x["t"] >= 19]
+    assert len(kept) == 8 and min(kept) > 99
+    html = r._utilization_html(bc, [col], None, None, None, None, 2.0, 4.0, 203.0, 32, 2687, False, 4, 7, False,
+                               parts=True, pauses=pauses, pause_lag_s=20)["main"]
+    assert "<td>99.4</td>" in html and "idle pauses" in html and "the first reading of the run" in html
+    assert bc.pauses_to_leave_out(col.samples, 19.0, 70.0, [(30.0, 60.0)], 20) == []   # too few left: keep all
