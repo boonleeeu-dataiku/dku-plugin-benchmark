@@ -204,6 +204,11 @@ def section_html(title, body):
             '<h2 style="margin:8px 0">%s</h2>%s</div>' % (GREY, escape(title), body))
 
 
+def timeline_title(with_ramp):
+    """Heading of the CPU/memory time-series block: it names the ramp only when one ran."""
+    return "API node CPU and memory over the whole test (%s)" % ("main run and ramp" if with_ramp else "main run")
+
+
 def reference_only_open_html():
     return ('<div style="opacity:.6"><p style="margin:8px 0"><b>Reference only: not usable for capacity decisions.</b></p>')
 

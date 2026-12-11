@@ -184,3 +184,15 @@ def test_section_html_labels_a_block_and_skips_empty_ones():
     import benchmark_report as br
     assert br.section_html("Main run: x", "") == ""
     assert "<h2" in br.section_html("Main run: 10 requests <b>", "<p>x</p>") and "&lt;b&gt;" in br.section_html("a <b>", "x")
+
+
+@pytest.mark.parametrize("with_ramp", [False, True])
+def test_timeline_labels_mention_the_ramp_only_when_it_ran(with_ramp):
+    import benchmark_report as br
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": "kubernetes", "load_generator": "python", "ramp_step_seconds": 30}
+    col = _collector([(-10, 0.1), (60, 17.0), (75, 99.0), (90, 99.5), (105, 99.4)])
+    parts = r._utilization_html(bc, [col], _ramp() if with_ramp else None, None, None, None, 2.0, 58, 110, 32, 2500,
+                                True, 4, 6, False, parts=True)
+    assert ("ramp" in br.timeline_title(with_ramp)) == with_ramp
+    assert ("ramp" in parts["timeline"]) == with_ramp

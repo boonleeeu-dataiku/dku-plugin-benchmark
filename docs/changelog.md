@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.40
+- The CPU/memory time-series block no longer says "main run and ramp" in its heading when the ramp is off; the chart description (alt text) follows the same rule.
+
 ## 0.7.39
 - Report layout: the details are now in three labelled blocks that do not mix. "Concurrency ramp" holds the ramp chart, table and notes; "Main run" holds the result table, latency percentiles, response-time chart and the API node use during that run; "API node CPU and memory over the whole test (main run and ramp)" holds the time-series chart. Every table and chart title says whether it is the main run or the ramp. The ramp block comes first because the Capacity summary comes from it.
 

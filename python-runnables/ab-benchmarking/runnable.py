@@ -479,7 +479,7 @@ class MyRunnable(Runnable):
         # Three labelled blocks, none mixed with another: the ramp (answers the capacity question), the main run
         # (one run at the configured load) and the node's CPU and memory over the whole test.
         ramp_block = br.section_html("Concurrency ramp: %s" % ramp_desc, util["ramp"]) if ramp else ""
-        timeline_block = br.section_html("API node CPU and memory over the whole test (main run and ramp)", util["timeline"])
+        timeline_block = br.section_html(br.timeline_title(bool(ramp)), util["timeline"])
         warnings = util["warnings"]
         if verdict:   # figures stay as evidence, greyed, with no derived notes (peak comparison, "no peak" hints)
             main_block = br.section_html("Main run: %s" % main_desc, report_html + repeat_html + util["main"])
@@ -772,7 +772,7 @@ class MyRunnable(Runnable):
                 ax2.set_ylim(0, (total or float(df.mem_used_mb.max())) * 1.1)
                 buf = io.BytesIO()
                 fig.savefig(buf, format='png'); plt.close(fig)
-                html += '<img alt="API node CPU and memory over time, with the main run and ramp steps marked" src="data:image/png;base64,{0}">'.format(base64.b64encode(buf.getvalue()).decode('utf-8'))
+                html += '<img alt="API node CPU and memory over time, with the main run{1} marked" src="data:image/png;base64,{0}">'.format(base64.b64encode(buf.getvalue()).decode('utf-8'), " and ramp steps" if ramp else "")
                 caption = "Grey area = main run"
                 if ramp:
                     caption += "; blue and orange bands = ramp steps (c = concurrent requests)"
