@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 0.7.45
+- Kubernetes test mode: each ramp step must be at least 45 s and a vegeta Run length at least 60 s; shorter values are refused before any traffic is sent. Both fields are now empty by default, which means 60 s in Kubernetes mode (ramp step 5 s and Run length 30 s elsewhere, as before).
+- Kubernetes test mode with the Python generator: Requests is a minimum, and the main run keeps sending until 60 s have passed. The report's main run heading gives the number actually sent.
+- Shorter Kubernetes notes and field descriptions on the form, updated to the new rules.
+- Saved settings that hold a ramp step of 5 s or a Run length of 30 s are refused in Kubernetes mode: clear the field.
+
 ## 0.7.44
 - Kubernetes: a ramp step's CPU now uses readings whose 15 s window lies inside the step. A step with none is marked "lagging" in the ramp table, and a low lagging figure no longer leads to "The node was not the limit", to a step being marked stalled, or to it counting as idle in the "Results not conclusive" check. With the default 5 s steps the summary says there is no reliable CPU figure and to use 60 s steps.
 

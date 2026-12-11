@@ -119,7 +119,8 @@ async def _one_request(session, url, body, headers, records):
                     "ok": ok, "error": error, "body": err_body, "end": end})
 
 
-async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, duration_s=None, verify_ssl=True, abort=None):
+async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, duration_s=None, verify_ssl=True, abort=None,
+               min_duration_s=None):
     import aiohttp
 
     headers = {"Content-Type": "application/json"}
@@ -144,14 +145,18 @@ async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, durati
         counter = {"next": 0}
         last_start = {"t": None}   # fixed-count run: when the last request was started
         deadline = (t_start + duration_s) if duration_s else None
+        keep_until = (t_start + min_duration_s) if (min_duration_s and not duration_s) else None
 
         def more():
             if abort is not None and abort.is_set():   # the macro stops the run (a requested collector failed)
                 return False
-            return (time.perf_counter() < deadline) if deadline else (counter["next"] < n)
+            if deadline:
+                return time.perf_counter() < deadline
+            return counter["next"] < n or (keep_until is not None and time.perf_counter() < keep_until)
 
         async def worker():
-            # duration_s: keep sending until the time is up (n ignored); otherwise send exactly n requests
+            # duration_s: keep sending until the time is up (n ignored); otherwise send exactly n requests, or with
+            # min_duration_s at least n requests and for at least that long
             while more():
                 counter["next"] += 1
                 if not deadline and counter["next"] == n:
@@ -164,10 +169,13 @@ async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, durati
     # drain. Throughput is the requests that finished inside the window divided by the window, which does not
     # understate the rate when a few slow requests drag the drain out.
     window = (sum(1 for r in records if r["end"] <= deadline), duration_s) if deadline else None
+    extended = keep_until is not None and counter["next"] > n   # the minimum duration, not the count, ended the run
+    if extended:
+        window = (sum(1 for r in records if r["end"] <= keep_until), min_duration_s)
     # Fixed-count run: the same idea. After the last request starts, the other workers go idle as they finish, and one
     # straggler (for example a connection that needed SYN retries) can stretch the wall time by tens of seconds.
     # Throughput is the requests that finished before the last one started divided by that time.
-    if not deadline and last_start["t"] is not None and last_start["t"] > t_start:
+    if not deadline and not extended and last_start["t"] is not None and last_start["t"] > t_start:
         done = sum(1 for r in records if r["end"] <= last_start["t"])
         if done:
             window = (done, last_start["t"] - t_start)
@@ -176,10 +184,11 @@ async def _run(url, body, n, concurrency, api_key, timeout_s, keep_alive, durati
 
 
 def run_load(url, body, n, concurrency, api_key=None, timeout_s=60, keep_alive=False, duration_s=None,
-             verify_ssl=True, abort=None):
+             verify_ssl=True, abort=None, min_duration_s=None):
     """Run the closed-loop load and return the summarize() dict.
 
     duration_s: run for this many seconds instead of n requests.
+    min_duration_s: send n requests, and keep sending until this many seconds have passed.
     abort: optional threading.Event; when set, the workers stop sending (the caller then discards the result).
 
     keep_alive False (default): a new TCP connection for every request.
@@ -188,7 +197,8 @@ def run_load(url, body, n, concurrency, api_key=None, timeout_s=60, keep_alive=F
     cpu0, t0 = time.process_time(), time.perf_counter()
     try:
         records, wall, lags, window = loop.run_until_complete(
-            _run(url, body, int(n), concurrency, api_key, timeout_s, keep_alive, duration_s, verify_ssl, abort))
+            _run(url, body, int(n), concurrency, api_key, timeout_s, keep_alive, duration_s, verify_ssl, abort,
+                 min_duration_s))
     finally:
         loop.close()
     # process_time covers all threads of this process (a background collector adds a little).

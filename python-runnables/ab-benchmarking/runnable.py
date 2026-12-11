@@ -9,6 +9,39 @@ REPEAT_PAUSE_S = 5          # pause between repeated main runs so one run's back
 SSH_READING_SPAN_S = 1.2    # an SSH CPU reading averages about the last second, so one just after a pause is part idle
 MAX_REPEATS = 10
 RAMP_WARMUP_S = 2          # discarded warm-up before the first ramp step
+# Kubernetes: a metrics-server reading averages about 15 s and a new one appears every 13-20 s, so short runs give no
+# usable CPU figure. Shorter settings are refused before any traffic; empty fields get the values below.
+K8S_MIN_RAMP_STEP_S = 45
+K8S_RAMP_STEP_S = 60
+K8S_MIN_MAIN_RUN_S = 60
+
+
+def ramp_step_seconds(config):
+    """Length of each ramp step: the value entered, or the default for the test mode."""
+    default = K8S_RAMP_STEP_S if config.get('collector') == 'kubernetes' else DEFAULT_RAMP_STEP_S
+    return max(1, int(config.get('ramp_step_seconds') or default))
+
+
+def vegeta_run_seconds(config):
+    """Length of the vegeta main run: the value entered, or the default for the test mode."""
+    default = K8S_MIN_MAIN_RUN_S if config.get('collector') == 'kubernetes' else DEFAULT_VEGETA_RUN_S
+    return max(1, int(config.get('run_seconds') or default))
+
+
+def check_k8s_durations(config):
+    """Refuse a Kubernetes run whose ramp steps or vegeta run are too short to measure the pod's CPU."""
+    if config.get('collector') != 'kubernetes':
+        return
+    problems = []
+    if config.get('infer_utilization', True) and ramp_step_seconds(config) < K8S_MIN_RAMP_STEP_S:
+        problems.append("Ramp step duration is %d s but needs at least %d s (under 'Show advanced settings'); leave it "
+                        "empty for %d s." % (ramp_step_seconds(config), K8S_MIN_RAMP_STEP_S, K8S_RAMP_STEP_S))
+    if config.get('load_generator') == 'vegeta' and vegeta_run_seconds(config) < K8S_MIN_MAIN_RUN_S:
+        problems.append("Run length is %d s but needs at least %d s; leave it empty for %d s." % (
+            vegeta_run_seconds(config), K8S_MIN_MAIN_RUN_S, K8S_MIN_MAIN_RUN_S))
+    if problems:
+        raise Exception("Kubernetes test mode: nothing was sent, because the run is too short to measure the pod's CPU. "
+                        + " ".join(problems))
 
 
 def trust_all_ssl(config):
@@ -81,6 +114,8 @@ class MyRunnable(Runnable):
         if self.config.get('collector') == 'ssh' and not [h for h in (self.config.get('ssh_hosts') or '').split(',') if h.strip()]:
             raise Exception("Test mode is SSH but no SSH host is set. Enter the API node host name or IP in 'SSH host(s)' "
                             "(and the SSH user and key), or set Test mode to Black-box.")
+
+        check_k8s_durations(self.config)
 
         # Prerequisites: apache bench installed on your machine (only for the ab generator)
         if generator == 'ab' and shutil.which("ab") is None:
@@ -161,7 +196,9 @@ class MyRunnable(Runnable):
             if not target_rate or target_rate <= 0:
                 raise Exception("Loop type is Open loop but Target rate is not set. Enter the requests per second to send, "
                                 "or set Loop type to Closed loop.")
-        run_s = max(1, int(self.config.get('run_seconds') or DEFAULT_VEGETA_RUN_S))
+        run_s = vegeta_run_seconds(self.config)
+        # Python generator in Kubernetes mode: Requests is a minimum, and the main run lasts long enough for CPU readings
+        min_run_s = K8S_MIN_MAIN_RUN_S if generator == 'python' and self.config.get('collector') == 'kubernetes' else None
         repeats = min(MAX_REPEATS, max(1, int(self.config.get('repeat_runs') or 1))) if generator == 'vegeta' else 1
         timeout_s = self.config.get('request_timeout') or 60
         if use_python:
@@ -173,6 +210,8 @@ class MyRunnable(Runnable):
                     name, concurrency, run_s)
             else:
                 call_desc = "%s, closed loop, %s requests, concurrency %s" % (name, num_requests, concurrency)
+                if min_run_s:
+                    call_desc += " (Kubernetes: keeps sending until at least %d s have passed)" % min_run_s
             if repeats > 1:
                 call_desc += ", repeated %d times" % repeats
             call_desc += ", %s" % ("reused (keep-alive) connections" if keep_alive else "a new TCP connection per request")
@@ -182,11 +221,13 @@ class MyRunnable(Runnable):
 
         abort = threading.Event()   # set when a collector fails; the Python generator then stops sending
 
-        def run_generator(n, c, rate, duration_s=None):
+        def run_generator(n, c, rate, duration_s=None, min_duration_s=None):
             if generator == 'vegeta':
                 return lg.run_vegeta(req_url, json.dumps(data), n, c, rate, api_key, timeout_s, cwd, vegeta_path,
                                       ramp_seconds=duration_s or 3, keep_alive=keep_alive, verify_ssl=verify_ssl)
-            return lg.run_load(req_url, json.dumps(data), n, c, api_key, timeout_s, keep_alive, duration_s, verify_ssl, abort)
+            extra = {"min_duration_s": min_duration_s} if min_duration_s else {}
+            return lg.run_load(req_url, json.dumps(data), n, c, api_key, timeout_s, keep_alive, duration_s, verify_ssl, abort,
+                               **extra)
 
         # Start the agentless collectors (if any) before the ramp, so they cover the ramp steps and the main run
         collectors = self._build_collectors(bc)
@@ -241,7 +282,7 @@ class MyRunnable(Runnable):
         cpu_window_s = bc.K8S_METRICS_WINDOW_S if self.config.get('collector') == 'kubernetes' else 0
         retrans0 = bc.tcp_retransmits()   # TCP retransmits on this host during the whole run (Linux only)
         if self.config.get('infer_utilization', True):
-            step_s = max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S))
+            step_s = ramp_step_seconds(self.config)
             max_c = int(self.config.get('ramp_max_concurrency') or DEFAULT_RAMP_MAX_C)
             ramp_step(min(2, max_c), RAMP_WARMUP_S)  # discarded: warms server caches/workers and our client
             def mark_stalled_live(steps):
@@ -276,7 +317,7 @@ class MyRunnable(Runnable):
                         time.sleep(REPEAT_PAUSE_S)
                         pauses.append((pause_start, time.time() - t0))
                     runs.append(run_generator(num_requests, concurrency, target_rate,
-                                              run_s if generator == 'vegeta' else None))
+                                              run_s if generator == 'vegeta' else None, min_run_s))
                     if repeats > 1:
                         logger.info("MAIN RUN %d of %d: %s", i + 1, repeats, self._python_summary_text(runs[-1], [], None))
                 # the details show the worst run: most failures, then highest p99
@@ -469,6 +510,9 @@ class MyRunnable(Runnable):
             ("Main run", ("%s s at %s req/s (open loop)" % (run_s, target_rate)) if target_rate
                          else ("concurrency %s for %s s (closed loop; Requests is not used)" % (concurrency, run_s)
                                if generator == 'vegeta' else
+                               ("%d requests, concurrency %s (closed loop; %s set, extended to run %d s)" % (
+                                   py_result['total'], concurrency, num_requests, min_run_s))
+                               if min_run_s and py_result['total'] > int(num_requests) else
                                "%s requests, concurrency %s (closed loop)" % (num_requests, concurrency))),
             ("Ramp", ("%s s per step after a %s s warm-up, up to concurrency %s; stopped: %s" % (
                 step_s, RAMP_WARMUP_S, max_c, bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Run a concurrency ramp' is off)"),
@@ -831,7 +875,7 @@ class MyRunnable(Runnable):
             if self.config.get('collector') == 'kubernetes':
                 html += br.ramp_cpu_lag_note_html(ramp)
                 html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],
-                                                 max(1, int(self.config.get('ramp_step_seconds') or DEFAULT_RAMP_STEP_S)))
+                                                 ramp_step_seconds(self.config))
             if ramp_stop:
                 html += "<p>Ramp stopped at concurrency %d because %s.%s</p>" % (
                     ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop],

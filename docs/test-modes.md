@@ -8,7 +8,7 @@ Test mode is chosen right after the load generator. All modes are agentless: not
 |---|---|---|---|
 | Black-box inference | Test mode: Black-box, with "Run a concurrency ramp" (default on) | Throughput knee and an estimated CPU % (utilization law, U = X x S / cores). Approximate; no memory. | Nothing; optionally the node's core count |
 | SSH | Test mode: SSH | Whole-host CPU % and memory used, sampled every second from `/proc/stat` and `/proc/meminfo`, for one or more hosts | SSH access from the DSS host, by private key (file path or pasted, optional passphrase) or password |
-| Kubernetes | Test mode: Kubernetes | Pod CPU (relative to the pod limit/request) and memory from metrics-server, one sample per metrics-server refresh (polled every 5 s, repeated readings dropped) | A kubeconfig (or in-cluster access) and metrics-server. Its resolution is coarse, so use runs longer than ~30 s |
+| Kubernetes | Test mode: Kubernetes | Pod CPU (relative to the pod limit/request) and memory from metrics-server, one sample per metrics-server refresh (polled every 5 s, repeated readings dropped) | A kubeconfig (or in-cluster access) and metrics-server. Its resolution is coarse, so ramp steps are at least 45 s and the main run at least 60 s |
 
 SSH host keys are accepted automatically. Collector failures never fail the benchmark; they appear as warnings in the report.
 
@@ -16,7 +16,7 @@ SSH host keys are accepted automatically. Collector failures never fail the benc
 
 ### Black-box inference (no setup)
 1. Leave "Run a concurrency ramp" ticked.
-2. After a discarded 2-second warm-up, the ramp runs concurrency 1, 2, 4, 8, ... for "Ramp step duration" seconds each (default 5, the same for every load generator). It keeps doubling until the throughput knee is confirmed, so you do not have to guess a concurrency level. "Ramp: maximum concurrency" (default 128) is only a safety cap. The ramp also stops early if a step has failed requests or the load generator saturates, and the report says why it stopped.
+2. After a discarded 2-second warm-up, the ramp runs concurrency 1, 2, 4, 8, ... for "Ramp step duration" seconds each (default 5, or 60 in Kubernetes mode with a minimum of 45; the same for every load generator). It keeps doubling until the throughput knee is confirmed, so you do not have to guess a concurrency level. "Ramp: maximum concurrency" (default 128) is only a safety cap. The ramp also stops early if a step has failed requests or the load generator saturates, and the report says why it stopped.
 3. Read the result:
    - **Throughput knee.** The concurrency after which throughput stops scaling. It is "confirmed" when at least two later steps stay within 10%; otherwise it is "tentative" (this happens only when the ramp hit the maximum concurrency; raise "Ramp: maximum concurrency").
    - **CPU estimate.** U = X x S / cores, not capped at 100%. A value above 100% means the service time S includes non-CPU time (network, connection setup) or the node has more cores than entered, so treat it as an upper bound. The report also gives the CPU time per request implied if the node is saturated at the plateau (cores / max throughput).

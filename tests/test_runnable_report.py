@@ -83,7 +83,7 @@ class _FailingCollector(bc.Collector):
 def _run_config(**extra):
     cfg = {"url": "http://127.0.0.1:9", "service": "s", "endpoint": "e", "endpoint_type": "prediction",
            "post_variables": "{}", "num_requests": 10, "concurrency": 2, "load_generator": "python",
-           "collector": "kubernetes", "infer_utilization": True, "ramp_step_seconds": 1}
+           "collector": "kubernetes", "infer_utilization": True, "ramp_step_seconds": None}
     cfg.update(extra)
     return cfg
 
@@ -236,3 +236,24 @@ def test_kubernetes_note_says_when_readings_from_before_the_run_are_kept(with_ra
     html = r._utilization_html(bc, [col], _ramp() if with_ramp else None, None, None, None, 2.0, 4.0, 34.0, 32, 1695,
                                True, 5, 25, False, parts=True)["main"]
     assert "of the 3 readings per pod cover" in html and cause in html
+
+
+@pytest.mark.parametrize("extra,message", [
+    ({"ramp_step_seconds": 5}, "Ramp step duration is 5 s"),
+    ({"load_generator": "vegeta", "run_seconds": 30}, "Run length is 30 s"),
+])
+def test_kubernetes_refuses_short_runs(extra, message):
+    cfg = dict({"collector": "kubernetes", "load_generator": "python"}, **extra)
+    with pytest.raises(Exception, match=message):
+        runnable.check_k8s_durations(cfg)
+
+
+def test_kubernetes_duration_defaults_and_other_modes_unchanged():
+    k8s = {"collector": "kubernetes", "load_generator": "vegeta"}
+    runnable.check_k8s_durations(k8s)
+    assert (runnable.ramp_step_seconds(k8s), runnable.vegeta_run_seconds(k8s)) == (60, 60)
+    runnable.check_k8s_durations(dict(k8s, ramp_step_seconds=45, run_seconds=60))
+    runnable.check_k8s_durations(dict(k8s, ramp_step_seconds=5, infer_utilization=False))   # no ramp, no step rule
+    ssh = {"collector": "ssh", "load_generator": "vegeta", "ramp_step_seconds": 5, "run_seconds": 5}
+    runnable.check_k8s_durations(ssh)
+    assert (runnable.ramp_step_seconds({}), runnable.vegeta_run_seconds({})) == (5, 30)

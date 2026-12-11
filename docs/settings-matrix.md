@@ -63,5 +63,5 @@ Apache Bench with Kubernetes is not a supported combination: the form warns and 
 
 ## Known limitations
 
-1. **Kubernetes sampling is coarse.** metrics-server refreshes about every 15 s (the collector keeps one sample per refresh and ignores repeated readings), so a 5 s ramp step often has no sample and gets no CPU figure. Raise the ramp step duration to 20 s or more.
+1. **Kubernetes sampling is coarse.** metrics-server refreshes about every 15 s (the collector keeps one sample per refresh and ignores repeated readings), so short ramp steps get no usable CPU figure. Kubernetes mode therefore needs ramp steps of at least 45 s (default 60 s) and a main run of at least 60 s.
 2. **Kubernetes cores are computed but not used for per-request CPU.** Only SSH passes `cores` into that part of the report.

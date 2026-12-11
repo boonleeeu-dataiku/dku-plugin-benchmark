@@ -343,3 +343,22 @@ def test_fixed_count_throughput_is_not_stretched_by_the_drain(server):
     assert s["total"] == 200
     # requests finished before the last one started / that time: close to total / wall when there is no straggler
     assert 0.8 * s["total"] / s["wall_s"] <= s["rps"] <= 1.2 * s["total"] / s["wall_s"]
+
+
+@pytest.mark.parametrize("n,min_s,extended", [(5, 0.4, True), (400, 0.05, False)])
+def test_min_duration_keeps_sending_until_both_count_and_time_are_met(monkeypatch, n, min_s, extended):
+    import asyncio
+    import time
+
+    async def fake_request(session, url, body, headers, records):
+        start = time.perf_counter()
+        await asyncio.sleep(0.005)
+        end = time.perf_counter()
+        records.append({"latency_ms": (end - start) * 1000.0, "ok": True, "error": None, "body": None, "end": end})
+
+    monkeypatch.setattr(lg, "_one_request", fake_request)
+    t0 = time.perf_counter()
+    out = lg.run_load("http://127.0.0.1:9", "{}", n, 4, min_duration_s=min_s)
+    assert time.perf_counter() - t0 >= min_s
+    assert (out["total"] > n) if extended else (out["total"] == n)
+    assert out["rps"] > 100

@@ -25,9 +25,9 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Test mode | Black-box (default), SSH or Kubernetes. See [Test modes](test-modes.md). Selecting SSH or Kubernetes shows the connection fields directly below. The mode is required: if the SSH or Kubernetes connection cannot be made, the run stops with the reason instead of running as Black-box |
 | Loop type | vegeta only (Apache Bench is closed loop only; Python open loop is not built yet). Closed loop (default): Concurrency workers send as fast as the server answers. Open loop: requests are sent at a fixed Target rate. Shown right below Test mode. Configs saved before this field existed use open loop when Target rate was above 0 |
 | Reuse connections | All generators. Off (default): new TCP connection per request. On: keep-alive |
-| Requests | Python and Apache Bench only. Total number of requests to send (default 100). Hidden for vegeta, which runs for Run length |
+| Requests | Python and Apache Bench only. Total number of requests to send (default 100). In Kubernetes mode with Python it is a minimum: the main run keeps sending until 60 s have passed. Hidden for vegeta, which runs for Run length |
 | Concurrency | Number of simultaneous requests (default 10). Hidden in an open-loop run, where it is not used |
-| Run length (s) | vegeta only. Length of the main run, closed or open loop (default 30). Requests is not used with vegeta |
+| Run length (s) | vegeta only. Length of the main run, closed or open loop. Empty means 30 s, or 60 s in Kubernetes mode, where less than 60 s is refused. Requests is not used with vegeta |
 | Target rate | Open loop only. Requests per second, sent at that fixed rate (Concurrency is not used) for Run length seconds. An open-loop run with no rate is rejected |
 | Repeat main run (times) | vegeta only, with or without the ramp. Runs the main run 1 to 10 times (default 1, 5 s pause between runs) and reports how many runs had failures. One clean run does not prove a rate is sustainable, because stalls on a node can be intermittent. The ramp runs once |
 
@@ -47,7 +47,7 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Request timeout (s) | Python and vegeta. Per-request timeout (default 60). Not used by Apache Bench |
 | vegeta path | vegeta only. Optional full path to the binary if it is not on the DSS host's `PATH` |
 | Ramp: maximum concurrency | Safety cap for the ramp (default 128). The ramp normally stops earlier |
-| Ramp step duration (s) | Length of each ramp step (default 5), the same for every generator |
+| Ramp step duration (s) | Length of each ramp step, the same for every generator. Empty means 5 s, or 60 s in Kubernetes mode, where less than 45 s is refused |
 
 ## Test mode connection fields
 
