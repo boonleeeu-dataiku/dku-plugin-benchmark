@@ -1,15 +1,15 @@
 # Test plan
 
-Written 2026-12-11 at plugin version 0.7.48. Status: **phases 1 to 3 done. Phases 4 to 6 not started.**
+Written 2026-12-11 at plugin version 0.7.48; the remaining phases were reordered the same day (see "Why the order changed"). Status: **phases 1 to 3 done. Phases 4 to 8 not started.**
 
 ## Pick up here
 
 State on 2026-12-11, at plugin 0.7.50 (commit `4341b56`): CI green, 488 tests and 13 expected failures on Python 3.9 and 3.11.
 
-**Next: phase 4**, fixing F1 to F13 and releasing as 0.7.51. Nothing is started. The choices for F1 and F2 are agreed (see Decisions); the other faults need no further decision to begin. All 13 are still in 0.7.50.
+**Next: phase 4** (known faults hidden per rule and scenario, generated scenarios, metamorphic relations), then the Layer C spike. Both are test-only. Nothing is started. All of F1 to F13 are still in 0.7.50; they are fixed in phases 6 and 7, after the new checks have had a chance to find more.
 
-- Most likely to mislead a sizing decision, so fix first: F1, F2, F8.
-- For F2, note that 0.7.50 added measured CPU to the no-ramp summary for a single host or pod only.
+- Most likely to mislead a sizing decision, so fix first in phase 6: F1, F2. F8 waits for phase 5 (real vegeta).
+- The choices for F1 and F2 are agreed (see Decisions). For F2, note that 0.7.50 added measured CPU to the no-ramp summary for a single host or pod only.
 - How to fix one is described under "Phase 3 results".
 - Releases have also been made from other sessions the same day: fetch and read `git log` before starting, and take the next free version number.
 
@@ -28,7 +28,7 @@ Reports that are accurate and consistent with what the load generator got back, 
 
 | | Question | Tested by |
 |---|---|---|
-| Measurement | Do the generators count and time what the server really did? | Layer A |
+| Measurement | Do the generators and collectors count and time what the server and node really did? | Layers A and C |
 | Reporting | Do the report's numbers equal the measurements, everywhere they appear? | Layer B |
 | Conclusions | Is every verdict, recommendation and warning justified by those numbers? | Layer B |
 | Consistency | Does the same behaviour give the same conclusions across generators, test modes and repeat runs? | Layers A and B |
@@ -152,6 +152,8 @@ Text and form:
 
 ### Layer A: real generators against a local server
 
+Built in phase 5 as part of Layer C (below), which adds the real collectors.
+
 A small server in the tests with scripted behaviour (fixed delay, concurrency limit, 503 "Request queue is full", stalled requests, a slow last response, HTTP/1.0 close). Its own request log is the truth.
 
 - Python, ab and vegeta each: counts and error kinds match the log; requests/s and percentiles within 10 to 20% using delays of 50 ms or more; keep-alive really reuses connections; timeouts and TLS verification behave as the form says.
@@ -186,37 +188,86 @@ All of F1 to F13 are reproduced by the simulator, F8 and F9 included (found earl
 
 To fix a fault: change the plugin, remove its entry from `KNOWN_FAULT_RULES` in `tests/report_rules.py` and its row in `test_known_faults.py`, then update the snapshots (`UPDATE_SNAPSHOTS=1`) and read the diff. Several snapshots record faulty text on purpose, so each fix shows there.
 
-While a rule is listed as a known fault, the scenario tests ignore it, so a second problem of the same kind would go unnoticed until the fault is fixed.
+While a rule is listed as a known fault, the scenario tests ignore it, so a second problem of the same kind would go unnoticed until the fault is fixed. Phase 4 narrows this to the (rule, scenario) pairs where each fault shows.
+
+## Why the order changed
+
+Phases 1 to 3 find faults only inside what someone thought of: hand-picked scenarios, checked against a simulator written from the same understanding as the plugin. The real generators, the SSH and Kubernetes collectors and metrics-server never run in CI. Until that changes, any fault outside the model is found by the user running the macro against a real API node, which is what this plan set out to end.
+
+So the work that finds faults without the user now comes before the fixes: generated scenarios, metamorphic relations, and the real stack in CI (Layer C, which takes in Layer A). Real runs against real API nodes are kept, but only to check that the simulator and Layer C still match reality, not as the way faults are found.
+
+## Generated scenarios
+
+The rules state general claims, so they can be checked on scenarios nobody wrote:
+
+- A seeded generator draws server, node, generator and form settings from the scenario axes (including combinations of behaviours), runs the macro in the simulator and applies `report_rules.check`.
+- About 50 draws on every push; several thousand nightly, with the seed printed so a failure can be repeated. A failing draw is shrunk to the smallest settings that still fail and added to `scenarios.py`.
+- Use `hypothesis` if its shrinking works with the simulator's run time; otherwise a plain seeded generator.
+
+## Metamorphic relations
+
+These need no known right answer, so they still catch faults where the simulator itself is wrong. Each is checked on generated scenarios:
+
+- More capacity never lowers the peak or the recommended concurrency.
+- Making every request slower never raises throughput.
+- Adding an idle second node does not change the verdict; adding a busy one is reported.
+- Failures added only above the peak do not change the peak.
+- The same server through python, vegeta and ab gives the same verdict (in phase 3 for chosen scenarios; extended to generated ones).
+- Moving the CPU sampling phase, or scaling throughput a few percent away from a threshold, does not change the verdict (likewise).
+
+## Layer C: the real stack in CI
+
+The collectors do not depend on what the server is, so no DSS API node is needed. This takes in Layer A.
+
+- **Test server.** A small HTTP server answering the API node's predict URL and response shape, with a scripted CPU cost per request (busy loop), a worker limit, and a queue that answers 503 "Request queue is full" when full; also Layer A's behaviours (stalls, a slow last response, HTTP/1.0 close). Its request log and its known CPU cost per request are the truth.
+- **SSH mode.** The test server in a container with `sshd`. The real `SSHCollector` reads the container's `/proc`.
+- **Kubernetes mode.** A `kind` cluster with metrics-server (`--kubelet-insecure-tls`), the test server as a Deployment with a CPU limit, and a ServiceAccount with the RBAC the docs ask for. The real `K8sCollector` reads `metrics.k8s.io`. This exercises the real reading timing behind the 0.7.43 to 0.7.49 bugs, and the RBAC calls.
+- **Generators.** The real python, ab and vegeta generators against both. CI installs `apache2-utils` and a pinned, checksummed vegeta release.
+- **Checks.** The same `report_rules.check`, with the truth taken from the server log and the CPU model, not from the simulator. Counts exact; requests/s and percentiles within 10 to 20% (delays of 50 ms or more); CPU within a margin set from the first runs (shared runners are noisy). Only verdicts that hold far from their thresholds: CPU-bound, not the limit, requests failed, queue full.
+- **Calibration.** Record the metrics-server reading times and windows seen in `kind`, and check that the simulator's constants (`K8S_SPAN_S`, `K8S_EVERY_S`, `K8S_PUBLISH_DELAY_S`) cover them. Save real ab and vegeta output as fixtures and check that the simulator's fakes produce the same shape.
+- **Where it runs.** A separate workflow on push to `main` and nightly, so pull requests stay fast.
+- **First step: a spike.** Before building the rest, a workflow that only starts `kind` and metrics-server and reads one pod's CPU, run several times on GitHub Actions to see whether it is reliable and how long metrics-server takes to publish a first reading. It cannot be tried locally: Docker is not installed on the development machine. If it is not reliable, Kubernetes mode stays simulated and phase 8 carries that risk.
+
+Not covered by Layer C: how the report looks in DSS, the DSS API node's own queueing and threading, and environments unlike anything modelled (proxies, other metrics-server versions).
+
+## Structured verdict
+
+The rules find claims by their wording, so rewording a sentence can silently switch a rule off, and snapshot diffs then need a person to read them. As part of the phase 6 fixes, `benchmark_report.py` works out a small verdict first (peak, recommended concurrency, safe ceiling, flags such as `unusable`, `node_not_limit`, `generator_saturated`, `cpu_at_limit`), writes it to the macro log, and builds the text from it. The rules then check the verdict against the truth, and separately that the text states the verdict. Snapshots stay, as a check on the wording only.
 
 ## Phases
 
 | Phase | Content | Done when |
 |---|---|---|
-| 1 | Setup, CI, form and docs checks | CI green on the current tests |
-| 2 | Simulator, structure matrix, rules, past bugs | The new tests fail on the commit before each fix in the past-bugs table |
-| 3 | Behaviour and node scenarios, snapshots, stability, cross-generator | F1 to F13 each caught by a rule |
-| 4 | Fix F1 to F13, release 0.7.51 | No expected failures left |
-| 5 | Layer A | Three generators checked against the server log |
-| 6 | Capture and replay of real runs; manual release checklist | One real SSH and one Kubernetes run replayed |
+| 1 | Setup, CI, form and docs checks | CI green on the current tests (done) |
+| 2 | Simulator, structure matrix, rules, past bugs | The new tests fail on the commit before each fix in the past-bugs table (done) |
+| 3 | Behaviour and node scenarios, snapshots, stability, cross-generator | F1 to F13 each caught by a rule (done) |
+| 4 | Known faults hidden per (rule, scenario), not per rule; generated scenarios; metamorphic relations | Every rule active wherever no known fault applies; nightly sweep running; new faults added to the faults table |
+| 5 | Layer C: spike, then test server, SSH container, `kind` cluster, real generators, calibration | Three generators and both collectors checked against the server log in CI; simulator constants cover what `kind` showed |
+| 6 | Structured verdict; fix what the report concludes (F1, F2, F3, F7, F11, F12); release | Those expected failures gone; rules check the verdict |
+| 7 | Fix the rest (F4 to F6, F8 to F10, F13, and anything phases 4 and 5 found); capture block in the macro log; release | No expected failures left |
+| 8 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | A mismatch is treated as a fault in the simulator or Layer C, and fixed there |
 
 Until a fault is fixed, its test is `xfail(strict=True)`, so CI stays green and a fix cannot go unnoticed.
 
-Phase 6 needs a bundle change: the macro writes step results and CPU readings to its log as one JSON block. It also calibrates the simulator against real metrics-server timing. Remove host names, IPs, pod names and keys before committing a capture: the repository is on GitHub.
+F8 (vegeta drain) is fixed after phase 5, because the fix depends on how real vegeta ends a run. The fixes are split into two releases so that each real-run check covers fewer changes.
+
+The capture block (phase 7) is a bundle change: the macro writes step results, CPU readings and the verdict to its log as one JSON block, which phase 8 compares with the simulator. Remove host names, IPs, pod names and keys before committing a capture: the repository is on GitHub.
 
 ## What stays manual
 
 - How the form and report look in DSS.
-- That SSH, Kubernetes RBAC and metrics-server work in a real environment.
-- Whether the simulator still matches reality. Repeat a real run when DSS, metrics-server or a generator version changes.
+- How the DSS API node itself behaves under load (its queue and threads): Layer C uses a test server.
+- Environments unlike anything modelled. A real run per release, and when DSS, metrics-server or a generator version changes (phase 8).
 
 ## Decisions (agreed 2026-12-11)
 
 | Question | Decision |
 |---|---|
-| Fix the faults found within this work? | Yes, phase 4, as its own release |
+| Fix the faults found within this work? | Yes, phases 6 and 7, as their own releases |
+| Order of the remaining work | Checks that find faults without a real API node (phases 4 and 5) come before the fixes; real runs only calibrate |
 | What the report says when requests fail (F1) | When no ramp step has at least 99% successful requests: no peak or recommendation, only a "results not usable" box with the error kinds. The same box for a single run with over 1% failures in closed loop |
 | Several nodes (F2) | Judge saturation by the busiest node, as ramp steps already do |
-| Add the capture block to the bundle (phase 6)? | Yes |
+| Add the capture block to the bundle (phase 7)? | Yes |
 
 ## Working rules
 
