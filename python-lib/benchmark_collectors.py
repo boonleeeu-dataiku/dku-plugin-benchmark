@@ -656,6 +656,18 @@ def without_pauses(samples, pauses, lag_s):
     return [x for x in samples if not any(start < x["t"] <= end + lag_s for start, end in pauses)]
 
 
+def main_run_gaps(samples, t_start, t_end, pauses, lag_s, min_keep=2):
+    """The intervals whose readings are left out of the main run's figures: the pauses between repeats and the start
+    of the run, whose first reading mostly covers what happened before it (often the last ramp step). The start is
+    kept when leaving it out would leave fewer than min_keep readings for every node."""
+    gaps = list(pauses) + [(t_start - 0.001, t_start)]
+    per_node = {}
+    for x in without_pauses(samples, gaps, lag_s):
+        if t_start <= x["t"] <= t_end:
+            per_node[x["node"]] = per_node.get(x["node"], 0) + 1
+    return gaps if max(per_node.values(), default=0) >= min_keep else list(pauses)
+
+
 def step_node_cpu(samples, t_start, t_end):
     """Measured node CPU during one ramp step: dict(avg, peak, samples) or None. With several nodes, the busiest
     node's average is reported. samples: collector samples (t, node, cpu_pct)."""

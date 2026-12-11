@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.7.42
+- SSH test mode: the main run's node CPU and memory figures leave out the first second of the run. That reading mostly covers the time before it, so after a ramp the peak CPU could show the last ramp step (for example 87% on a run that stayed under 20%). It is kept when the run is too short to spare it.
+
 ## 0.7.41
 - Repeated open-loop summary: failure rates that round to the same value are shown once ("1.1%", not "1.1% to 1.1%").
 - SSH test mode with "Repeat main run": the main run's node CPU and memory figures no longer include the idle 5 s pauses between repeats, which understated the average CPU (for example 90% instead of about 100%). The time-series chart still shows the whole test. Kubernetes readings are unchanged, because each one averages a window longer than a pause.

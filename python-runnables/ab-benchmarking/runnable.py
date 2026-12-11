@@ -370,11 +370,13 @@ class MyRunnable(Runnable):
                 logger.info("Generator CPU (ab): %.0f%% of one core, generator_bound=%s",
                             ab_gen['generator_cpu_pct'], ab_gen['generator_bound'])
 
-        # Node CPU readings for the main run, without the idle pauses between repeats. Only SSH: a Kubernetes reading
-        # averages a window longer than a pause, so dropping readings would not remove the idle time from it.
-        if self.config.get('collector') != 'ssh':
-            pauses = []
-        main_samples = bc.without_pauses([x for col in collectors for x in col.samples], pauses, SSH_READING_SPAN_S)
+        # Node CPU readings for the main run, without those covering time outside it: the pauses between repeats and the
+        # first reading, which mostly shows what came before. Only SSH: a Kubernetes reading averages a window far longer
+        # than either (its start-of-run readings are dropped separately).
+        all_samples = [x for col in collectors for x in col.samples]
+        pauses = (bc.main_run_gaps(all_samples, ab_start, ab_end, pauses, SSH_READING_SPAN_S)
+                  if self.config.get('collector') == 'ssh' else [])
+        main_samples = bc.without_pauses(all_samples, pauses, SSH_READING_SPAN_S)
 
         # Black-box inference and capacity summary
         cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
@@ -714,7 +716,7 @@ class MyRunnable(Runnable):
         if samples:
             df = pd.DataFrame(samples)
             window = df[(df.t >= ab_start) & (df.t <= ab_end)]
-            for start, end in pauses:   # idle gaps between repeated main runs are not part of the run
+            for start, end in pauses:   # the start of the run and the idle gaps between repeated main runs are not part of the run
                 window = window[~((window.t > start) & (window.t <= end + SSH_READING_SPAN_S))]
             readings = int(window.groupby('node').size().max()) if not window.empty else 0
             in_run = readings >= 2   # one reading averages a window longer than a short run, so it is not usable
@@ -754,8 +756,13 @@ class MyRunnable(Runnable):
                         notes.append("Each reading averages usage over metrics-server's window (about 15 s), so a reading near the "
                                      "start of the run includes idle time before it and the average can be understated; the peak "
                                      "is the better figure.")
-                if pauses:
-                    notes.append("Average, peak and Samples leave out the idle pauses between the repeated runs.")
+                left_out = []
+                if any(start < ab_start for start, _ in pauses):
+                    left_out.append("the first second of the run (its reading mostly shows the time before it)")
+                if any(start >= ab_start for start, _ in pauses):
+                    left_out.append("the idle pauses between the repeated runs")
+                if left_out:
+                    notes.append("Average, peak and Samples leave out %s." % " and ".join(left_out))
                 for n in notes:
                     html += "<p><i>%s</i></p>" % n
             if in_run or ramp:   # a chart with no reading in the run (and no ramp steps) would be empty

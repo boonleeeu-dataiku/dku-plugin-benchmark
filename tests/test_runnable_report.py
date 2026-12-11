@@ -211,3 +211,18 @@ def test_main_run_cpu_leaves_out_the_pauses_between_repeats():
     with_pauses_out = r._utilization_html(*args, parts=True, pauses=pauses)["main"]
     assert "<td>100.0</td>" in with_pauses_out and "leave out the idle pauses" in with_pauses_out
     assert "<td>92.3</td>" in r._utilization_html(*args, parts=True)["main"]
+
+
+def test_main_run_cpu_leaves_out_the_reading_left_over_from_the_ramp():
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": "ssh", "load_generator": "vegeta"}
+    col = types.SimpleNamespace(errors=[], cores=2.0, samples=[
+        {"t": float(t), "node": "h", "cpu_pct": 87.0 if t <= 11 else 5.0, "mem_used_mb": 100.0, "mem_total_mb": 1000.0}
+        for t in range(1, 41)])
+    gaps = bc.main_run_gaps(col.samples, 10.5, 40.0, [], 1.2)
+    html = r._utilization_html(bc, [col], None, None, None, None, 2.0, 10.5, 40.0, 32, 4, False, 4, 0, False,
+                               parts=True, pauses=gaps)["main"]
+    assert "<td>5.0</td>" in html and "<td>87.0</td>" not in html
+    assert "first second of the run" in html and "idle pauses" not in html
+    # too few readings to spare one: keep them all
+    assert bc.main_run_gaps(col.samples, 10.5, 12.5, [], 1.2) == []
