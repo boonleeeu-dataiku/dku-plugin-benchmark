@@ -49,6 +49,15 @@ def test_repeated_main_run(macro, mode, ramp):
     assert _problems_by_seed(macro, config("vegeta", mode, ramp, repeat_runs=3), seeds=_seeds(mode)) == {}
 
 
+# a large run takes seconds to process, while the node is idle: that time is not part of the load
+@pytest.mark.parametrize("ramp", [True, False])
+@pytest.mark.parametrize("generator,repeats", [("vegeta", 3), ("vegeta", 1), ("python", 1)])
+@pytest.mark.parametrize("mode", ["ssh", "kubernetes"])
+def test_time_spent_processing_results_is_not_counted_as_load(macro, mode, generator, repeats, ramp):
+    cfg = config(generator, mode, ramp, repeat_runs=repeats, num_requests=7200)
+    assert _problems_by_seed(macro, cfg, Server(processing_s=8.0)) == {}
+
+
 @pytest.mark.parametrize("rate", [60, 130])   # below and above the server's capacity of 100 requests/s
 @pytest.mark.parametrize("ramp", [True, False])
 @pytest.mark.parametrize("mode", MODES)

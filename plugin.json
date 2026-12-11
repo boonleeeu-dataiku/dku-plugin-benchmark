@@ -1,6 +1,6 @@
 {
     "id": "benchmark",
-    "version": "0.7.49",
+    "version": "0.7.50",
     "meta": {
         "label": "Benchmark",
         "description": "Measure how much concurrency, throughput and response time a Dataiku API endpoint can handle, using a built-in Python load generator, Apache Bench or vegeta.",

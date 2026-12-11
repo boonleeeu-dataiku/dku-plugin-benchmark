@@ -522,3 +522,14 @@ def test_log_latency_axis_has_readable_labels(low, high):
     labels = [t.get_text() for t in ax.get_yticklabels() if t.get_text() and bottom <= t.get_position()[1] <= top]
     plt.close(fig)
     assert len(labels) >= 3 and not any("$" in x for x in labels)
+
+
+def test_single_run_summary_gives_the_measured_node_cpu():
+    main = {"rps": 100.0, "p50": 1.0, "p95": 2.0, "p99": 3.0, "failed": 0, "total": 100}
+    def text(cpu):
+        return " ".join(t for _, t in br.single_run_lines(main, node_cpu=cpu))
+    assert "about <b>63%</b> on average, peak 65%" in text({"avg": 62.9, "peak": 65.0, "nodes": 1})
+    assert "saturated" in text({"avg": 95.0, "peak": 99.0, "nodes": 1})
+    assert "on average" not in text({"avg": 95.0, "peak": 99.0, "nodes": 1})
+    assert "API node CPU" not in text({"avg": 50.0, "peak": 99.0, "nodes": 2})   # an average over nodes hides the busy one
+    assert "API node CPU" not in text(None)

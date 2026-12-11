@@ -199,12 +199,14 @@ def run_load(url, body, n, concurrency, api_key=None, timeout_s=60, keep_alive=F
         records, wall, lags, window = loop.run_until_complete(
             _run(url, body, int(n), concurrency, api_key, timeout_s, keep_alive, duration_s, verify_ssl, abort,
                  min_duration_s))
+        load_end = time.time()   # processing the results below takes seconds for a large run
     finally:
         loop.close()
     # process_time covers all threads of this process (a background collector adds a little).
     gen = generator_load(time.process_time() - cpu0, time.perf_counter() - t0, 1.0,
                          percentile(lags, 99) if lags else None)
     out = summarize(records, wall, "closed", concurrency=int(concurrency), gen_load=gen)
+    out["load_end"] = load_end
     if window and window[1] > 0:
         out["rps"] = window[0] / float(window[1])
     return out
@@ -347,6 +349,7 @@ def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60,
     cpu0, t0 = _children_cpu_s(), time.perf_counter()
     subprocess.run(attack + ["-output=" + result_path], input=("POST %s\n" % url).encode("utf-8"),
                    check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    load_end = time.time()   # decoding and parsing the results below takes seconds for a large run
     cpu1 = _children_cpu_s()
     cpu_s = (cpu1 - cpu0) if (cpu0 is not None and cpu1 is not None) else None
     attack_wall = time.perf_counter() - t0
@@ -354,5 +357,7 @@ def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60,
                          check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode("utf-8")
     records, wall = parse_vegeta_json(out)
     gen = generator_load(cpu_s, attack_wall, float(os.cpu_count() or 1)) if cpu_s is not None else None
-    return summarize(records, wall, "open" if rate else "closed", concurrency=None if rate else int(concurrency),
-                     target_rate=rate, generator="vegeta", gen_load=gen)
+    out = summarize(records, wall, "open" if rate else "closed", concurrency=None if rate else int(concurrency),
+                    target_rate=rate, generator="vegeta", gen_load=gen)
+    out["load_end"] = load_end
+    return out

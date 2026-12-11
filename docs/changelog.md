@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 0.7.50
+- SSH and Kubernetes: node CPU and memory figures for the main run and the ramp steps no longer count the time the load generator spends processing its results after the load ends. The node is idle then, which understated the average after large runs (for example 63% instead of about 65% at 2000 requests/s).
+- Without the ramp, the summary gives the measured node CPU (one host or pod; at 90% or more it keeps the saturation warning instead).
+
 ## 0.7.49
 - Kubernetes: the note about ramp steps with few CPU readings no longer suggests a 60 s step when the steps already last that long. It suggests 90 s, and only for shorter steps.
 - The pod CPU limit warning no longer ends "even though the average CPU looks moderate": it appears only when the average is 90% or more.

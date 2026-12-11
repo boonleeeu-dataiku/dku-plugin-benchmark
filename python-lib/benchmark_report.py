@@ -437,6 +437,9 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
         lines.append(("warn", "<b>The API node was saturated.</b> Its CPU averaged %.0f%% (peak %.0f%%) during this run, "
                               "so it was close to out of CPU. That does not mean this rate is the node's maximum: past its "
                               "peak, throughput can drop. Run the concurrency ramp to find the peak." % (node_cpu["avg"], node_cpu.get("peak") or node_cpu["avg"])))
+    elif node_cpu and node_cpu.get("avg") is not None and node_cpu.get("nodes") == 1:
+        lines.append(("info", "API node CPU during this run (measured): about <b>%.0f%%</b> on average, peak %.0f%%."
+                      % (node_cpu["avg"], node_cpu.get("peak") or node_cpu["avg"])))
     if target_ms:
         key = "p%d" % target_percentile
         value = main.get(key)

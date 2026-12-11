@@ -62,17 +62,20 @@ class Server(object):
     generator_cpu      share of its CPU budget the load generator uses
     collector_errors   warnings the collector collected without failing
     metrics_every      (min, max) seconds between metrics-server readings, when it is slower than usual
+    processing_s       how long the generator takes to process its results after the load ends (the node is idle)
     """
 
     def __init__(self, capacity=100.0, knee=4, full_cpu=99.0, failures=None, failing=None, rps_at=None, cpu_at=None,
                  error=503, error_body='{"message": "Request queue is full"}', tail=None, straggler_s=0.0,
-                 nodes=(1.0,), cpu_limit=True, generator_cpu=GEN_CPU_SHARE, collector_errors=(), metrics_every=None):
+                 nodes=(1.0,), cpu_limit=True, generator_cpu=GEN_CPU_SHARE, collector_errors=(), metrics_every=None,
+                 processing_s=0.0):
         self.capacity, self.knee, self.full_cpu = float(capacity), knee, full_cpu
         self.failures, self.failing, self.error, self.error_body = failures, failing, error, error_body
         self.rps_at, self.cpu_at, self.tail, self.straggler_s = rps_at or {}, cpu_at or {}, tail, straggler_s
         self.nodes, self.cpu_limit, self.generator_cpu = nodes, cpu_limit, generator_cpu
         self.collector_errors = list(collector_errors)
         self.metrics_every = metrics_every or K8S_EVERY_S
+        self.processing_s = processing_s
 
     def rps(self, concurrency):
         if concurrency in self.rps_at:
@@ -204,6 +207,7 @@ class World(object):
             self._attack = (start, records, wall)
             self._cpu_time += wall * self.server.generator_cpu * 7   # vegeta's budget is all 8 cores, not one
             return subprocess.CompletedProcess(args, 0, b"", b"")
+        self.now += self.server.processing_s
         return subprocess.CompletedProcess(args, 0, self._vegeta_json().encode(), b"")
 
     def _vegeta_json(self):
@@ -321,6 +325,14 @@ def run_macro(monkeypatch, tmp_path, caplog, cfg, server=None, seed=0):
     monkeypatch.setattr("time.sleep", world.sleep)
     monkeypatch.setattr(lg, "time", clock)
     monkeypatch.setattr(lg, "_run", world.python_run)
+    summarize = lg.summarize
+
+    def slow_summarize(records, wall, mode, **kwargs):
+        if kwargs.get("generator", "python") == "python":   # vegeta's processing time passes in 'encode'
+            world.sleep(world.server.processing_s)
+        return summarize(records, wall, mode, **kwargs)
+
+    monkeypatch.setattr(lg, "summarize", slow_summarize)
     monkeypatch.setattr(lg, "subprocess", types.SimpleNamespace(run=world.subprocess_run, PIPE=subprocess.PIPE))
     monkeypatch.setattr(lg, "_children_cpu_s", lambda: world._cpu_time)
     monkeypatch.setattr(lg, "find_vegeta", lambda path=None: "vegeta")

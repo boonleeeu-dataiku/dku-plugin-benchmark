@@ -258,7 +258,8 @@ class MyRunnable(Runnable):
             check_collectors()
             t_start = time.time() - t0
             step = ramp_step_inner(c, seconds)
-            step['t_start'], step['t_end'] = t_start, time.time() - t0
+            end = step.pop('load_end', None)   # not after the results were processed: the node is idle by then
+            step['t_start'], step['t_end'] = t_start, (end or time.time()) - t0
             check_collectors()   # a step cut short by a failed collector is discarded with the run
             return step
 
@@ -269,7 +270,7 @@ class MyRunnable(Runnable):
                 return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed'], 'total': r['total'],
                         'p50': r['percentiles_ms'][50], 'p95': r['percentiles_ms'][95], 'p99': r['percentiles_ms'][99],
                         'gen_cpu_pct': r['generator_cpu_pct'], 'gen_bound': r['generator_bound'],
-                        'errors': r.get('errors'), 'error_samples': r.get('error_samples')}
+                        'errors': r.get('errors'), 'error_samples': r.get('error_samples'), 'load_end': r.get('load_end')}
             text, gen = lg.run_ab(build_ab_args(0, c, duration=seconds))
             step = bc.parse_ab_text(text)
             step.update(bc.parse_ab_details(text))
@@ -314,7 +315,7 @@ class MyRunnable(Runnable):
             if use_python:
                 for i in range(repeats):
                     if i:
-                        pause_start = time.time() - t0
+                        pause_start = (runs[-1].get('load_end') or time.time()) - t0
                         time.sleep(REPEAT_PAUSE_S)
                         pauses.append((pause_start, time.time() - t0))
                     runs.append(run_generator(num_requests, concurrency, target_rate,
@@ -327,7 +328,7 @@ class MyRunnable(Runnable):
             else:
                 text_output, ab_gen = lg.run_ab(ab_args)
         finally:
-            ab_end = time.time() - t0
+            ab_end = ((runs[-1].get('load_end') if runs else None) or time.time()) - t0
             # metrics-server publishes a reading up to about 15 s after the window it covers, so keep collecting a little
             # longer for Kubernetes or the last window of the run is never seen
             if not abort.is_set():
@@ -490,7 +491,8 @@ class MyRunnable(Runnable):
             skip = bc.K8S_METRICS_WINDOW_S if self.config.get('collector') == 'kubernetes' else 0.0
             cpu = [x['cpu_pct'] for x in bc.readings_in_run(main_samples, ab_start, ab_end, skip)[0]]
             if len(cpu) >= 2:   # one reading is not representative of a short run (same rule as the utilization table)
-                node_cpu = {"avg": sum(cpu) / len(cpu), "peak": max(cpu)}
+                node_cpu = {"avg": sum(cpu) / len(cpu), "peak": max(cpu),
+                            "nodes": len(set(x['node'] for x in main_samples))}
             lines = br.single_run_lines(main, target_ms, target_pct, concurrency, bool(target_rate), target_rate, repeat,
                                         node_cpu)
             summary_html = br.single_run_summary_html(lines)
