@@ -376,6 +376,8 @@ class MyRunnable(Runnable):
             scat.set_xlabel('Requests ranked from fastest to slowest (% of all requests)'); scat.set_ylabel('Response time (ms)')
             scat.set_title('How long each request took, fastest to slowest'); scat.set_yscale('log')
             scat.set_ylabel('Response time (ms, log scale)')
+            import benchmark_report as br
+            br.label_ms_log_axis(scat)
             fig = scat.get_figure()
             buf = io.BytesIO()
             fig.savefig(buf, format='png')
@@ -721,6 +723,8 @@ class MyRunnable(Runnable):
             ax.set_xlabel('Requests ranked from fastest to slowest (% of all requests)'); ax.set_ylabel('Response time (ms)')
             ax.set_title('How long each request took, fastest to slowest'); ax.set_yscale('log')
             ax.set_ylabel('Response time (ms, log scale)')
+            import benchmark_report as br
+            br.label_ms_log_axis(ax)
             buf = io.BytesIO()
             fig.savefig(buf, format='png'); plt.close(fig)
             data_uri = base64.b64encode(buf.getvalue()).decode('ascii')
@@ -878,7 +882,7 @@ class MyRunnable(Runnable):
             html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
             html += br.ramp_failures_html(ramp)
             if self.config.get('collector') == 'kubernetes':
-                html += br.ramp_cpu_lag_note_html(ramp)
+                html += br.ramp_cpu_lag_note_html(ramp, ramp_step_seconds(self.config))
                 html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],
                                                  ramp_step_seconds(self.config))
             if ramp_stop:

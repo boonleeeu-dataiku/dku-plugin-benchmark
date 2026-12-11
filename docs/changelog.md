@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 0.7.49
+- Kubernetes: the note about ramp steps with few CPU readings no longer suggests a 60 s step when the steps already last that long. It suggests 90 s, and only for shorter steps.
+- The pod CPU limit warning no longer ends "even though the average CPU looks moderate": it appears only when the average is 90% or more.
+- Response time charts (log scale) label millisecond values on the axis instead of powers of ten only.
+
 ## 0.7.48
 - Kubernetes: the note about start-of-run readings left out of the main run says they cover the end of the ramp when the ramp ran, not idle time.
 

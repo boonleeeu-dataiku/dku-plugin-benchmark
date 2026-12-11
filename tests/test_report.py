@@ -1,6 +1,8 @@
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python-lib"))
 import benchmark_collectors as bc  # noqa: E402
 import benchmark_report as br  # noqa: E402
@@ -328,8 +330,8 @@ def test_ramp_table_shows_cpu_readings_and_lag_note():
         s["node_cpu_avg"], s["node_cpu_peak"], s["node_cpu_samples"] = 50.0, 60.0, n
     assert "CPU readings" in br.ramp_table_html(ramp)
     assert "CPU readings" not in br.ramp_table_html([dict(s) for s in RUN2P[:3]])
-    h = br.ramp_cpu_lag_note_html(ramp)
-    assert "previous 15 s" in h and "steps at concurrency 1, 2" in h and "60 s" in h
+    h = br.ramp_cpu_lag_note_html(ramp, 45)
+    assert "previous 15 s" in h and "steps at concurrency 1, 2" in h and "90 s" in h
     assert "Fewer than" not in br.ramp_cpu_lag_note_html(
         [dict(s, node_cpu_avg=1.0, node_cpu_samples=4) for s in ramp])
     assert br.ramp_cpu_lag_note_html([dict(s) for s in RUN2P[:3]]) == ""
@@ -499,3 +501,24 @@ def test_ramp_cpu_note_mentions_lagging_only_when_a_step_is_lagging():
     clean = br.ramp_cpu_lag_note_html([step])
     assert "lagging" not in clean and "only readings taken" in clean
     assert "lagging" in br.ramp_cpu_lag_note_html([step, dict(step, concurrency=16, node_cpu_settled=False)])
+
+
+def test_ramp_lag_note_suggests_only_a_longer_step_than_used():
+    thin = [dict(RUN2P[0], node_cpu_avg=50.0, node_cpu_samples=2)]
+    assert "of 90 s gives more" in br.ramp_cpu_lag_note_html(thin, 60)
+    longer = br.ramp_cpu_lag_note_html(thin, 90)
+    assert "Fewer than 3" in longer and "gives more" not in longer
+
+
+@pytest.mark.parametrize("low, high", [(1.4, 90), (1.4, 1.9), (3, 8), (12, 4000)])
+def test_log_latency_axis_has_readable_labels(low, high):
+    plt = pytest.importorskip("matplotlib.pyplot")
+    fig, ax = plt.subplots()
+    ax.plot([1, 2], [low, high])
+    ax.set_yscale("log")
+    br.label_ms_log_axis(ax)
+    fig.canvas.draw()
+    bottom, top = ax.get_ylim()
+    labels = [t.get_text() for t in ax.get_yticklabels() if t.get_text() and bottom <= t.get_position()[1] <= top]
+    plt.close(fig)
+    assert len(labels) >= 3 and not any("$" in x for x in labels)

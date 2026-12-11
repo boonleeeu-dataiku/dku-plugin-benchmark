@@ -294,7 +294,7 @@ def _capacity_lines(cap, inf=None, ctx=None):
         lines.append(("warn", "<b>The pod is at its CPU limit</b> (about %.0f%% of it at %s concurrent requests). Kubernetes enforces a "
                               "CPU limit by pausing the container's threads for the rest of each 100 ms period once its "
                               "quota is used (throttling), which adds delays of up to about 100 ms to some requests: expect a "
-                              "group of slow requests at p90 and above, even though the average CPU looks moderate. Raise "
+                              "group of slow requests at p90 and above. Raise "
                               "the pod's CPU limit, or keep concurrency lower. To confirm, read <code>nr_throttled</code> and "
                               "<code>throttled_usec</code> in <code>/sys/fs/cgroup/cpu.stat</code> inside the pod during "
                               "the run." % (hot["avg"], ", ".join(str(c) for c in hot_c))))
@@ -559,7 +559,26 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
             + port_note)
 
 
-def ramp_cpu_lag_note_html(ramp, min_readings=3):
+# Ramp step long enough for three readings: 75 s after the 15 s window, one reading at most every 20 s or so.
+K8S_STEP_FOR_MORE_READINGS_S = 90
+
+
+def label_ms_log_axis(ax):
+    """Log response-time axis: label plain millisecond values. The default labels powers of ten only, which often
+    leaves a single "10^1" on the whole axis. Call after plotting."""
+    from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator, NullFormatter
+    low, high = ax.get_ylim()
+    for steps in ((1, 2, 5), (1, 1.5, 2, 3, 5, 7)):
+        ticks = [m * 10.0 ** e for e in range(-3, 8) for m in steps if low <= m * 10.0 ** e <= high]
+        if len(ticks) >= 3:
+            break
+    # A range too narrow for those (for example 1.4 to 1.9 ms) gets evenly spaced values
+    ax.yaxis.set_major_locator(FixedLocator(ticks) if len(ticks) >= 3 else MaxNLocator(5))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: "%g" % value))
+    ax.yaxis.set_minor_formatter(NullFormatter())
+
+
+def ramp_cpu_lag_note_html(ramp, step_seconds=None, min_readings=3):
     """Kubernetes only: a step's CPU figure lags the load, and steps with few readings are the least reliable."""
     steps = [s for s in ramp if s.get("node_cpu_avg") is not None]
     if not steps:
@@ -573,10 +592,12 @@ def ramp_cpu_lag_note_html(ramp, min_readings=3):
                  "the load before it: do not read them as the CPU at that concurrency. The other figures use only readings "
                  "from within their own step.")
     if thin:
-        text += (" Fewer than %d readings in the step%s at concurrency %s, so treat %s as approximate; a longer "
-                 "<b>Ramp step duration</b> (60 s) gives more." % (min_readings, "" if len(thin) == 1 else "s",
-                                                                    ", ".join(str(c) for c in thin),
-                                                                    "it" if len(thin) == 1 else "them"))
+        text += " Fewer than %d readings in the step%s at concurrency %s, so treat %s as approximate" % (
+            min_readings, "" if len(thin) == 1 else "s", ", ".join(str(c) for c in thin),
+            "it" if len(thin) == 1 else "them")
+        if step_seconds and step_seconds < K8S_STEP_FOR_MORE_READINGS_S:
+            text += "; a <b>Ramp step duration</b> of %d s gives more" % K8S_STEP_FOR_MORE_READINGS_S
+        text += "."
     return text + "</i></p>"
 
 
@@ -749,6 +770,7 @@ def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95):
     ax2.set_xticks(xs)
     ax2.set_xticklabels([str(x) for x in xs])
     ax2.minorticks_off()
+    label_ms_log_axis(ax2)
     if cap and cap.get("degraded_at"):
         d = cap["degraded_at"]["concurrency"]
         safe = cap["max_safe"]["concurrency"] if cap.get("max_safe") else d / 1.5

@@ -65,6 +65,9 @@ Found while writing this plan. The new tests must catch each one.
 | 0.7.46 | Notes warned about idle or earlier-load readings when none were used | Kubernetes, long steps and run |
 | 0.7.47 | Main-run average CPU included the pauses between repeats | Kubernetes, vegeta, repeats > 1 |
 | 0.7.48 | Note said a left-out reading "mostly shows idle" when it covered the ramp | Kubernetes, ramp on |
+| 0.7.49 | Note suggested a 60 s ramp step when the steps already lasted 60 s | Kubernetes, 60 s steps |
+| 0.7.49 | CPU limit warning said the average CPU "looks moderate" beside 100% | Kubernetes, pod at its limit |
+| 0.7.49 | Response time chart axis labelled only 10 ms | latencies mostly within one power of ten |
 
 ## Design
 
@@ -162,7 +165,7 @@ The rules find claims by their wording, so rewording a sentence can silently swi
 | 1 | Setup, CI, form and docs checks | CI green on the current tests |
 | 2 | Simulator, structure matrix, rules, past bugs | The new tests fail on the commit before each fix in the past-bugs table |
 | 3 | Behaviour and node scenarios, snapshots, stability, cross-generator | F1 to F10 each caught by a rule |
-| 4 | Fix F1 to F10, release 0.7.49 | No expected failures left |
+| 4 | Fix F1 to F10, release 0.7.50 | No expected failures left |
 | 5 | Layer A | Three generators checked against the server log |
 | 6 | Capture and replay of real runs; manual release checklist | One real SSH and one Kubernetes run replayed |
 
