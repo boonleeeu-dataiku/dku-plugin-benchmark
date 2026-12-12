@@ -96,3 +96,13 @@ def test_inconclusive_run_keeps_the_section_warnings_out_of_the_summary():
     v = _verdict(ramp, "errors", py_result=_py_result(p50=2.0, p95=1500.0, p99=2500.0))
     assert v["kind"] == "inconclusive"
     assert {f["code"]: f["where"] for f in v["findings"]}["RAMP_STEP_FAILED"] == ["ramp"]
+
+
+def test_the_main_run_adds_its_place_to_the_summary_finding():
+    ab = ("Complete requests:      100\nFailed requests:        4\nRequests per second:    25.00 [#/sec] (mean)\n"
+          "Time per request:       4.000 [ms] (mean)\n")
+    v = bv.decide(bv.evidence(generator="ab", ab_text=ab, concurrency=8, main_rps=25.0))
+    found = {f["code"]: f for f in v["findings"]}
+    assert found["MAIN_FAILURES"]["where"] == ["summary", "main"]
+    assert found["MAIN_FAILURES"]["data"]["variant"] == "closed_loop" and found["MAIN_FAILURES"]["data"]["non_2xx"] == 0
+    assert found["NO_PEAK_SINGLE_RUN"]["where"] == ["summary", "main"]

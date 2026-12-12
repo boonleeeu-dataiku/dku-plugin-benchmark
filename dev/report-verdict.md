@@ -1,6 +1,6 @@
 # Report verdict: decide, then render
 
-Status: **step 1 done** (2026-12-12; see "Step 1 as built"), steps 2 to 6 to do. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not released: [docs/design.md](../docs/design.md) describes the plugin as it is.
+Status: **steps 1 and 2 done** (2026-12-12; see "Step 1 as built" and "Step 2 as built"), steps 3 to 6 to do. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not released: [docs/design.md](../docs/design.md) describes the plugin as it is.
 
 This is a design record for developers. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. When the work is done, set the status to done and add a short description of the result to `docs/design.md`.
 
@@ -178,6 +178,20 @@ Commits `9f6adaa` to `cf2ccbd`. After each one the refactor corpus was identical
   - `numbers` has the ramp levels, the main run, node CPU and the inference, but not the busiest node (F2, step 5).
   - The repeat and open-loop findings carry the run dicts, not the printed fields. Step 3 flattens them for `MESSAGES`.
 
+## Step 2 as built (2026-12-12)
+
+Commits `f976ae5` to `0770d3f`, one per moved function. After each one the refactor corpus was identical and the tests passed with the snapshots unchanged. Each moved function was also compared with its version at `09d5bbc` on made-up inputs, and the path `run()` takes (`evidence()`, `decide()`, then the renderer) with the renderer that makes its own findings.
+
+- **Where the findings are made.** `decide()` adds `section_findings()` to the summary's findings through `add_places()`: a code the summary already has gains the section's place and any values it did not have (the summary's values and severity win); any other is appended. Each group has its own function (`ramp_failure_findings`, `main_run_findings`, `utilization_findings` and so on). The renderers take `findings` as an optional last argument and call that function when it is not given, as in step 1.
+- **Places.** `main`, `ramp` and `warnings`. `timeline` has no finding. `NO_PEAK_SINGLE_RUN` is `summary` and `main`. `QUEUE_FULL` keeps the summary's `levels` and adds `ramp_levels`.
+- **`SUPPRESSES`.** `MAIN_FAILURES`, `GENERATOR_NEAR_SATURATION` and `RAMP_STEP_FAILED` are out of the `CONNECTION_DELAYS` row (`SECTION_KEPT_CODES`). For an inconclusive run `decide()` empties their places before the sections add theirs, and drops a finding with no place.
+- **`evidence()`** also returns the readings and what the sections need (collector errors and detected cores, `by_requests`, the main run's p50 and generator CPU, `new_conn`, ab's own CPU and keep-alive counts). The utilization table's selection is now `table_readings()` and `steady_readings()` in the verdict, still separate from the summary's (F9). `estimate_rps`, `requests_for_run` and the ramp estimate moved there too.
+- **Sentences.** The inline notes of `runnable.py` are now renderers in `benchmark_report.py`. Still in `runnable.py`: descriptive text, and the two conditions-table cells (`_connections_text`, `_generator_usage_text`), which decide from the raw numbers as before. They should follow the verdict (see "Where each code comes from").
+- **Part of another code.** The "stalled steps were not counted" sentence is data of `RAMP_STOPPED` (`stalled_not_counted`), not a `ramp` place of `STALLED_STEPS`: it is shown even when `GENERATOR_LIMITED` removes that finding.
+- **Constants added:** `AB_REUSED_MIN_FRACTION` and `K8S_STEP_FOR_MORE_READINGS_S` (moved). The 3 readings of `ramp_cpu_lag_findings` is still a default argument.
+- **Kept fault.** With Kubernetes, if the table has two or more readings per pod and all of them began before the run, `steady_readings()` raises `ValueError`, as the pandas code did. A main run of 60 s or more has later readings, so the form's minimum keeps it out of reach.
+- **For step 3:** `RAMP_STEP_FAILED`, `NO_UTILIZATION` and `COLLECTOR_WARNINGS` carry lists, and several findings carry unrounded figures that the renderer formats.
+
 ## How the tests change
 
 Planned in the [test plan](../tests/TEST_PLAN.md#structured-verdict), which owns the test side.
@@ -189,7 +203,7 @@ Each step is its own commit, with all tests passing and the snapshots unchanged 
 0. **Record the refactor corpus** (test plan, "Refactor corpus"; done, `tests/refactor_corpus.py`): over a thousand reports and logs from the simulator. Through steps 1 to 3 they must stay byte-identical, as well as the snapshots.
 
 1. **Done 2026-12-12** (see "Step 1 as built"). **Pull out the decisions with no change to the text.** Add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`. `decide()` reproduces today's decisions exactly, faults included. Change `_capacity_lines`, `single_run_lines` and `inconclusive_summary_*` to read `findings`. **The corpus and the snapshots must stay byte-identical**: this is the proof that the move changed nothing.
-2. **Move the notes** in `benchmark_report.py`, then the inline notes in `runnable.py`, one function per commit. The corpus and the snapshots stay identical.
+2. **Done 2026-12-12** (see "Step 2 as built"). **Move the notes** in `benchmark_report.py`, then the inline notes in `runnable.py`, one function per commit. The corpus and the snapshots stay identical.
 3. **Switch to `MESSAGES` and the renderers.** Remove the `.replace()` patches and the HTML inside sentences. Add `data-finding` and the `BENCHMARK VERDICT` log line. The corpus (apart from the new log line) and the snapshots stay identical. If a change in spacing can't be avoided, it is its own commit with the diff read.
 4. **Tests:** `expected(run)`, the verdict rules, the rendering rules, the `CONFLICTS` test, and known faults by code. Then delete the corpus. Phase 5 (generated scenarios, metamorphic relations) builds on these.
 5. **Fixes, one commit per fault.** Each is a change to `decide()`, a constant or `SUPPRESSES`, plus its template:
