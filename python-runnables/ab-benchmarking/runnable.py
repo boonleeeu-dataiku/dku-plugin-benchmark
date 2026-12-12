@@ -447,6 +447,7 @@ class MyRunnable(Runnable):
                                         repeat, ev['node_cpu'], decision['findings'])
             summary_html = br.single_run_summary_html(lines)
             logger.info(br.single_run_summary_text(lines))
+        logger.info("BENCHMARK VERDICT %s", json.dumps(decision, default=str))   # one line, for checks that read the log
 
         conditions = [
             ("Date (UTC)", time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())),
