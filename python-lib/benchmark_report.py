@@ -582,9 +582,11 @@ def ramp_generator_warning_html(findings):
 
 
 def collector_warnings_html(findings):
-    """What the node collectors reported, as it came."""
+    """What the node collectors reported, as it came (their text, not a template of MESSAGES)."""
     d = _shown(findings, "warnings").get("COLLECTOR_WARNINGS")
-    return "<h3>Collector warnings</h3><pre>" + "\n".join(d["errors"]) + "</pre>" if d else ""
+    if not d:
+        return ""
+    return "<h3>Collector warnings</h3><pre%s>%s</pre>" % (_attr("COLLECTOR_WARNINGS"), "\n".join(d["errors"]))
 
 
 def section_html(title, body):
