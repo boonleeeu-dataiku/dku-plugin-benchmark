@@ -278,8 +278,8 @@ def test_report_percentages_follow_the_constants(monkeypatch):
     cap = bc.analyze_capacity(RUN2P)
     assert "reaches 90% of the peak" in _text(cap)
     assert "reaching 90% of the peak" in br.legend_html() and "below 80% of the peak" in br.legend_html()
-    monkeypatch.setattr(br, "RECOMMEND_FRACTION", 0.75)
-    monkeypatch.setattr(br, "COLLAPSE_FRACTION", 0.6)
+    monkeypatch.setattr(br.bv, "RECOMMEND_FRACTION", 0.75)
+    monkeypatch.setattr(br.bv, "COLLAPSE_FRACTION", 0.6)
     assert "reaches 75% of the peak" in _text(cap)
     assert "reaching 75% of the peak" in br.legend_html() and "below 60% of the peak" in br.legend_html()
 

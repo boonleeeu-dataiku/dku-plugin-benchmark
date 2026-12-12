@@ -7,7 +7,6 @@ import io
 import re
 from html import escape
 
-from benchmark_collectors import COLLAPSE_FRACTION, RECOMMEND_FRACTION
 import benchmark_verdict as bv
 from benchmark_verdict import (EPHEMERAL_PORTS, GEN_USABLE_FRACTION, K8S_STEP_FOR_MORE_READINGS_S,  # noqa: F401
                                NEW_CONN_BUDGET, UTIL_MIN_RUN_S, estimate_rps, requests_for_run)
@@ -756,7 +755,7 @@ def _render_capacity(f):
         return line(rps=_rps(fp["rps"]), at=at(fp["concurrency"]), failed="%d" % d["failed"])
     if code == "RECOMMENDED":
         rec = d["recommended"]
-        c, share = "%d" % rec["concurrency"], _pct_text(RECOMMEND_FRACTION)
+        c, share = "%d" % rec["concurrency"], _pct_text(bv.RECOMMEND_FRACTION)
         if d["variant"] == "below_peak":
             return line("RECOMMENDED.below_peak", c=c, share=share, rps=_rps(rec["rps"]), pcts=_pcts(rec))
         return line(c=c, share=share, tail=_m("RECOMMENDED." + d["variant"]))
@@ -1220,9 +1219,9 @@ def legend_html(open_loop=False):
             "<li><b>p50 / p95 / p99</b>: response time that 50%, 95% or 99% of requests beat. p95 = 95 of every 100 requests were "
             "at least that fast. Use p95/p99 for what users feel in the worst cases.</li>"
             "<li><b>Peak</b>: the tested concurrency with the highest throughput.</li>"
-            "<li><b>Recommended</b>: the lowest concurrency reaching " + _pct_text(RECOMMEND_FRACTION) + " of the peak. "
+            "<li><b>Recommended</b>: the lowest concurrency reaching " + _pct_text(bv.RECOMMEND_FRACTION) + " of the peak. "
             "Beyond it, throughput barely grows while responses get slower.</li>"
-            "<li><b>Degraded</b>: throughput fell below " + _pct_text(COLLAPSE_FRACTION) + " of the peak as concurrency "
+            "<li><b>Degraded</b>: throughput fell below " + _pct_text(bv.COLLAPSE_FRACTION) + " of the peak as concurrency "
             "kept rising: the node is overloaded, or hit a connection or queue limit (a Test mode with CPU readings tells which).</li>"
             "<li>The ramp doubles the concurrency (1, 2, 4, 8, ...) and stops once throughput stops growing, so the true peak "
             "can lie between two tested levels.</li></ul></details>")

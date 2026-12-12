@@ -158,6 +158,39 @@ SUPPRESSES = (
     ("STALLED_STEPS", CAPACITY_CODES + NODE_CPU_CODES),
 )
 
+# Pairs that must never appear in the same verdict: (code, the codes it excludes). The tests check every scenario's and
+# every generated verdict against it; a pair that a known fault produces is listed with that fault in tests/.
+_CAPACITY_CONCLUSIONS = ("PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN", "NODE_AT_CPU_LIMIT")
+_NODE_CONCLUSIONS = ("CPU_AT_RECOMMENDED", "CPU_UNSETTLED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_NOT_LIMIT",
+                     "CPU_HIGH_DURING_COLLAPSE")
+_TABLE_NOTES = ("FEW_SAMPLES", "CPU_SCALE", "START_READINGS_LEFT_OUT", "EARLY_READINGS_KEPT", "READINGS_IN_WINDOW")
+CONFLICTS = (
+    ("CONNECTION_DELAYS", _CAPACITY_CONCLUSIONS + _NODE_CONCLUSIONS + ("GENERATOR_LIMITED", "STALLED_STEPS")),
+    ("GENERATOR_LIMITED", _CAPACITY_CONCLUSIONS + _NODE_CONCLUSIONS + ("STALLED_STEPS",)),
+    ("STALLED_STEPS", _CAPACITY_CONCLUSIONS + _NODE_CONCLUSIONS),
+    ("NODE_NOT_LIMIT", ("NODE_AT_CPU_LIMIT", "POD_AT_CPU_LIMIT", "NODE_SATURATED", "OVERLOADED", "LOW_HEADROOM")),
+    ("SAFE_CEILING", ("FLATTENED", "NODE_AT_CPU_LIMIT", "NO_SLOWDOWN")),
+    ("FLATTENED", ("NODE_AT_CPU_LIMIT", "NO_SLOWDOWN")),
+    ("NODE_AT_CPU_LIMIT", ("NO_SLOWDOWN",)),
+    ("CPU_UNSETTLED", ("CPU_AT_RECOMMENDED", "LOW_HEADROOM")),
+    ("NODE_SATURATED", ("CPU_SINGLE_RUN",)),
+    # findings about the ramp only when the ramp ran; "no peak" only when it did not (F12)
+    ("NO_PEAK_SINGLE_RUN", _CAPACITY_CONCLUSIONS + ("RAMP_STOPPED", "RAMP_STEP_FAILED", "RAMP_MISSED_PEAK",
+                                                    "MAIN_ABOVE_SAFE")),
+    ("RAMP_MISSED_PEAK", ("MAIN_ABOVE_SAFE",)),
+    ("OPEN_LOOP_ABOVE_PEAK", ("OPEN_LOOP_BELOW_PEAK_FAILURES", "RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE")),
+    ("OPEN_LOOP_RATE", ("REPEATS_SPREAD",)),
+    ("TARGET_UNAVAILABLE", ("TARGET_NONE", "TARGET_ALL", "TARGET_BEST_LEVEL")),
+    ("TARGET_NONE", ("TARGET_ALL", "TARGET_BEST_LEVEL")),
+    ("TARGET_ALL", ("TARGET_BEST_LEVEL",)),
+    ("TARGET_MET", ("TARGET_EXCEEDED", "TARGET_NOT_MEASURED")),
+    ("TARGET_EXCEEDED", ("TARGET_NOT_MEASURED",)),
+    ("NO_UTILIZATION", _TABLE_NOTES),
+    ("READINGS_IN_WINDOW", ("START_READINGS_LEFT_OUT", "EARLY_READINGS_KEPT")),
+    ("START_READINGS_LEFT_OUT", ("EARLY_READINGS_KEPT",)),
+    ("CPU_ESTIMATE", _NODE_CONCLUSIONS + ("NODE_SATURATED", "CPU_SINGLE_RUN")),   # measured CPU replaces the estimate
+)
+
 
 def _finding(code, severity, where="summary", **data):
     """One claim of the report: code, severity (ok/warn/info), where it is shown (a list: one finding per code, even
