@@ -1,6 +1,6 @@
 # Report verdict: decide, then render
 
-Status: **proposed**, agreed 2026-12-12; to be built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not built yet: [docs/design.md](../docs/design.md) describes the plugin as it is.
+Status: **step 1 done** (2026-12-12; see "Step 1 as built"), steps 2 to 6 to do. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not released: [docs/design.md](../docs/design.md) describes the plugin as it is.
 
 This is a design record for developers. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. When the work is done, set the status to done and add a short description of the result to `docs/design.md`.
 
@@ -124,7 +124,7 @@ Each sentence with a claim, by function. "Text-only" means it is also written to
 What the check found:
 
 - 7 codes were missing and are added: `MAIN_GENERATOR_BOUND`, `SSL_CERTIFICATE_TIP`, `COLLECTOR_WARNINGS`, `CPU_ESTIMATE`, `PORT_EXHAUSTION_RISK`, `TARGET_BEST_LEVEL`, `OPEN_LOOP_BELOW_PEAK_FAILURES`. The "every request failed" warning had no code either; it now belongs to `RESULTS_UNUSABLE`.
-- Three codes appear in more than one place with the same meaning (`MAIN_FAILURES` for ab in the summary and in the section, `GENERATOR_NEAR_SATURATION` in the summary and in the ramp, `QUEUE_FULL` in the inconclusive box and under the ramp table). `decide()` makes one finding, and `where` becomes a list, or the finding is repeated with a different `where`. Decide this at step 1 and keep it the same for all three.
+- Three codes appear in more than one place with the same meaning (`MAIN_FAILURES` for ab in the summary and in the section, `GENERATOR_NEAR_SATURATION` in the summary and in the ramp, `QUEUE_FULL` in the inconclusive box and under the ramp table). **Settled at step 1: one finding per code, and `where` is a list** of the places it is shown (see "Step 1 as built"). `RAMP_STEP_FAILED` (summary line and ramp section) is a fourth case and follows the same rule.
 - `NO_UTILIZATION` is built in two places in `_utilization_html` (no readings; too few readings) and `READINGS_IN_WINDOW`, `EARLY_READINGS_KEPT` and `START_READINGS_LEFT_OUT` are mutually exclusive branches of one `if/elif/else`: one decision, not three.
 - The `no_peak_note_html` condition is "no `cap`", which is wider than "the ramp was off" (see the table row).
 
@@ -154,6 +154,30 @@ A second table, `CONFLICTS`, lists pairs that must never appear in the same verd
 
 After the summary, write one line `BENCHMARK VERDICT {json}` containing the whole `decide()` output. Keep the existing `BENCHMARK SUMMARY` lines unchanged, because users may search for them. The phase 8 capture block embeds this verdict, and phase 9 compares it with the simulator.
 
+## Step 1 as built (2026-12-12)
+
+Commits `9f6adaa` to `cf2ccbd`. After each one the refactor corpus was identical and the tests passed with the snapshots unchanged. The inconclusive box, `capacity_lines`, `repeat_line`, `open_loop_line` and `single_run_lines` were also compared with their 0.7.50 versions on several thousand made-up inputs, because the corpus never reaches some of their sentences (retransmits and queue-full in the box, `CPU_UNSETTLED`, `CPU_HIGH_DURING_COLLAPSE`). New unit tests: `tests/test_verdict.py`.
+
+- **Constants.** All of section 2 are in `benchmark_verdict.py`. `benchmark_report.py` imports the four it used (`UTIL_MIN_RUN_S`, `GEN_USABLE_FRACTION`, `EPHEMERAL_PORTS`, `NEW_CONN_BUDGET`), so they can still be imported from there. The recommended share is still printed with `benchmark_report.RECOMMEND_FRACTION`, because `test_report_percentages_follow_the_constants` patches it there. Move that test to the verdict at step 4.
+- **`evidence()`** takes what `run()` measured and returns one dict. It selects the main run's readings (the pauses, the SSH start gap, `readings_in_run`), builds the main-run results, the single-run node CPU and the capacity summary's `ctx`, and keeps the readings for the black-box inference's log line. Two things stay in `run()` and are passed in. One is the per-step node CPU (`node_cpu_by_c`) and the stalled steps: the ramp needs them while it runs (`mark_stalled_live`). The other is the utilization table's own selection in `_utilization_html` (F9, phase 8).
+- **`decide()`** calls `bc.inconclusive_verdict` (folded in: it stays in `benchmark_collectors` because tests call it) and `bc.infer_utilization`, which is skipped for an inconclusive run, so `numbers["inferred"]` carries it. `run()`'s local is now `decision`; there is no `verdict` variable. The kind `unusable` is declared but not produced until F1.
+- **Variants** are in `data["variant"]`. **Severity** is the finding's; two findings render more than one line: `STALLED_STEPS` (warn, then info for the highest usable step) and `CONNECTION_DELAYS` (the two warn lines, the affected steps, and the "still valid" line, which is printed after `RETRANSMITS` as in 0.7.50).
+- **`where` is a list. One finding per code.** At step 1 every finding has `["summary"]`. At step 2, the note that shows the same code elsewhere adds its place to the same finding instead of making a second one:
+  - `MAIN_FAILURES` (ab): `summary` for kind `capacity` (variant `ab_non_2xx`), `main` in every kind when ab counted failed or non-2xx requests. For a single run the summary line uses variants `closed_loop` and `open_loop`, and the ab section is `main` of the same finding.
+  - `GENERATOR_NEAR_SATURATION`: `ramp` whenever a ramp step was near saturation, `summary` as well for kind `capacity`.
+  - `QUEUE_FULL`: `summary` for kind `inconclusive` (an HTTP 503 whose sample says the queue is full), `ramp` when any step's error sample says so. The two conditions differ slightly in 0.7.50. Step 2 keeps both, and the data lists the levels.
+  - `RAMP_STEP_FAILED`: `summary` for kind `capacity` when the ramp stopped on errors, `ramp` when a step failed. These are the same steps, because the ramp stops at its first failed step.
+- **`SUPPRESSES`** has three rows, applied in order. A finding that was itself removed removes nothing.
+  - `CONNECTION_DELAYS` removes every capacity-summary code: an inconclusive run with a `cap` still gets its capacity findings made, and `suppressed` lists them.
+  - `GENERATOR_LIMITED` removes `STALLED_STEPS`, the capacity codes and the node CPU codes.
+  - `STALLED_STEPS` removes the capacity codes and the node CPU codes.
+
+  Step 2 takes `MAIN_FAILURES`, `GENERATOR_NEAR_SATURATION` and `RAMP_STEP_FAILED` out of the `CONNECTION_DELAYS` row when their section places move (the design keeps failure counts). From then on, "summary" is added to their `where` only for kind `capacity`.
+- **Older callers.** `capacity_lines`, `capacity_summary_*`, `single_run_lines`, `inconclusive_summary_*`, `repeat_line` and `open_loop_line` keep their arguments and take the findings as an optional last one. Without it, they make the findings with the verdict's functions for that part (`capacity_findings`, `single_run_findings`, `inconclusive_findings`, `repeat_finding`, `open_loop_finding`), so the existing unit tests run unchanged. Descriptive text (the single run's first line, the box footers) is still written from the figures.
+- **Not yet as designed:**
+  - `numbers` has the ramp levels, the main run, node CPU and the inference, but not the busiest node (F2, step 5).
+  - The repeat and open-loop findings carry the run dicts, not the printed fields. Step 3 flattens them for `MESSAGES`.
+
 ## How the tests change
 
 Planned in the [test plan](../tests/TEST_PLAN.md#structured-verdict), which owns the test side.
@@ -164,7 +188,7 @@ Each step is its own commit, with all tests passing and the snapshots unchanged 
 
 0. **Record the refactor corpus** (test plan, "Refactor corpus"; done, `tests/refactor_corpus.py`): over a thousand reports and logs from the simulator. Through steps 1 to 3 they must stay byte-identical, as well as the snapshots.
 
-1. **Pull out the decisions with no change to the text.** Add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`. `decide()` reproduces today's decisions exactly, faults included. Change `_capacity_lines`, `single_run_lines` and `inconclusive_summary_*` to read `findings`. **The corpus and the snapshots must stay byte-identical**: this is the proof that the move changed nothing.
+1. **Done 2026-12-12** (see "Step 1 as built"). **Pull out the decisions with no change to the text.** Add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`. `decide()` reproduces today's decisions exactly, faults included. Change `_capacity_lines`, `single_run_lines` and `inconclusive_summary_*` to read `findings`. **The corpus and the snapshots must stay byte-identical**: this is the proof that the move changed nothing.
 2. **Move the notes** in `benchmark_report.py`, then the inline notes in `runnable.py`, one function per commit. The corpus and the snapshots stay identical.
 3. **Switch to `MESSAGES` and the renderers.** Remove the `.replace()` patches and the HTML inside sentences. Add `data-finding` and the `BENCHMARK VERDICT` log line. The corpus (apart from the new log line) and the snapshots stay identical. If a change in spacing can't be avoided, it is its own commit with the diff read.
 4. **Tests:** `expected(run)`, the verdict rules, the rendering rules, the `CONFLICTS` test, and known faults by code. Then delete the corpus. Phase 5 (generated scenarios, metamorphic relations) builds on these.
