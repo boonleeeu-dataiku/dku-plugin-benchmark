@@ -260,6 +260,33 @@ MESSAGES = {
     "RAMP_STOPPED.stalled_not_counted": " Steps marked stalled were not counted towards the knee.",
     "GENERATOR_NEAR_SATURATION.ramp": "**Warning:** the load generator was near saturation in some ramp steps (see the load "
                                       "generator CPU column), so those results may reflect the generator, not the node.",
+    "NO_UTILIZATION.some_readings": "**Only {readings} CPU/memory reading fell inside this run, which is not enough to show "
+                                    "utilization.** The main run lasted {run_s} s, but {refresh}, so a single reading covers "
+                                    "a longer window than the run and mostly reflects idle time before the load.",
+    "NO_UTILIZATION.no_readings": "**No CPU or memory reading was taken during this run, so no utilization is shown.** The "
+                                  "main run lasted {run_s} s, but {refresh}. Any figure from this run would be an idle "
+                                  "reading from before or after the load.",
+    "NO_UTILIZATION.refresh.kubernetes": "metrics-server refreshes pod usage only about every 15 s",
+    "NO_UTILIZATION.refresh.ssh": "the SSH collector samples every 5 s",
+    "NO_UTILIZATION.refresh.other": "the collector samples slowly",
+    "NO_UTILIZATION.need": " Make the main run last **at least {need} s**",
+    "NO_UTILIZATION.run_length": " (**Run length (s)** for vegeta).",
+    "NO_UTILIZATION.requests": ". Rough **Requests** for that, from this run's {rps} requests/s at concurrency {c}:",
+    "NO_UTILIZATION.this_run": " (this run)",
+    "NO_UTILIZATION.generator_limited": " (load generator limit)",
+    "NO_UTILIZATION.guide": "A rough guide only. {basis} If this note appears again, add about 50% more requests.",
+    "NO_UTILIZATION.basis.ramp": "With the ramp, each level uses the best throughput the ramp measured at or below that "
+                                 "concurrency, so levels above the ramp's peak assume it does not grow.",
+    "NO_UTILIZATION.basis.p50": "Below this run's concurrency it uses the typical (p50) response time; above it, it assumes "
+                                "throughput keeps growing, which stops when the node or the load generator saturates (then "
+                                "fewer requests are needed).",
+    "PORT_EXHAUSTION_RISK": "**Possible port exhaustion.** At about {rps} requests/s, a {need} s run without connection "
+                            "reuse opens about {connections} new connections. If the load generator closes them first, its "
+                            "host keeps each port in TIME_WAIT for about 60 s and has roughly {ports} ephemeral ports, so it "
+                            "can run out and throughput can collapse. If the server closes first, this does not apply. To "
+                            "check, run `ss -s` on the generator host during or just after a run: a `timewait` count close "
+                            "to the number of requests sent means the generator holds the ports; a low count means the "
+                            "server closes first. Tick **Reuse connections (keep-alive)** to avoid the risk.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -325,6 +352,9 @@ def _p(code, *msgs, attrs=""):
     """A paragraph that shows one finding."""
     return "<p%s%s>%s</p>" % (_attr(code), attrs, render_html(*msgs))
 
+
+# A note set off by a grey bar
+_NOTE_STYLE = ' style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"' % GREY
 
 _KIND_COLORS = {"ok": GREEN, "warn": VERMILLION, "info": GREY}
 
@@ -802,10 +832,6 @@ def single_run_summary_text(lines):
     return "RUN SUMMARY (no ramp):\n" + "\n".join("- " + line.plain for line in lines)
 
 
-UTIL_REFRESH_TEXT = {"kubernetes": "metrics-server refreshes pod usage only about every 15 s",
-                     "ssh": "the SSH collector samples every 5 s"}
-
-
 def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_requests=True, p50_ms=None,
                              gen_cpu_pct=None, readings=0, new_conn=False, ramp=None, findings=None):
     """Shown in place of the utilization table when fewer than 2 collector readings fell inside the main run.
@@ -817,43 +843,32 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
     d = shown.get("NO_UTILIZATION")
     if not d:
         return ""
-    refresh = UTIL_REFRESH_TEXT.get(d["collector"], "the collector samples slowly")
+    code = "NO_UTILIZATION"
+    refresh = _m("NO_UTILIZATION.refresh." + (d["collector"] if d["collector"] in ("kubernetes", "ssh") else "other"))
+    fields = {"run_s": "%.1f" % d["run_s"], "refresh": refresh}
     if d["variant"] == "some_readings":
-        head = ("<b>Only %d CPU/memory reading fell inside this run, which is not enough to show utilization.</b> The main "
-                "run lasted %.1f s, but %s, so a single reading covers a longer window than the run and mostly reflects "
-                "idle time before the load." % (d["readings"], d["run_s"], refresh))
-    else:
-        head = ("<b>No CPU or memory reading was taken during this run, so no utilization is shown.</b> The main run lasted "
-                "%.1f s, but %s. Any figure from this run would be an idle reading from before or after the load." % (
-                    d["run_s"], refresh))
+        fields["readings"] = "%d" % d["readings"]
     need = d["need_s"]
-    html = ('<h3>API node utilization (%s)</h3><p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">%s '
-            'Make the main run last <b>at least %d s</b>' % (d["collector"], GREY, head, need))
+    head = [_m("NO_UTILIZATION." + d["variant"], **fields), _m("NO_UTILIZATION.need", need="%d" % need)]
+    html = "<h3>API node utilization (%s)</h3>" % d["collector"]
     port_note = ""
     port = shown.get("PORT_EXHAUSTION_RISK")
     if port:
-        port_note = ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>Possible port exhaustion.</b> At '
-                     'about %.0f requests/s, a %d s run without connection reuse opens about %d new connections. If the load '
-                     'generator closes them first, its host keeps each port in TIME_WAIT for about 60 s and has roughly %d '
-                     'ephemeral ports, so it can run out and throughput can collapse. If the server closes first, this does '
-                     'not apply. To check, run <code>ss -s</code> on the generator host during or just after a run: a '
-                     '<code>timewait</code> count close to the number of requests sent means the generator holds the ports; a '
-                     'low count means the server closes first. Tick <b>Reuse connections (keep-alive)</b> to avoid the risk.</p>'
-                     % (GREY, port["rps"], port["need_s"], port["connections"], port["ports"]))
+        port_note = _p("PORT_EXHAUSTION_RISK", _m(
+            "PORT_EXHAUSTION_RISK", rps="%.0f" % port["rps"], need="%d" % port["need_s"],
+            connections="%d" % port["connections"], ports="%d" % port["ports"]), attrs=_NOTE_STYLE)
     if d["rows"] is None:
-        return html + " (<b>Run length (s)</b> for vegeta).</p>" + port_note
+        return html + _p(code, *head + [_m("NO_UTILIZATION.run_length")], attrs=_NOTE_STYLE) + port_note
+    head.append(_m("NO_UTILIZATION.requests", rps="%.0f" % d["rps"], c="%d" % d["concurrency"]))
     rows = "".join("<tr><td>%d%s</td><td>about %d%s</td><td>%d</td></tr>" % (
-        r["concurrency"], " (this run)" if r["this_run"] else "", round(r["rps"]),
-        " (load generator limit)" if r["generator_limited"] else "", r["requests"]) for r in d["rows"])
-    return (html + ". Rough <b>Requests</b> for that, from this run's %.0f requests/s at concurrency %d:</p>"
-            "<table border='1' cellpadding='4'><tr><th>Concurrency</th><th>Requests/s (estimate)</th>"
-            "<th>Requests for %d s</th></tr>%s</table>"
-            "<p><i>A rough guide only. %s If this note appears again, add about 50%% more requests.</i></p>"
-            % (d["rps"], d["concurrency"], need, rows,
-               "With the ramp, each level uses the best throughput the ramp measured at or below that concurrency, so levels "
-               "above the ramp's peak assume it does not grow." if d["from_ramp"] else
-               "Below this run's concurrency it uses the typical (p50) response time; above it, it assumes throughput keeps "
-               "growing, which stops when the node or the load generator saturates (then fewer requests are needed).")
+        r["concurrency"], render_html(_m("NO_UTILIZATION.this_run")) if r["this_run"] else "", round(r["rps"]),
+        render_html(_m("NO_UTILIZATION.generator_limited")) if r["generator_limited"] else "", r["requests"])
+        for r in d["rows"])
+    basis = _m("NO_UTILIZATION.basis." + ("ramp" if d["from_ramp"] else "p50"))
+    return (html + _p(code, *head, attrs=_NOTE_STYLE)
+            + "<table%s border='1' cellpadding='4'><tr><th>Concurrency</th><th>Requests/s (estimate)</th>"
+              "<th>Requests for %d s</th></tr>%s</table>" % (_attr(code), need, rows)
+            + "<p%s><i>%s</i></p>" % (_attr(code), render_html(_m("NO_UTILIZATION.guide", basis=basis)))
             + port_note)
 
 
