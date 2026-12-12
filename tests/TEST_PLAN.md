@@ -1,6 +1,6 @@
 # Test plan
 
-Status on 2026-12-12: **phases 1 to 3 done. Phase 4: prep, Layer C spike and refactor steps 1 and 2 done; steps 3 and 4 not started. Phases 5 to 9 not started.**
+Status on 2026-12-12: **phases 1 to 3 done. Phase 4: prep, Layer C spike and refactor steps 1 and 2 done; steps 3 and 4 not started. Phase 6 (Layer C) built; its simulator calibration is open. Phases 5, 7 to 9 not started.**
 
 ## Pick up here
 
@@ -14,6 +14,8 @@ Status on 2026-12-12: **phases 1 to 3 done. Phase 4: prep, Layer C spike and ref
 - **Step 1 of the verdict refactor.** `python-lib/benchmark_verdict.py` has the named thresholds, `evidence()`, `decide()` and `SUPPRESSES`. `_capacity_lines`, `_tail_lines`, `single_run_lines` and `inconclusive_summary_*` render `decide()`'s findings. Each commit left the corpus identical and the snapshots unchanged; `tests/test_verdict.py` adds 6 tests. What steps 2 and 3 must keep (one finding per code, `where` as a list, the `SUPPRESSES` rows) is in [dev/report-verdict.md](../dev/report-verdict.md#step-1-as-built-2026-12-12).
 
 - **Step 2 of the verdict refactor.** Every claim in the report now comes from `decide()`: the section notes of `benchmark_report.py` and the inline notes of `runnable.py` render its findings, one per code, with `where` listing the places (`summary`, `main`, `ramp`, `warnings`). Each commit left the corpus identical and the snapshots unchanged. See [dev/report-verdict.md](../dev/report-verdict.md#step-2-as-built-2026-12-12).
+
+**Phase 6 (Layer C) built** (2026-12-12): `.github/workflows/layer-c.yml`, started by hand, runs the real python, ab and vegeta generators and the real SSH and Kubernetes collectors against `tests/layer_c/server.py`, in an SSH container and in `kind`. Every check passed in the last 2 runs (the first found F15). Last run: https://github.com/boonleeeu-dataiku/dku-plugin-benchmark/actions/runs/48989094187. It found F15 and gave the first real evidence for F14. Open: the simulator calibration, the whole macro under Layer C, and the fixtures. See [Layer C as built](#layer-c-as-built-2026-12-12).
 
 **Next: step 3 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work).** Switch to `MESSAGES` and the renderers, remove the `.replace()` patches and the HTML inside sentences, add `data-finding` and the `BENCHMARK VERDICT` log line. The corpus (apart from the new log line) and the snapshots stay identical; never record the corpus again, and delete it when step 3 is done. Still open from step 2: the two conditions-table cells (`_connections_text`, `_generator_usage_text`) decide from raw numbers.
 
@@ -48,7 +50,8 @@ Layer B is the whole macro run against a simulated node (built: `tests/simulator
 | Behaviour scenarios, snapshots, stability, known faults | `tests/scenarios.py`, `tests/test_{behaviour_runs,snapshots,stability,known_faults}.py`, `tests/snapshots/` |
 | Refactor corpus script (phase 4) | `tests/refactor_corpus.py` |
 | Form and docs checks (form names, thresholds, links and anchors) | `tests/test_form_docs.py` |
-| CI | `.github/workflows/tests.yml`: the whole suite on Python 3.9, on push to `main` and pull requests; the only automatic check. Other Python versions by hand (Run workflow, input `python`). Layer C spike, by hand: `.github/workflows/k8s-spike.yml` |
+| CI | `.github/workflows/tests.yml`: the whole suite on Python 3.9, on push to `main` and pull requests; the only automatic check. Other Python versions by hand (Run workflow, input `python`). Layer C, by hand: `.github/workflows/layer-c.yml` |
+| Layer C: test server, container, `kind` manifests, checks | `tests/layer_c/` (`layerc.py` lists the `LAYER_C_*` settings; without them every test there skips) |
 | Macro orchestration and report assembly | `python-runnables/ab-benchmarking/runnable.py` (`run`, `_utilization_html`, `_python_report_html`) |
 | Form (not strict JSON: it has `/* */` comments) | `python-runnables/ab-benchmarking/runnable.json` |
 | Collectors, ramp, capacity and CPU rules | `python-lib/benchmark_collectors.py` |
@@ -61,7 +64,7 @@ Layer B is the whole macro run against a simulated node (built: `tests/simulator
 
 ## Open faults
 
-All present in 0.7.50. F1 to F13 each have a strict expected failure in `tests/test_known_faults.py`; F14 is suspected only.
+All present in 0.7.50. F1 to F13 each have a strict expected failure in `tests/test_known_faults.py`, and F15 in `tests/layer_c/test_generators.py`. F14 is seen in Layer C but not yet reproduced in a report.
 
 | # | Fault | How known |
 |---|---|---|
@@ -78,7 +81,8 @@ All present in 0.7.50. F1 to F13 each have a strict expected failure in `tests/t
 | F11 | After a collapse the main-run note says "an overloaded node" whenever CPU was measured, even at 40% | reproduced |
 | F12 | A server slower than a ramp step: the summary says to tick "Run a concurrency ramp" although it ran, and shows "about 0 requests/s" | reproduced |
 | F13 | The too-few-readings note says the reading mostly shows idle time when the ramp had just run, and for Kubernetes that a 15 s reading covers more than a 60 s run | reproduced |
-| F14 | Kubernetes: the plugin takes every metrics-server reading to average 15 s (`K8S_METRICS_WINDOW_S`) and ignores the reading's own `window`. In `kind`, 53 of 128 windows were longer than 15 s (up to 33 s), so a reading counted as settled, or kept as inside the run, can include load from before its ramp step or before the main run | suspected (Layer C spike). Reproduce in phase 5 once the simulator's window varies; fix in phase 8 by reading `window` per reading |
+| F14 | Kubernetes: the plugin takes every metrics-server reading to average 15 s (`K8S_METRICS_WINDOW_S`) and ignores the reading's own `window`. In `kind`, 53 of 128 windows were longer than 15 s (up to 33 s), so a reading counted as settled, or kept as inside the run, can include load from before its ramp step or before the main run. Layer C: 3 readings in 3 runs where the 15 s assumption is off by more than 10 points. In one, a reading with a 17.8 s window read 69.9%, matching the pod's cgroup over those 17.8 s (68.9%); the 15 s the plugin assumes held 82% | seen in Layer C. Reproduce in a report in phase 5 once the simulator's window varies; fix in phase 8 by reading `window` per reading |
+| F15 | vegeta: an error's label is cut to 60 characters (`parse_vegeta_json`). vegeta's error text starts with `Post "<URL>": `, so for an ordinary URL the label keeps the URL and loses the error kind: a timeout shows as `Post "http://127.0.0.1:8080/public/api/v1/svc/ep/predict": c`, and different errors of one URL can share a label | found by Layer C; strict xfail `test_vegeta_error_label_names_the_error_kind` (runs in `tests.yml`, no server needed). Fix in phase 8: drop the `Post "<URL>": ` prefix before cutting |
 
 **Fix order.** Faults are fixed in phases 7 and 8, after phases 5 and 6 have had a chance to find more. F1 and F2 most mislead a sizing decision, so they go first (phase 7); their fixes are agreed (see [Decisions](#decisions)). F8 waits for phase 6, because its fix depends on how real vegeta ends a run.
 
@@ -215,6 +219,29 @@ For phase 6:
 - The simulator's constants have the right middle but miss both tails. Widen them when calibrating, and let the simulator's window vary.
 - Do not assert on reading times or counts in `kind`. Check CPU only against settled readings. The margin for a real test server is still to be set: the busy loop above is the steadiest load there is.
 - The plugin ignores the reading's `window` (F14).
+
+#### Layer C as built (2026-12-12)
+
+`.github/workflows/layer-c.yml`, `workflow_dispatch` only, two jobs on standard `ubuntu-24.04` runners, `timeout-minutes` 20 and 25, artifacts kept 5 days (server log extracts, the real ab and vegeta output, every Kubernetes reading with its cgroup truth, `results.json`; the job summary prints the figures). It takes about 3 minutes for SSH and 8 for Kubernetes. vegeta 12.13.0 and the metrics-server v0.7.2 manifest are checked against pinned SHA-256s. The SSH key, the password, the TLS certificate and the ServiceAccount tokens are made for each run; none is in the repository.
+
+- **Test server** (`tests/layer_c/server.py`, standard library only). It answers the predict URL with the API node's response shape. CPU per request is a busy loop on thread CPU time, plus a delay and a worker limit. A queue that answers 503 "Request queue is full", stalled requests and an HTTP/1.0 close mode are set per test with `POST /_config`. Each request is logged with its connection, connection reuse, status, `Authorization` header and times, and `/_stats` gives the container's cgroup CPU counter. `/_burn` busy-loops k cores for a set time.
+- **SSH job.** The server runs in a container with `sshd` (host network, so `/proc/stat` is the runner's, as on an API node host). The real `SSHCollector` connects with a key file, a key pasted on one line, and a password, and a wrong password stops it. Burning 2 of 4 cores raised the readings by 50.1 to 50.4 points in 3 runs (50 expected), at one reading per 1.00 s. Under request load, the machine reading covered the server's own cgroup use. Also TLS: python and vegeta fail on the self-signed certificate when verifying and pass with verification off.
+- **Kubernetes job.** `kind` with metrics-server and the server as a Deployment with a 500m CPU limit behind NodePort 30080. `bench-reader` has exactly the RBAC in `docs/test-modes.md`, and that is enough. `bench-no-metrics` (pods only) makes the collector fail at start with 403. The real `K8sCollector` (5 s polling) is checked against the pod's cgroup over each reading's own `window`, through idle, burn (one core, so 100% of the limit), request load and idle phases. Max difference 7.2, 6.8 and 3.5 points of the limit in the three runs. Burn readings 99.7 to 100.2%, idle readings 0.2 to 1.9%.
+- **Generators**, in both jobs. Python (fixed count, timed, keep-alive on and off, 503s, timeout, API key), ab (`runnable.py`'s command line: count, 503s, `-k`, `-k` against an HTTP/1.0 closing server gives 0 keep-alive requests, `-t`) and vegeta (closed loop, open loop, keep-alive, 503s, timeout). Requests and error counts equal the server log exactly. ab's `Failed requests` plus `Non-2xx` counts each 503 once. Throughput is within 1% of the server's rate, and p50 within 1.2 ms of the server's time, with 50 ms requests. vegeta's open-loop arrival rate was 30.0/s for 30 requested.
+- **How the generators end a run** (for F8): with 1.5 s requests, 4 workers and a 4 s run, vegeta waited for its last responses (13 requests, wall 6.0 s, 2.16 requests/s), while Python counted 12 requests over its 4 s window (2.0 requests/s). ab `-t 3` with 4 workers reported 54 requests where the server received 57: it drops the requests still on their way at the end.
+
+**Calibration gaps** (3 runs, 54 metrics-server readings, 2026-12-12). tests/simulator.py was not changed: another session relies on its snapshots. Do this as a phase 5 follow-up, together with F14:
+
+| | Seen in Layer C | `tests/simulator.py` |
+|---|---|---|
+| `window` | 10.3 to 28.2 s, medians 15.7 to 16.7; 49 of 54 not within 15 +/- 0.5 s | fixed `K8S_SPAN_S` = 15 |
+| Between reading timestamps | 10 to 28 s, medians 15 to 16; 13 of 51 outside 13 to 20 | `K8S_EVERY_S` = 13 to 20 |
+| Timestamp to first seen (polled every 2 s) | 1.5 to 22.6 s, medians 6.9 to 9.9; 9 of 54 outside 1 to 14 | `K8S_PUBLISH_DELAY_S` = 3 to 12 |
+| SSH reading spacing | 1.00 s | `SSH_SPAN_S` = 1 |
+| ab text | real output has `Failed requests`, `Non-2xx responses` and `Keep-Alive requests` in the places the parsers expect (artifact `ab-*.txt`) | the fake prints the same lines; its `Failed requests` is always 0, as with the real server |
+| vegeta JSON | real lines also carry `attack`, `seq`, `bytes_in`, `bytes_out`, `method`, `url`, `headers`, and an error text that starts with `Post "<URL>": ` (F15) | the fake writes `code`, `error`, `latency`, `timestamp`, `body`, and the error `503 error` or `timeout` |
+
+**Not built yet in Layer C** (follow-ups): the whole macro (`runnable.run`) against the real stack with `report_rules.check` and truth from the server log. Real ab and vegeta output saved as fixtures in the repository, with a test that the simulator's fakes match their shape (today it is only kept as an artifact). The slow-last-response and stalled-step server behaviours in a ramp. The CPU margins (10 points against the cgroup, 12 for SSH) come from 3 runs: widen them only if a run shows noise, never to pass a fault.
 
 ## Decisions
 
