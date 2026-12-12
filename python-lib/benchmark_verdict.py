@@ -113,7 +113,7 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "ramp": ramp, "ramp_stop": ramp_stop, "cap": cap, "stalled_steps": stalled_steps,
         "node_cpu_by_c": node_cpu_by_c, "cores": cores, "pod_cpu_limit": pod_cpu_limit,
         # the main run
-        "main": main, "main_stats": main_stats, "main_rps": main_rps, "retrans": retrans,
+        "main": main, "py_result": py_result if use_python else None, "main_stats": main_stats, "main_rps": main_rps, "retrans": retrans,
         "has_samples": bool(samples), "samples": samples, "has_collectors": has_collectors,
         "collector_errors": list(collector_errors), "ab_start": ab_start, "ab_end": ab_end,
         "by_requests": by_requests, "main_p50": main_p50, "main_gen_cpu": main_gen_cpu, "new_conn": new_conn,
@@ -532,9 +532,24 @@ def no_utilization_findings(collector, run_s, rps=None, concurrency=None, by_req
     return out + ([port] if port else [])
 
 
+def main_result_findings(r):
+    """The Python or vegeta generator's main run (r: benchmark_loadgen.summarize()), under its result tables."""
+    out = []
+    if r["errors"] and any(("ertificate" in k or "SSL" in k)
+                           for k in list(r["errors"]) + list((r.get("error_samples") or {}).values())):
+        out.append(_finding("SSL_CERTIFICATE_TIP", "info", "main"))
+    if r["failed"] == r["total"]:
+        out.append(_finding("RESULTS_UNUSABLE", "warn", "main", variant="every_request_failed"))
+    if r.get("generator_bound"):
+        out.append(_finding("MAIN_GENERATOR_BOUND", "warn", "main"))
+    return out
+
+
 def section_findings(ev, kind, inferred):
     """What the report's sections claim, for a run of this kind."""
     out = []
+    if ev["py_result"]:
+        out += main_result_findings(ev["py_result"])
     samples = ev["samples"]
     readings = None   # set when there are too few readings for the utilization table
     if ev["has_collectors"] and not ev["collector_errors"] and not samples:

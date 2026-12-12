@@ -368,7 +368,6 @@ class MyRunnable(Runnable):
                        "concurrency": concurrency} if repeats > 1 else None)
             logger.info(("WORST OF %d RUNS (shown in the report details): " % repeats if repeats > 1 else "")
                         + self._python_summary_text(py_result, ramp, ramp_stop))
-            report_html = self._python_report_html(py_result, call_desc)
         else:
             repeat = None
             # Generate plot and save it
@@ -451,6 +450,8 @@ class MyRunnable(Runnable):
         inferred = decision['numbers']['inferred']
         if inferred:
             logger.info(self._inference_summary_text(inferred, ev['main_cpu_in_window']))
+        if use_python:
+            report_html = self._python_report_html(py_result, call_desc, decision['findings'])
         summary_html = ""
         if inconclusive:
             summary_html = br.inconclusive_summary_html(decision)
@@ -642,11 +643,15 @@ class MyRunnable(Runnable):
             text += "; event-loop lag p99 %.1f ms" % r['loop_lag_p99_ms']
         return text + (" (saturated, see warning)" if r.get('generator_bound') else " (not a limiting factor)")
 
-    def _python_report_html(self, r, call_desc):
+    def _python_report_html(self, r, call_desc, findings=None):
         import base64
         import io
         from html import escape as html_escape
         import matplotlib.pyplot as plt
+        import benchmark_report as br
+        import benchmark_verdict as bv
+        if findings is None:
+            findings = bv.main_result_findings(r)
 
         def fmt(v):
             return "n/a" if v is None else "%.2f" % v
@@ -664,20 +669,12 @@ class MyRunnable(Runnable):
         if r['errors']:
             html += "<h3>Errors</h3><pre>" + "\n".join(
                 "%s: %d" % (html_escape(str(k)), v) for k, v in r['errors'].items()) + "</pre>"
-            if any(("ertificate" in k or "SSL" in k) for k in list(r['errors']) + list((r.get('error_samples') or {}).values())):
-                html += ("<p><b>Tip:</b> these look like SSL certificate errors. If the endpoint uses a self-signed or "
-                         "internal certificate, tick <b>Trust all SSL certificates</b> and run again.</p>")
+            html += br.ssl_tip_html(findings)
             samples = r.get('error_samples') or {}
             if samples:
                 html += "<h3>First error response body</h3><pre>" + "\n".join(
                     "%s: %s" % (html_escape(str(k)), html_escape(v)) for k, v in samples.items()) + "</pre>"
-        if r['failed'] == r['total']:
-            html += "<p><b>Warning:</b> every request failed, so the latency and requests/s figures are not meaningful.</p>"
-        if r.get('generator_bound'):
-            html += ("<p><b>Warning: generator-bound.</b> The load generator was close to saturated, so throughput may be "
-                     "capped by the generator and latencies include client-side delay. The server's real capacity is "
-                     "likely higher than measured. Lower the rate/concurrency, run from a less loaded host, or use "
-                     "vegeta.</p>")
+        html += br.main_result_warnings_html(findings)
         lat = r['sorted_latencies_ms']
         if lat:
             fig, ax = plt.subplots(figsize=(6, 4))
@@ -685,7 +682,6 @@ class MyRunnable(Runnable):
             ax.set_xlabel('Requests ranked from fastest to slowest (% of all requests)'); ax.set_ylabel('Response time (ms)')
             ax.set_title('How long each request took, fastest to slowest'); ax.set_yscale('log')
             ax.set_ylabel('Response time (ms, log scale)')
-            import benchmark_report as br
             br.label_ms_log_axis(ax)
             buf = io.BytesIO()
             fig.savefig(buf, format='png'); plt.close(fig)

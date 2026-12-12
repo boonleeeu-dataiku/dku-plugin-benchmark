@@ -236,6 +236,28 @@ def inconclusive_summary_text(v):
                ", ".join(str(c) for c in d["steps"]) or "none"))
 
 
+def ssl_tip_html(findings):
+    """Under the Python or vegeta generator's error counts."""
+    if "SSL_CERTIFICATE_TIP" not in _shown(findings, "main"):
+        return ""
+    return ("<p><b>Tip:</b> these look like SSL certificate errors. If the endpoint uses a self-signed or "
+            "internal certificate, tick <b>Trust all SSL certificates</b> and run again.</p>")
+
+
+def main_result_warnings_html(findings):
+    """Warnings under the Python or vegeta generator's main run."""
+    shown = _shown(findings, "main")
+    html = ""
+    if "RESULTS_UNUSABLE" in shown:
+        html += "<p><b>Warning:</b> every request failed, so the latency and requests/s figures are not meaningful.</p>"
+    if "MAIN_GENERATOR_BOUND" in shown:
+        html += ("<p><b>Warning: generator-bound.</b> The load generator was close to saturated, so throughput may be "
+                 "capped by the generator and latencies include client-side delay. The server's real capacity is "
+                 "likely higher than measured. Lower the rate/concurrency, run from a less loaded host, or use "
+                 "vegeta.</p>")
+    return html
+
+
 def section_html(title, body):
     """One labelled block of the report (ramp, main run, node usage over time). Empty body: nothing is drawn."""
     if not body:
