@@ -510,10 +510,11 @@ class MyRunnable(Runnable):
         ka = MyRunnable._ab_keepalive(generator, ab_text)
         if ka is None:
             return "reused (keep-alive)"
+        import benchmark_verdict as bv
         reused, total = ka
         if reused == 0:
             return "keep-alive requested, but ab reported 0 keep-alive requests, so every request used a new connection"
-        if reused < total * 0.9:
+        if reused < total * bv.AB_REUSED_MIN_FRACTION:
             return "keep-alive requested; ab reused connections for %d of %d requests" % (reused, total)
         return "reused (keep-alive)"
 

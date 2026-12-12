@@ -28,6 +28,8 @@ FEW_SAMPLES = 3              # rows resting on fewer samples get the "fewer than
 # Ramp step long enough for three readings: 75 s after the 15 s window, one reading at most every 20 s or so.
 K8S_STEP_FOR_MORE_READINGS_S = 90
 
+AB_REUSED_MIN_FRACTION = 0.9   # ab -k: below this share of keep-alive requests, connections were not reused
+
 # Moved from benchmark_report.py
 UTIL_MIN_RUN_S = {"kubernetes": 60, "ssh": 30}   # long enough for several collector readings inside the run
 GEN_USABLE_FRACTION = 0.8    # a single-core generator is treated as saturated above this share of the core
@@ -565,7 +567,7 @@ def ab_findings(ab_main, keep_alive_counts=None, ab_gen=None):
         out.append(_finding("MAIN_FAILURES", "warn", "main", variant="ab_non_2xx", failed=ab_main["failed"],
                             non_2xx=ab_main.get("non_2xx") or 0))
     ka = keep_alive_counts
-    if ka and ka[0] < ka[1] * 0.9:
+    if ka and ka[0] < ka[1] * AB_REUSED_MIN_FRACTION:
         out.append(_finding("AB_NO_KEEPALIVE", "warn", "main", variant="all" if ka[0] == 0 else "most", reused=ka[0],
                             total=ka[1]))
     if ab_gen and ab_gen["generator_bound"]:
