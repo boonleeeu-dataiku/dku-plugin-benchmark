@@ -668,15 +668,17 @@ def ramp_failures_html(ramp, findings=None):
     return html
 
 
-def ramp_no_cpu_note_html(missing, step_s):
-    """Kubernetes only: explains empty CPU cells in the ramp table (no metrics-server reading fell inside the step)."""
-    if not missing:
+def ramp_no_cpu_note_html(missing, step_s, findings=None):
+    """Kubernetes only: explains empty CPU cells in the ramp table (no metrics-server reading fell inside the step).
+    findings: the verdict's (benchmark_verdict.decide); made from missing and step_s when not given."""
+    d = _shown(bv.ramp_no_cpu_findings(missing, step_s) if findings is None else findings, "ramp").get("RAMP_NO_CPU")
+    if not d:
         return ""
     return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>No CPU reading fell inside the ramp step%s at '
             'concurrency %s.</b> Each step lasted %s s, and metrics-server refreshes pod usage only about every 15 s. Use a '
             '<b>Ramp step duration</b> of at least 30 s (60 s for about 3-4 readings per step) to get a CPU figure for every '
             'step. Throughput and latency are not affected.</p>' % (
-                GREY, "" if len(missing) == 1 else "s", ", ".join(str(c) for c in missing), step_s))
+                GREY, "" if len(d["levels"]) == 1 else "s", ", ".join(str(c) for c in d["levels"]), d["step_s"]))
 
 
 def no_peak_note_html(repeats=1):

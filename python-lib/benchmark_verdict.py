@@ -368,11 +368,19 @@ def ramp_failure_findings(ramp):
     return out
 
 
+def ramp_no_cpu_findings(missing, step_s):
+    """Kubernetes: ramp levels with no CPU reading inside the step."""
+    return [_finding("RAMP_NO_CPU", "warn", "ramp", levels=list(missing), step_s=step_s)] if missing else []
+
+
 def section_findings(ev, kind, inferred):
     """What the report's sections claim, for a run of this kind."""
     out = []
     if ev["ramp"]:
         out += ramp_failure_findings(ev["ramp"])
+        if ev["collector"] == "kubernetes":
+            out += ramp_no_cpu_findings([st["concurrency"] for st in ev["ramp"] if st.get("node_cpu_avg") is None],
+                                        ev["step_seconds"])
     return out
 
 

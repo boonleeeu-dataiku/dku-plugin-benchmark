@@ -845,7 +845,7 @@ class MyRunnable(Runnable):
             if self.config.get('collector') == 'kubernetes':
                 html += br.ramp_cpu_lag_note_html(ramp, ramp_step_seconds(self.config))
                 html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],
-                                                 ramp_step_seconds(self.config))
+                                                 ramp_step_seconds(self.config), findings)
             if ramp_stop:
                 html += "<p>Ramp stopped at concurrency %d because %s.%s</p>" % (
                     ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop],
