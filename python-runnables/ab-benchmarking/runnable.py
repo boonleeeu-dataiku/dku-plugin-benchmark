@@ -435,18 +435,18 @@ class MyRunnable(Runnable):
         pauses, pause_lag = ev['pauses'], ev['pause_lag']
         # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
         open_loop, main_c = ev['open_loop'], ev['main_c']
-        # Whole-run verdict: did a share of the requests lose seconds while the node was not busy? Then nothing in this
-        # run can size the node, and the report says so instead of giving capacity figures.
-        verdict = bc.inconclusive_verdict(ramp, ev['main_stats'], ev['main_node_cpu'], retrans)
-        if verdict:
-            verdict['keep_alive'] = keep_alive
-            logger.info(br.inconclusive_summary_text(verdict))
-        inferred = bc.infer_utilization([st for st in ramp if not st.get('stalled')], main_rps, cores, main_c) if ramp and not verdict else None
+        # What the report concludes: inconclusive (requests lost seconds while the node was not busy, so nothing in this
+        # run can size the node), a capacity result from the ramp, or a single run
+        decision = bv.decide(ev)
+        inconclusive = decision['kind'] == 'inconclusive'
+        if inconclusive:
+            logger.info(br.inconclusive_summary_text(decision['numbers']['delays']))
+        inferred = decision['numbers']['inferred']
         if inferred:
             logger.info(self._inference_summary_text(inferred, ev['main_cpu_in_window']))
         summary_html = ""
-        if verdict:
-            summary_html = br.inconclusive_summary_html(verdict)
+        if inconclusive:
+            summary_html = br.inconclusive_summary_html(decision['numbers']['delays'])
         elif cap:
             ctx = ev['ctx']
             summary_html = br.capacity_summary_html(cap, inferred, ctx)
@@ -494,7 +494,7 @@ class MyRunnable(Runnable):
         else:
             main_p50 = None if use_python else bc.parse_ab_details(text_output).get('p50')
             main_gen_cpu = (ab_gen or {}).get('generator_cpu_pct')
-        util = self._utilization_html(bc, collectors, ramp, ramp_stop, None if verdict else cap, inferred, cores, ab_start, ab_end, main_c,
+        util = self._utilization_html(bc, collectors, ramp, ramp_stop, None if inconclusive else cap, inferred, cores, ab_start, ab_end, main_c,
                                       main_rps, generator != 'vegeta', main_p50, main_gen_cpu,
                                       self._new_connections(keep_alive, generator, text_output if generator == 'ab' else None),
                                       parts=True, pauses=pauses, pause_lag_s=pause_lag)
@@ -508,7 +508,7 @@ class MyRunnable(Runnable):
         ramp_block = br.section_html("Concurrency ramp: %s" % ramp_desc, util["ramp"]) if ramp else ""
         timeline_block = br.section_html(br.timeline_title(bool(ramp)), util["timeline"])
         warnings = util["warnings"]
-        if verdict:   # figures stay as evidence, greyed, with no derived notes (peak comparison, "no peak" hints)
+        if inconclusive:   # figures stay as evidence, greyed, with no derived notes (peak comparison, "no peak" hints)
             main_block = br.section_html("Main run: %s" % main_desc, report_html + repeat_html + util["main"])
             return (summary_html + br.reference_only_open_html() + ramp_block + main_block + timeline_block + warnings + "</div>"
                     + br.legend_html(open_loop) + br.conditions_html(conditions))

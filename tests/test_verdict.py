@@ -1,0 +1,79 @@
+"""benchmark_verdict.decide(): the kind, the findings and the precedence table (dev/report-verdict.md, step 1).
+
+The wording is checked by the snapshots and the report rules; these tests look at the codes only.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python-lib"))
+
+import benchmark_collectors as bc  # noqa: E402
+import benchmark_verdict as bv  # noqa: E402
+
+
+def _py_result(rps=100.0, p50=10.0, p95=20.0, p99=30.0, failed=0, total=1000):
+    return {"rps": rps, "latency_ms": p50, "percentiles_ms": {50: p50, 95: p95, 99: p99}, "failed": failed,
+            "total": total, "errors": {"HTTP 500": failed} if failed else {}}
+
+
+def _ramp(points):
+    return [{"concurrency": c, "rps": r, "latency_ms": 1000.0 * c / r, "p50": 1000.0 * c / r, "p95": 2000.0 * c / r,
+             "p99": 3000.0 * c / r, "failed": 0} for c, r in points]
+
+
+def _verdict(ramp=(), ramp_stop=None, **kw):
+    ramp = list(ramp)
+    cap = bc.analyze_capacity(ramp) if ramp else None
+    ev = bv.evidence(ramp=ramp, ramp_stop=ramp_stop, cap=cap, step_seconds=5 if ramp else None,
+                     py_result=kw.pop("py_result", _py_result()), concurrency=8, main_rps=100.0, **kw)
+    return bv.decide(ev)
+
+
+def _codes(v):
+    return [f["code"] for f in v["findings"]]
+
+
+def test_single_run_without_the_ramp():
+    v = _verdict()
+    assert v["schema"] == bv.SCHEMA and v["kind"] == "single_run"
+    assert _codes(v) == ["NO_PEAK_SINGLE_RUN"] and v["suppressed"] == []
+    failed = _verdict(py_result=_py_result(failed=10), target_ms=5)
+    assert _codes(failed) == ["MAIN_FAILURES", "TARGET_EXCEEDED", "NO_PEAK_SINGLE_RUN"]
+
+
+def test_capacity_from_a_ramp_that_flattened():
+    v = _verdict(_ramp([(1, 100), (2, 190), (4, 200), (8, 201)]), "knee_confirmed")
+    assert v["kind"] == "capacity"
+    assert _codes(v) == ["PEAK", "RECOMMENDED", "FLATTENED", "IDLE_LATENCY"]
+    rec = v["findings"][1]
+    assert rec["data"]["variant"] == "below_peak" and rec["data"]["recommended"]["concurrency"] == 2
+    assert v["numbers"]["peak"]["concurrency"] == 8 and v["numbers"]["inferred"]
+
+
+def test_generator_limit_removes_the_capacity_conclusions():
+    v = _verdict(_ramp([(1, 100), (2, 190)]), "generator_bound")
+    assert _codes(v)[0] == "GENERATOR_LIMITED" and "PEAK" not in _codes(v) and "RECOMMENDED" not in _codes(v)
+    assert {"code": "PEAK", "by": "GENERATOR_LIMITED"} in v["suppressed"]
+
+
+def test_inconclusive_run_has_no_capacity_findings():
+    slow = _py_result(p50=2.0, p95=1500.0, p99=2500.0)   # a share of requests lost seconds, the median did not
+    v = _verdict(_ramp([(1, 100), (2, 190), (4, 200), (8, 201)]), "knee_confirmed", py_result=slow)
+    assert v["kind"] == "inconclusive" and _codes(v) == ["CONNECTION_DELAYS"]
+    assert v["numbers"]["inferred"] is None
+    assert {"code": "PEAK", "by": "CONNECTION_DELAYS"} in v["suppressed"]
+
+
+def test_suppression_table_order():
+    f = [bv._finding(c, "warn") for c in ("GENERATOR_LIMITED", "STALLED_STEPS", "PEAK", "IDLE_LATENCY")]
+    kept, suppressed = bv.apply_suppresses(f)
+    assert [x["code"] for x in kept] == ["GENERATOR_LIMITED", "IDLE_LATENCY"]
+    # a finding that was removed removes nothing itself
+    assert suppressed == [{"code": "STALLED_STEPS", "by": "GENERATOR_LIMITED"}, {"code": "PEAK", "by": "GENERATOR_LIMITED"}]
+
+
+def test_every_finding_has_the_fields_of_the_schema():
+    for v in (_verdict(), _verdict(_ramp([(1, 100), (2, 190), (4, 120)]), "knee_confirmed")):
+        for f in v["findings"]:
+            assert set(f) == {"code", "severity", "where", "data"}
+            assert f["severity"] in ("ok", "warn", "info") and f["where"] == ["summary"]

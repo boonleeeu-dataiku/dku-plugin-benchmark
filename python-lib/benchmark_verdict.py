@@ -112,3 +112,264 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "main_cpu_in_window": [x["cpu_pct"] for x in main_samples if ab_start <= x["t"] <= ab_end],
         "ctx": ctx,
     }
+
+
+# ---------------------------------------------------------------------------
+# Findings
+# ---------------------------------------------------------------------------
+
+SCHEMA = 1   # raise on any change to the fields or the codes
+
+# Codes of the capacity summary's conclusions about the node: removed by the findings that make them meaningless
+CAPACITY_CODES = ("PEAK", "FAILED_PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN")
+NODE_CPU_CODES = ("CPU_UNSETTLED", "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_NOT_LIMIT",
+                  "NODE_AT_CPU_LIMIT", "CPU_HIGH_DURING_COLLAPSE")
+# The rest of the capacity summary (capacity_findings): the latency target, the single request, warnings
+CAPACITY_TAIL_CODES = ("OPEN_LOOP_RATE", "REPEATS_SPREAD", "TARGET_UNAVAILABLE", "TARGET_NONE", "TARGET_ALL",
+                       "TARGET_BEST_LEVEL", "IDLE_LATENCY", "MAIN_FAILURES", "ERRATIC_PAST_PEAK",
+                       "GENERATOR_NEAR_SATURATION", "RAMP_STEP_FAILED")
+
+# Precedence, in order: each finding present removes the codes listed with it (one that was removed itself removes
+# nothing). The removed findings go to the verdict's `suppressed`, each with the code that removed it.
+SUPPRESSES = (
+    # 0.7.50: an inconclusive run gets no capacity summary at all. Step 2 takes MAIN_FAILURES, GENERATOR_NEAR_SATURATION
+    # and RAMP_STEP_FAILED out of this row when their section places move to findings (they are kept, without "summary").
+    ("CONNECTION_DELAYS", ("GENERATOR_LIMITED", "STALLED_STEPS") + CAPACITY_CODES + NODE_CPU_CODES + CAPACITY_TAIL_CODES),
+    ("GENERATOR_LIMITED", ("STALLED_STEPS",) + CAPACITY_CODES + NODE_CPU_CODES),
+    ("STALLED_STEPS", CAPACITY_CODES + NODE_CPU_CODES),
+)
+
+
+def _finding(code, severity, where="summary", **data):
+    """One claim of the report: code, severity (ok/warn/info), where it is shown (a list: one finding per code, even
+    when the report shows it in two places) and the values its sentence prints."""
+    return {"code": code, "severity": severity, "where": [where] if isinstance(where, str) else list(where),
+            "data": data}
+
+
+def _level(step):
+    """The figures a sentence prints for one ramp level (or run): concurrency, throughput and response times."""
+    if not step:
+        return None
+    return {k: step.get(k) for k in ("concurrency", "rps", "latency_ms", "p50", "p95", "p99")}
+
+
+def apply_suppresses(findings):
+    """findings -> (kept, suppressed) by the SUPPRESSES table; suppressed: [{code, by}] in the findings' order."""
+    removed = {}
+    for by, codes in SUPPRESSES:
+        if any(f["code"] == by and f["code"] not in removed for f in findings):
+            for f in findings:
+                if f["code"] in codes and f["code"] != by:
+                    removed.setdefault(f["code"], by)
+    kept = [f for f in findings if f["code"] not in removed]
+    suppressed = [{"code": f["code"], "by": removed[f["code"]]} for f in findings if f["code"] in removed]
+    return kept, suppressed
+
+
+def open_loop_finding(ol, peak_rps=None):
+    """An open-loop main run (fixed rate): did the node sustain it? ol: dict(rate, rps, p95, p99, failed, total, errors)."""
+    if ol.get("failed") or 0:
+        below = bool(peak_rps and float(ol.get("rate") or 0) < peak_rps)
+        return _finding("OPEN_LOOP_RATE", "warn", variant="rejected_below_closed_loop_peak" if below else "rejected",
+                        open_loop=ol, peak_rps=peak_rps)
+    return _finding("OPEN_LOOP_RATE", "ok", variant="ok", open_loop=ol, peak_rps=peak_rps)
+
+
+def repeat_finding(rep):
+    """A main run repeated several times: open loop, is the rate sustainable; closed loop, the spread and failures.
+    rep: dict(runs=[benchmark_report.run_stats...], run_s, rate, concurrency)."""
+    runs = rep["runs"]
+    bad = [r for r in runs if r["failed"]]
+    if rep.get("rate"):
+        if not bad:
+            return _finding("OPEN_LOOP_RATE", "ok", variant="repeats_ok", repeat=rep)
+        return _finding("OPEN_LOOP_RATE", "warn",
+                        variant="repeats_all_rejected" if len(bad) == len(runs) else "repeats_some_rejected", repeat=rep)
+    return _finding("REPEATS_SPREAD", "warn" if bad else "ok", variant="failures" if bad else "ok", repeat=rep)
+
+
+def inconclusive_findings(v):
+    """A run that lost seconds on a share of its requests. v: benchmark_collectors.inconclusive_verdict() with
+    keep_alive added."""
+    ms = v.get("main_stats") or {}
+    cpu = v.get("main_node_cpu")
+    out = [_finding("CONNECTION_DELAYS", "warn", variant="keep_alive_already_on" if v.get("keep_alive") else "keep_alive_off",
+                    main=bool(v.get("main")), main_stats={k: ms.get(k) for k in ("p50", "p99", "latency_ms")},
+                    node_cpu=cpu if (cpu is not None and v.get("main")) else None, steps=list(v.get("steps") or []))]
+    rt = v.get("retrans")
+    if rt and rt["retrans"]:
+        out.append(_finding("RETRANSMITS", "info", retrans=rt["retrans"], sent=rt["sent"], fraction=rt["fraction"]))
+    if v.get("queue_full"):
+        out.append(_finding("QUEUE_FULL", "info", levels=list(v["queue_full"])))
+    return out
+
+
+def capacity_findings(cap, inf=None, ctx=None):
+    """Every capacity-summary finding a ramp supports, before precedence (apply_suppresses). cap: from
+    benchmark_collectors.analyze_capacity; inf: from infer_utilization; ctx: evidence()['ctx']."""
+    ctx = ctx or {}
+    peak, rec = cap["peak"], cap["recommended"]
+    by_c = ctx.get("node_cpu_by_c") or {}
+    out = []
+    if ctx.get("generator_limited"):
+        # The ramp stopped because the load generator saturated: the node's own limit was not reached.
+        out.append(_finding("GENERATOR_LIMITED", "warn", peak=_level(peak)))
+    if ctx.get("stalled"):
+        nc = by_c.get(peak["concurrency"])
+        out.append(_finding("STALLED_STEPS", "warn", stalled=[dict(s) for s in ctx["stalled"]], highest=_level(peak),
+                            cpu={"avg": nc["avg"], "peak": nc["peak"]} if nc else None))
+
+    out.append(_finding("PEAK", "ok", peak=_level(peak)))
+    fp = cap.get("failed_peak")
+    if fp:
+        out.append(_finding("FAILED_PEAK", "warn", level=_level(fp), failed=fp["failed"]))
+    if rec["concurrency"] == peak["concurrency"]:
+        if cap.get("degraded_at"):
+            variant = "degraded"
+        elif cap.get("flat_at") or ctx.get("ramp_stop") == "knee_confirmed" or rec["concurrency"] != cap.get("highest_tested"):
+            variant = "flat"
+        else:
+            variant = "highest_tested"
+    else:
+        variant = "below_peak"
+    out.append(_finding("RECOMMENDED", "ok", variant=variant, recommended=_level(rec), fraction=RECOMMEND_FRACTION))
+
+    nc = by_c.get(rec["concurrency"])
+    if nc and not nc.get("settled", True) and nc["avg"] < HEADROOM_CPU_PCT:   # lagging and low: do not quote it
+        out.append(_finding("CPU_UNSETTLED", "info", concurrency=rec["concurrency"]))
+    elif nc:
+        out.append(_finding("CPU_AT_RECOMMENDED", "info", concurrency=rec["concurrency"], avg=nc["avg"], peak=nc["peak"]))
+        if nc["avg"] >= HEADROOM_CPU_PCT:
+            out.append(_finding("LOW_HEADROOM", "warn", concurrency=rec["concurrency"], avg=nc["avg"]))
+    hot_c = sorted(c for c, v in by_c.items() if v and v["avg"] >= POD_LIMIT_CPU_PCT)   # every level at the limit
+    hot = max((by_c[c] for c in hot_c), key=lambda v: v["avg"]) if hot_c else None
+    if ctx.get("pod_cpu_limit") and hot:
+        out.append(_finding("POD_AT_CPU_LIMIT", "warn", avg=hot["avg"], levels=hot_c))
+    np_ = by_c.get(peak["concurrency"])
+    if np_ and np_.get("settled", True) and np_["avg"] < NOT_LIMIT_CPU_PCT:
+        out.append(_finding("NODE_NOT_LIMIT", "warn", concurrency=peak["concurrency"], avg=np_["avg"],
+                            advise_keep_alive=ctx.get("collector") == "kubernetes" and not ctx.get("keep_alive")))
+    deg, safe = cap.get("degraded_at"), cap.get("max_safe")
+    if deg:
+        out.append(_finding("SAFE_CEILING", "warn", safe=safe["concurrency"] if safe else None, degraded=_level(deg),
+                            drop_pct=100.0 * (1 - deg["rps"] / peak["rps"])))
+        cores = ctx.get("cores")
+        a, b = by_c.get(peak["concurrency"]), by_c.get(deg["concurrency"])
+        if cores and a and b and peak.get("rps") and deg.get("rps") and b["avg"] >= HEADROOM_CPU_PCT:
+            per_a = a["avg"] * cores * 10.0 / peak["rps"]
+            per_b = b["avg"] * cores * 10.0 / deg["rps"]
+            if per_b >= OVERLOAD_COST_RATIO * per_a:
+                out.append(_finding("CPU_HIGH_DURING_COLLAPSE", "warn", concurrency=deg["concurrency"], avg=b["avg"],
+                                    cpu_ms_per_request=per_b, peak_cpu_ms_per_request=per_a,
+                                    peak_concurrency=peak["concurrency"]))
+    elif ctx.get("ramp_stop") == "knee_confirmed" or cap.get("flat_at"):
+        knee = (inf or {}).get("saturation_concurrency") or cap.get("flat_at") or rec["concurrency"]
+        out.append(_finding("FLATTENED", "info", rps=peak["rps"], knee=knee, highest_tested=cap.get("highest_tested")))
+    elif np_ and np_["avg"] >= AT_LIMIT_CPU_PCT:
+        out.append(_finding("NODE_AT_CPU_LIMIT", "info", avg=np_["avg"], concurrency=peak["concurrency"],
+                            ramp_stop_text=ctx.get("ramp_stop_text")))
+    else:
+        out.append(_finding("NO_SLOWDOWN", "info", highest_tested=cap.get("highest_tested"),
+                            ramp_stop_text=ctx.get("ramp_stop_text")))
+    return out + _capacity_tail_findings(cap, inf, ctx)
+
+
+def _capacity_tail_findings(cap, inf, ctx):
+    """Latency target, single-request time and warnings (shown for every capacity outcome)."""
+    rec = cap["recommended"]
+    out = []
+    if ctx.get("repeat"):
+        out.append(repeat_finding(ctx["repeat"]))
+    elif ctx.get("open_loop"):
+        out.append(open_loop_finding(ctx["open_loop"], (cap.get("peak") or {}).get("rps")))
+    t = cap.get("target")
+    if t:
+        target = {"percentile": t["percentile"], "ms": t["ms"]}
+        if t["status"] == "unavailable":
+            out.append(_finding("TARGET_UNAVAILABLE", "info", **target))
+        elif t["status"] == "none":
+            out.append(_finding("TARGET_NONE", "warn", **target))
+        else:
+            b = t["best"]
+            best = dict(_level(b), value=b.get("p%d" % t["percentile"]))
+            if t["status"] == "all":
+                out.append(_finding("TARGET_ALL", "ok", best=best, **target))
+            else:
+                out.append(_finding("TARGET_BEST_LEVEL", "ok" if b["concurrency"] >= rec["concurrency"] else "info",
+                                    best=best, first_exceeding=t.get("first_exceeding"), **target))
+    if cap.get("idle"):
+        out.append(_finding("IDLE_LATENCY", "info", idle=_level(cap["idle"])))
+    me = ctx.get("main_errors")
+    if me:
+        out.append(_finding("MAIN_FAILURES", "warn", variant="ab_non_2xx", failed=me["failed"], non_2xx=me["non_2xx"]))
+    pk = (inf or {}).get("past_knee")
+    if pk and pk.get("erratic"):
+        out.append(_finding("ERRATIC_PAST_PEAK", "warn"))
+    if ctx.get("gen_bound"):
+        out.append(_finding("GENERATOR_NEAR_SATURATION", "warn"))
+    if ctx.get("failed_step"):
+        out.append(_finding("RAMP_STEP_FAILED", "warn"))
+    return out
+
+
+def single_run_findings(main, target_ms=None, target_percentile=95, open_loop=False, rate=None, repeat=None,
+                        node_cpu=None):
+    """A run without the ramp: failures, node CPU, the latency target, and that it gives no peak.
+    main: dict(rps, p50, p95, p99, failed, total, errors); node_cpu: evidence()['node_cpu']."""
+    out = []
+    failed, total = main.get("failed") or 0, main.get("total") or 0
+    if repeat:
+        out.append(repeat_finding(repeat))
+    elif failed:
+        out.append(_finding("MAIN_FAILURES", "warn", variant="open_loop" if open_loop and rate else "closed_loop",
+                            failed=failed, total=total, errors=main.get("errors")))
+    if node_cpu and node_cpu.get("avg") is not None and node_cpu["avg"] >= SATURATED_CPU_PCT:
+        out.append(_finding("NODE_SATURATED", "warn", avg=node_cpu["avg"], peak=node_cpu.get("peak") or node_cpu["avg"]))
+    elif node_cpu and node_cpu.get("avg") is not None and node_cpu.get("nodes") == 1:
+        out.append(_finding("CPU_SINGLE_RUN", "info", avg=node_cpu["avg"], peak=node_cpu.get("peak") or node_cpu["avg"]))
+    if target_ms:
+        key = "p%d" % target_percentile
+        value = main.get(key)
+        target = {"percentile": target_percentile, "ms": target_ms, "value": value}
+        if value is None:
+            out.append(_finding("TARGET_NOT_MEASURED", "info", **target))
+        elif value <= target_ms:
+            out.append(_finding("TARGET_MET", "ok", **target))
+        else:
+            out.append(_finding("TARGET_EXCEEDED", "warn", **target))
+    out.append(_finding("NO_PEAK_SINGLE_RUN", "info"))
+    return out
+
+
+def decide(ev):
+    """evidence() -> the verdict: dict(schema, kind, numbers, findings, suppressed). kind is one of unusable (not used
+    until F1 is fixed), inconclusive, capacity, single_run. Reproduces 0.7.50's decisions, faults included."""
+    ramp, cap = ev["ramp"], ev["cap"]
+    # Did a share of the requests lose seconds while the node was not busy? Then nothing in this run can size the node.
+    # (Marks the affected ramp steps 'delayed'.)
+    delays = bc.inconclusive_verdict(ramp, ev["main_stats"], ev["main_node_cpu"], ev["retrans"])
+    if delays:
+        delays["keep_alive"] = ev["keep_alive"]
+    inferred = (bc.infer_utilization([st for st in ramp if not st.get("stalled")], ev["main_rps"], ev["cores"], ev["main_c"])
+                if ramp and not delays else None)
+    if delays:
+        kind = "inconclusive"
+        findings = inconclusive_findings(delays) + (capacity_findings(cap, None, ev["ctx"]) if cap else [])
+    elif cap:
+        kind = "capacity"
+        findings = capacity_findings(cap, inferred, ev["ctx"])
+    else:
+        kind = "single_run"
+        findings = single_run_findings(ev["main"], ev["target_ms"], ev["target_pct"], ev["open_loop"], ev["rate"],
+                                       ev["repeat"], ev["node_cpu"])
+    findings, suppressed = apply_suppresses(findings)
+    numbers = {
+        "peak": _level((cap or {}).get("peak")), "recommended": _level((cap or {}).get("recommended")),
+        "safe_ceiling": _level((cap or {}).get("max_safe")), "degraded_at": _level((cap or {}).get("degraded_at")),
+        "failed_peak": _level((cap or {}).get("failed_peak")), "idle": _level((cap or {}).get("idle")),
+        "flat_at": (cap or {}).get("flat_at"), "highest_tested": (cap or {}).get("highest_tested"),
+        "main": ev["main"], "main_node_cpu": ev["main_node_cpu"], "node_cpu": ev["node_cpu"],
+        "node_cpu_by_c": ev["node_cpu_by_c"], "inferred": inferred, "delays": delays,
+    }
+    return {"schema": SCHEMA, "kind": kind, "numbers": numbers, "findings": findings, "suppressed": suppressed}
