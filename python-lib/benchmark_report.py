@@ -328,6 +328,19 @@ MESSAGES = {
     "OPEN_LOOP_BELOW_PEAK_FAILURES": " Even so, {failed} requests failed. Errors at a rate well below the peak point to "
                                      "short stalls or queue limits on the node, not a steady overload; look at the error "
                                      "details above.",
+    "CPU_ESTIMATE.above_100": "The utilization law (throughput x time per request / cores) gives {pct}% of {cores} cores, "
+                              "which is above 100%. That means the time per request includes waiting that is not CPU "
+                              "(network, connection setup) or the node has more than {cores} cores, so treat it as an upper "
+                              "bound, not a CPU figure; use the per-request CPU below.",
+    "CPU_ESTIMATE.at_peak": "At peak throughput the node would be using about **{pct}%** of its {cores} CPU cores "
+                            "(utilization law: throughput x time per request / cores).",
+    "CPU_ESTIMATE.needs_cores": "Enter 'CPU cores of the API node' in the macro settings to get a CPU estimate.",
+    "CPU_ESTIMATE.main_beyond_peak": "The main run used {c} concurrent requests, past the peak, so its own figure (~{pct}%) "
+                                     "is not representative; use the one above.",
+    "CPU_ESTIMATE.implied": "**If the node is saturated at the peak, each request needs about {ms} ms of CPU** (cores / peak "
+                            "throughput).",
+    "CPU_ESTIMATE.waiting": " That leaves about {waiting} ms of the {service} ms mean single-request time as waiting.",
+    "CPU_ESTIMATE.caveat": "This is inferred from timings from outside the node and assumes no other workload on it.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -1147,31 +1160,20 @@ def cpu_details_html(inf, cores, main_concurrency=None, findings=None):
     d = _shown(findings, "ramp").get("CPU_ESTIMATE")
     if not d:
         return ""
-    body = ""
-    if d["variant"] == "above_100":
-        # Above 100% is not a CPU figure: the time per request includes waiting. Do not headline it.
-        body += ("<p>The utilization law (throughput x time per request / cores) gives %.0f%% of %s cores, which is "
-                 "above 100%%. That means the time per request includes waiting that is not CPU (network, connection "
-                 "setup) or the node has more than %s cores, so treat it as an upper bound, not a CPU figure; use "
-                 "the per-request CPU below.</p>" % (d["pct"], d["cores"], d["cores"]))
-    elif d["variant"] == "at_peak":
-        body += ("<p>At peak throughput the node would be using about <b>%.0f%%</b> of its %s CPU cores "
-                 "(utilization law: throughput x time per request / cores).</p>" % (d["pct"], d["cores"]))
-    else:
-        body += "<p>Enter 'CPU cores of the API node' in the macro settings to get a CPU estimate.</p>"
+    # above 100% is not a CPU figure (the time per request includes waiting), so it is not headlined
+    fields = {} if d["variant"] == "needs_cores" else {"pct": "%.0f" % d["pct"], "cores": d["cores"]}
+    paragraphs = [[_m("CPU_ESTIMATE." + d["variant"], **fields)]]
     beyond = d["main_beyond_peak"]
     if beyond:
-        body += ("<p>The main run used %s concurrent requests, past the peak, so its own figure (~%.0f%%) is not "
-                 "representative; use the one above.</p>" % (beyond["concurrency"], beyond["pct"]))
+        paragraphs.append([_m("CPU_ESTIMATE.main_beyond_peak", c=beyond["concurrency"], pct="%.0f" % beyond["pct"])])
     implied, service = d["implied_ms"], d["service_ms"]
     if implied is not None:
-        body += ("<p><b>If the node is saturated at the peak, each request needs about %.1f ms of CPU</b> (cores / peak "
-                 "throughput)." % implied)
+        msgs = [_m("CPU_ESTIMATE.implied", ms="%.1f" % implied)]
         if service > implied:
-            body += " That leaves about %.1f ms of the %.1f ms mean single-request time as waiting." % (
-                service - implied, service)
-        body += "</p>"
-    body += "<p><i>This is inferred from timings from outside the node and assumes no other workload on it.</i></p>"
+            msgs.append(_m("CPU_ESTIMATE.waiting", waiting="%.1f" % (service - implied), service="%.1f" % service))
+        paragraphs.append(msgs)
+    body = "".join(_p("CPU_ESTIMATE", *msgs) for msgs in paragraphs)
+    body += "<p%s><i>%s</i></p>" % (_attr("CPU_ESTIMATE"), render_html(_m("CPU_ESTIMATE.caveat")))
     return "<details><summary><b>Indicative CPU estimate</b> (black-box, read with care)</summary>%s</details>" % body
 
 
