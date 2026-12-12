@@ -58,6 +58,12 @@ def _kind_list(errs):
     return _Data(", ".join("%s x%s" % kv for kv in sorted(errs.items(), key=lambda kv: -kv[1])))
 
 
+def _concurrent(n, trim=True):
+    """"8 concurrent requests". trim (the capacity summary): the singular after any number ending in 1, so also
+    after 11."""
+    return _m("TEXT.concurrent_request" if trim and str(n).endswith("1") else "TEXT.concurrent_requests", n=n)
+
+
 def _strip_tags(text):
     return re.sub(r"<[^>]+>", "", text).replace("&amp;", "&")
 
@@ -109,6 +115,22 @@ MESSAGES = {
     "OPEN_LOOP_RATE.end.rejected_below_closed_loop_peak": ", although it is below the closed-loop peak. Plan real traffic "
                                                           "below this rate.",
     "TEXT.error_kinds": " ({kinds})",
+    "OPEN_LOOP_RATE.repeat_head": "**Open-loop test at {rate} requests/s, {n} runs of {run_s} s:** ",
+    "OPEN_LOOP_RATE.repeats_ok": "all {n} runs had no failures. Worst p95 {p95}, worst p99 {p99}. This rate looks "
+                                 "sustainable.",
+    "OPEN_LOOP_RATE.repeats_rejected": "{who}{kinds}, with {spread} of requests failing. Worst p99 {p99}. {verdict}; plan "
+                                       "real traffic below it.",
+    "OPEN_LOOP_RATE.who.all": "**every run rejected requests**",
+    "OPEN_LOOP_RATE.who.some": "**{bad} of {n} runs rejected requests**",
+    "OPEN_LOOP_RATE.verdict.all": "This rate is not sustainable",
+    "OPEN_LOOP_RATE.verdict.some": "This rate is not reliably sustainable",
+    "REPEATS_SPREAD.head": "**Main run at {at}, {n} runs of {run_s} s:** ",
+    "REPEATS_SPREAD": "throughput {low} to {high} requests/s, worst p95 {p95}.",
+    "REPEATS_SPREAD.ok": " No failures in any run.",
+    "REPEATS_SPREAD.failures": " **{bad} of {n} runs had failed requests**{kinds} ({spread} of requests).",
+    "TEXT.range": "{low} to {high}",
+    "TEXT.concurrent_request": "{n} concurrent request",
+    "TEXT.concurrent_requests": "{n} concurrent requests",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -216,12 +238,12 @@ def _fail_pct(run):
     return 100.0 * run["failed"] / run["total"] if run.get("total") else 0.0
 
 
-def repeat_line(rep, finding=None):
+def repeat_line(rep, finding=None, trim=False):
     """One summary line for a main run repeated several times. rep: dict(runs=[run_stats...], run_s, rate, concurrency).
     Open loop (rate set) answers 'is this rate sustainable?'; closed loop reports the spread. finding: its
-    OPEN_LOOP_RATE or REPEATS_SPREAD finding (made from rep when not given)."""
+    OPEN_LOOP_RATE or REPEATS_SPREAD finding (made from rep when not given). trim: see _concurrent."""
     f = finding or bv.repeat_finding(rep)
-    variant = f["data"]["variant"]
+    code, variant = f["code"], f["data"]["variant"]
     runs = rep["runs"]
     n = len(runs)
     bad = [r for r in runs if r["failed"]]
@@ -231,29 +253,28 @@ def repeat_line(rep, finding=None):
     for r in bad:
         for k, v in r["errors"].items():
             errs[k] = errs.get(k, 0) + v
-    kinds = " (%s)" % _error_kinds(errs) if errs else ""
     pcts = [_fail_pct(r) for r in bad]
     shown = ["%.1f%%" % v for v in (min(pcts), max(pcts))] if pcts else []
     # compare as printed, so two rates that round alike do not read as "1.1% to 1.1%"
-    spread = (shown[0] if shown[0] == shown[1] else " to ".join(shown)) if shown else ""
-    if f["code"] == "OPEN_LOOP_RATE":
-        head = "<b>Open-loop test at %s requests/s, %d runs of %s s:</b> " % (rep["rate"], n, rep.get("run_s"))
+    spread = "" if not shown else shown[0] if shown[0] == shown[1] else _m("TEXT.range", low=shown[0], high=shown[1])
+    if code == "OPEN_LOOP_RATE":
+        head = _m("OPEN_LOOP_RATE.repeat_head", rate=rep["rate"], n=n, run_s=rep.get("run_s"))
         if variant == "repeats_ok":
-            return (f["severity"], head + "all %d runs had no failures. Worst p95 %s, worst p99 %s. This rate looks "
-                                          "sustainable." % (n, _ms(worst_p95), _ms(worst_p99)))
-        every = variant == "repeats_all_rejected"
-        who = "<b>every run rejected requests</b>" if every else "<b>%d of %d runs rejected requests</b>" % (len(bad), n)
-        verdict = ("This rate is not sustainable" if every else "This rate is not reliably sustainable")
-        return (f["severity"], head + "%s%s, with %s of requests failing. Worst p99 %s. %s; plan real traffic below it."
-                % (who, kinds, spread, _ms(worst_p99), verdict))
+            return Line(f["severity"], code, head, _m("OPEN_LOOP_RATE.repeats_ok", n=n, p95=_ms(worst_p95),
+                                                      p99=_ms(worst_p99)))
+        which = "all" if variant == "repeats_all_rejected" else "some"
+        return Line(f["severity"], code, head, _m(
+            "OPEN_LOOP_RATE.repeats_rejected", who=_m("OPEN_LOOP_RATE.who." + which, bad=len(bad), n=n),
+            kinds=_kinds(errs), spread=spread, p99=_ms(worst_p99), verdict=_m("OPEN_LOOP_RATE.verdict." + which)))
     rates = [r["rps"] for r in runs if r.get("rps")]
-    head = "<b>Main run at %s concurrent requests, %d runs of %s s:</b> " % (rep.get("concurrency"), n, rep.get("run_s"))
-    text = head + "throughput %s to %s requests/s, worst p95 %s." % (
-        _rps(min(rates)) if rates else "n/a", _rps(max(rates)) if rates else "n/a", _ms(worst_p95))
+    head = _m("REPEATS_SPREAD.head", at=_concurrent(rep.get("concurrency"), trim), n=n, run_s=rep.get("run_s"))
+    body = _m("REPEATS_SPREAD", low=_rps(min(rates)) if rates else "n/a", high=_rps(max(rates)) if rates else "n/a",
+              p95=_ms(worst_p95))
     if variant == "failures":
-        return (f["severity"], text + " <b>%d of %d runs had failed requests</b>%s (%s of requests)."
-                % (len(bad), n, kinds, spread))
-    return (f["severity"], text + " No failures in any run.")
+        end = _m("REPEATS_SPREAD.failures", bad=len(bad), n=n, kinds=_kinds(errs), spread=spread)
+    else:
+        end = _m("REPEATS_SPREAD.ok")
+    return Line(f["severity"], code, head, body, end)
 
 
 def repeat_table_html(runs, rate=None, concurrency=None):
@@ -603,7 +624,7 @@ def _render_tail(f):
     code, sev = f["code"], f["severity"]
     if code in ("OPEN_LOOP_RATE", "REPEATS_SPREAD"):
         if "repeat" in d:
-            return [repeat_line(d["repeat"], f)]
+            return [repeat_line(d["repeat"], f, trim=True)]
         return [open_loop_line(d["open_loop"], d["peak_rps"], f)]
     if code == "TARGET_UNAVAILABLE":
         return [(sev, "Latency target (%s): not available for this load generator." % _target_label(d))]
