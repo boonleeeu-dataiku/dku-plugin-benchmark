@@ -6,8 +6,6 @@ name: layer-c
 # Standard ubuntu-24.04 runners only. SSH keys, the password and the TLS certificate are made for each run.
 on:
   workflow_dispatch:
-  push:   # TEMPORARY, while developing: remove before merging
-    branches: [claude/layer-c-236a61]
 
 permissions:
   contents: read
