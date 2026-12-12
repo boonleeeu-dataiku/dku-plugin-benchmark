@@ -694,26 +694,26 @@ def no_peak_note_html(repeats=1, findings=None):
             'concurrency ramp: tick <b>Run a concurrency ramp</b> and run again.</p>' % (GREY, which))
 
 
-def main_run_note_html(cap, main_concurrency, main_rps=None, cpu_measured=False):
-    """Warn when the main run used a concurrency above the tested safe ceiling, or beat the ramp's peak."""
-    peak = (cap or {}).get("peak")
-    safe = cap.get("max_safe") if cap else None
-    try:
-        main_c = int(main_concurrency)
-    except (TypeError, ValueError):
-        return ""
-    if peak and main_rps and main_c > peak["concurrency"] and main_rps > 1.1 * peak["rps"]:
+def main_run_note_html(cap, main_concurrency, main_rps=None, cpu_measured=False, findings=None):
+    """Warn when the main run used a concurrency above the tested safe ceiling, or beat the ramp's peak.
+    findings: the verdict's (benchmark_verdict.decide); made from the other arguments when not given."""
+    if findings is None:
+        findings = bv.main_run_findings(cap, main_concurrency, main_rps, cpu_measured)
+    shown = _shown(findings, "main")
+    if "RAMP_MISSED_PEAK" in shown:
+        d = shown["RAMP_MISSED_PEAK"]
         return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>The ramp did not find the node\'s peak.</b> '
                 'This main run reached %s requests/s with %d concurrent requests, %.0f%% above the ramp\'s peak of %s requests/s '
                 'at %d. Treat the Capacity summary\'s peak, recommendation and safe ceiling with care (see any stalled steps in '
                 'the ramp table) and repeat the ramp.</p>' % (
-                    GREY, _rps(main_rps), main_c, 100.0 * (main_rps / peak["rps"] - 1), _rps(peak["rps"]), peak["concurrency"]))
-    if safe and main_c > safe["concurrency"]:
-        cause = ("Its numbers describe an overloaded node" if cpu_measured else
+                    GREY, _rps(d["main_rps"]), d["concurrency"], d["above_pct"], _rps(d["peak_rps"]), d["peak_concurrency"]))
+    if "MAIN_ABOVE_SAFE" in shown:
+        d = shown["MAIN_ABOVE_SAFE"]
+        cause = ("Its numbers describe an overloaded node" if d["variant"] == "cpu_measured" else
                  "Throughput fell above that level, but without node CPU readings the cause cannot be told (CPU overload, or a "
                  "connection or queue limit), so its numbers describe a node past its safe level")
         return ("<p><b>Note:</b> this main run used %d concurrent requests, above the safe ceiling of %d found by the ramp. "
-                "%s; use the Capacity summary at the top for sizing.</p>" % (main_c, safe["concurrency"], cause))
+                "%s; use the Capacity summary at the top for sizing.</p>" % (d["concurrency"], d["safe"], cause))
     return ""
 
 

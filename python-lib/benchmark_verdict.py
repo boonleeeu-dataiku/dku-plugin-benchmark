@@ -392,6 +392,24 @@ def no_peak_finding(repeats=1):
     return _finding("NO_PEAK_SINGLE_RUN", "info", "main", runs=repeats)
 
 
+def main_run_findings(cap, main_concurrency, main_rps=None, cpu_measured=False):
+    """A closed-loop main run against the ramp: it beat the peak, or it ran above the safe ceiling."""
+    peak = (cap or {}).get("peak")
+    safe = cap.get("max_safe") if cap else None
+    try:
+        main_c = int(main_concurrency)
+    except (TypeError, ValueError):
+        return []
+    if peak and main_rps and main_c > peak["concurrency"] and main_rps > RAMP_MISSED_PEAK_FACTOR * peak["rps"]:
+        return [_finding("RAMP_MISSED_PEAK", "warn", "main", main_rps=main_rps, concurrency=main_c,
+                         above_pct=100.0 * (main_rps / peak["rps"] - 1), peak_rps=peak["rps"],
+                         peak_concurrency=peak["concurrency"])]
+    if safe and main_c > safe["concurrency"]:
+        return [_finding("MAIN_ABOVE_SAFE", "warn", "main", variant="cpu_measured" if cpu_measured else "no_cpu",
+                         concurrency=main_c, safe=safe["concurrency"])]
+    return []
+
+
 def section_findings(ev, kind, inferred):
     """What the report's sections claim, for a run of this kind."""
     out = []
@@ -401,6 +419,9 @@ def section_findings(ev, kind, inferred):
             out += ramp_cpu_lag_findings(ev["ramp"], ev["step_seconds"])
             out += ramp_no_cpu_findings([st["concurrency"] for st in ev["ramp"] if st.get("node_cpu_avg") is None],
                                         ev["step_seconds"])
+    if kind == "capacity" and not ev["open_loop"]:
+        cpu_measured = bool(ev["ramp"]) and any(st.get("node_cpu_avg") is not None for st in ev["ramp"])
+        out += main_run_findings(ev["cap"], ev["main_c"], ev["main_rps"], cpu_measured)
     if kind == "single_run":
         out.append(no_peak_finding(len(ev["repeat"]["runs"]) if ev["repeat"] else 1))
     return out
