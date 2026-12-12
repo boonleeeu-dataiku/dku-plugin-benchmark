@@ -388,28 +388,6 @@ class MyRunnable(Runnable):
             img_tag = '<img alt="Main run: response time of each request, ranked from fastest to slowest" src="data:image/png;base64,{0}">'.format(data_uri)
             ab_main = bc.parse_ab_text(text_output)
             main_rps = ab_main.get('rps')
-            report_html = ("<pre> APACHE BENCH CALL: \n" + call_desc + "\n </pre>" + "<h3>Main run: Apache Bench output</h3><pre>"
-                           + text_output + "</pre>")
-            if ab_main.get('failed'):
-                report_html += ("<p><b>Warning:</b> %d requests failed or returned an HTTP error (%d non-2xx "
-                                "responses, which ab does not count under \"Failed requests\"). Throughput and "
-                                "latency include them. Apache Bench does not say which status codes; the Python "
-                                "load generator reports them and shows the first error response.</p>" % (
-                                    ab_main['failed'], ab_main.get('non_2xx') or 0))
-            ka = bc.parse_ab_keepalive(text_output) if keep_alive else None
-            if ka and ka[0] < ka[1] * 0.9:
-                report_html += ("<p><b>Warning: connections were not reused.</b> Keep-alive was on (ab -k), but ab reported %d "
-                                "keep-alive requests out of %d, so %s requests opened a new connection. ab speaks HTTP/1.0, "
-                                "which a server can only keep open when its response has a Content-Length; a chunked or "
-                                "streamed response is closed after each request. Results include connection setup. "
-                                "Use the Python load generator, which speaks HTTP/1.1, to measure with reused "
-                                "connections.</p>" % (ka[0], ka[1], "all" if ka[0] == 0 else "most"))
-            if ab_gen and ab_gen['generator_bound']:
-                report_html += ("<p><b>Warning: generator-bound.</b> Apache Bench used %.0f%% of one core (it is "
-                                "single-threaded), so throughput may be capped by ab and latencies include client-side "
-                                "delay. The server's real capacity is likely higher than measured. Lower the concurrency, "
-                                "run from a less loaded host, or use vegeta, which uses all cores.</p>" % ab_gen['generator_cpu_pct'])
-            report_html += "<h3>Main run: response time of each request, ranked from fastest to slowest</h3>" + img_tag
             ab_det = bc.parse_ab_details(text_output)
             logger.info("BENCHMARK SUMMARY (ab): total=%s failed=%s (non-2xx=%s) rps=%s mean=%sms p50=%s p95=%s p99=%s",
                         ab_det.get('total'), ab_main.get('failed'), ab_main.get('non_2xx'), ab_main.get('rps'),
@@ -437,7 +415,7 @@ class MyRunnable(Runnable):
             concurrency=concurrency, target_rate=target_rate, repeat=repeat, target_ms=target_ms, target_pct=target_pct,
             retrans=retrans, main_rps=main_rps, has_collectors=bool(collectors),
             collector_errors=[e for col in collectors for e in col.errors], by_requests=by_requests, main_p50=main_p50,
-            main_gen_cpu=main_gen_cpu, new_conn=new_conn)
+            main_gen_cpu=main_gen_cpu, new_conn=new_conn, ab_gen=ab_gen)
         pauses, pause_lag = ev['pauses'], ev['pause_lag']
         # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
         open_loop, main_c = ev['open_loop'], ev['main_c']
@@ -452,6 +430,10 @@ class MyRunnable(Runnable):
             logger.info(self._inference_summary_text(inferred, ev['main_cpu_in_window']))
         if use_python:
             report_html = self._python_report_html(py_result, call_desc, decision['findings'])
+        else:
+            report_html = ("<pre> APACHE BENCH CALL: \n" + call_desc + "\n </pre>" + "<h3>Main run: Apache Bench output</h3><pre>"
+                           + text_output + "</pre>" + br.ab_warnings_html(decision['findings'])
+                           + "<h3>Main run: response time of each request, ranked from fastest to slowest</h3>" + img_tag)
         summary_html = ""
         if inconclusive:
             summary_html = br.inconclusive_summary_html(decision)

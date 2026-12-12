@@ -40,12 +40,12 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
              step_seconds=None, cores=None, pod_cpu_limit=False, keep_alive=False, generator="python", py_result=None,
              ab_text=None, concurrency=None, target_rate=None, repeat=None, target_ms=None, target_pct=95, retrans=None,
              main_rps=None, has_collectors=False, collector_errors=(), by_requests=True, main_p50=None, main_gen_cpu=None,
-             new_conn=False):
+             new_conn=False, ab_gen=None):
     """Everything the verdict is decided from, in one dict.
 
     samples: every collector reading of the run; ab_start/ab_end: the main run on the readings' clock; pauses: the idle
     gaps between repeated main runs. py_result: the worst main run of the Python or vegeta generator; ab_text: Apache
-    Bench's output (one of the two). The other arguments are what run() measured or was set to.
+    Bench's output (one of the two); ab_gen: the CPU Apache Bench itself used. The other arguments are what run() measured or was set to.
 
     has_collectors, collector_errors: whether node collectors ran, and what they reported. by_requests, main_p50,
     main_gen_cpu, new_conn: what the advice on a too-short run is worked out from.
@@ -113,7 +113,8 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "ramp": ramp, "ramp_stop": ramp_stop, "cap": cap, "stalled_steps": stalled_steps,
         "node_cpu_by_c": node_cpu_by_c, "cores": cores, "pod_cpu_limit": pod_cpu_limit,
         # the main run
-        "main": main, "py_result": py_result if use_python else None, "main_stats": main_stats, "main_rps": main_rps, "retrans": retrans,
+        "main": main, "py_result": py_result if use_python else None, "ab_main": ab_main, "ab_gen": ab_gen,
+        "ab_keep_alive": bc.parse_ab_keepalive(ab_text) if ab_main is not None and keep_alive else None, "main_stats": main_stats, "main_rps": main_rps, "retrans": retrans,
         "has_samples": bool(samples), "samples": samples, "has_collectors": has_collectors,
         "collector_errors": list(collector_errors), "ab_start": ab_start, "ab_end": ab_end,
         "by_requests": by_requests, "main_p50": main_p50, "main_gen_cpu": main_gen_cpu, "new_conn": new_conn,
@@ -141,7 +142,7 @@ CAPACITY_TAIL_CODES = ("OPEN_LOOP_RATE", "REPEATS_SPREAD", "TARGET_UNAVAILABLE",
                        "TARGET_BEST_LEVEL", "IDLE_LATENCY", "MAIN_FAILURES", "ERRATIC_PAST_PEAK",
                        "GENERATOR_NEAR_SATURATION", "RAMP_STEP_FAILED")
 # Of those, the ones a report section shows as well: kept when the run is inconclusive
-SECTION_KEPT_CODES = ("RAMP_STEP_FAILED",)
+SECTION_KEPT_CODES = ("MAIN_FAILURES", "RAMP_STEP_FAILED",)
 
 # Precedence, in order: each finding present removes the codes listed with it (one that was removed itself removes
 # nothing). The removed findings go to the verdict's `suppressed`, each with the code that removed it.
@@ -545,11 +546,29 @@ def main_result_findings(r):
     return out
 
 
+def ab_findings(ab_main, keep_alive_counts=None, ab_gen=None):
+    """Apache Bench's main run, under its output. ab_main: benchmark_collectors.parse_ab_text(); keep_alive_counts:
+    parse_ab_keepalive() when keep-alive was on; ab_gen: ab's own CPU use."""
+    out = []
+    if ab_main.get("failed"):
+        out.append(_finding("MAIN_FAILURES", "warn", "main", variant="ab_non_2xx", failed=ab_main["failed"],
+                            non_2xx=ab_main.get("non_2xx") or 0))
+    ka = keep_alive_counts
+    if ka and ka[0] < ka[1] * 0.9:
+        out.append(_finding("AB_NO_KEEPALIVE", "warn", "main", variant="all" if ka[0] == 0 else "most", reused=ka[0],
+                            total=ka[1]))
+    if ab_gen and ab_gen["generator_bound"]:
+        out.append(_finding("AB_GENERATOR_BOUND", "warn", "main", cpu_pct=ab_gen["generator_cpu_pct"]))
+    return out
+
+
 def section_findings(ev, kind, inferred):
     """What the report's sections claim, for a run of this kind."""
     out = []
     if ev["py_result"]:
         out += main_result_findings(ev["py_result"])
+    if ev["ab_main"] is not None:
+        out += ab_findings(ev["ab_main"], ev["ab_keep_alive"], ev["ab_gen"])
     samples = ev["samples"]
     readings = None   # set when there are too few readings for the utilization table
     if ev["has_collectors"] and not ev["collector_errors"] and not samples:
