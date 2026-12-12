@@ -9,7 +9,8 @@ from html import escape
 
 from benchmark_collectors import COLLAPSE_FRACTION, RECOMMEND_FRACTION
 import benchmark_verdict as bv
-from benchmark_verdict import EPHEMERAL_PORTS, GEN_USABLE_FRACTION, NEW_CONN_BUDGET, UTIL_MIN_RUN_S  # noqa: F401
+from benchmark_verdict import (EPHEMERAL_PORTS, GEN_USABLE_FRACTION, K8S_STEP_FOR_MORE_READINGS_S,  # noqa: F401
+                               NEW_CONN_BUDGET, UTIL_MIN_RUN_S)
 
 # Okabe-Ito colour-blind-safe palette
 BLUE, GREEN, ORANGE, VERMILLION, GREY = "#0072B2", "#009E73", "#E69F00", "#D55E00", "#6b7280"
@@ -603,10 +604,6 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
             + port_note)
 
 
-# Ramp step long enough for three readings: 75 s after the 15 s window, one reading at most every 20 s or so.
-K8S_STEP_FOR_MORE_READINGS_S = 90
-
-
 def label_ms_log_axis(ax):
     """Log response-time axis: label plain millisecond values. The default labels powers of ten only, which often
     leaves a single "10^1" on the whole axis. Call after plotting."""
@@ -622,25 +619,28 @@ def label_ms_log_axis(ax):
     ax.yaxis.set_minor_formatter(NullFormatter())
 
 
-def ramp_cpu_lag_note_html(ramp, step_seconds=None, min_readings=3):
-    """Kubernetes only: a step's CPU figure lags the load, and steps with few readings are the least reliable."""
-    steps = [s for s in ramp if s.get("node_cpu_avg") is not None]
-    if not steps:
+def ramp_cpu_lag_note_html(ramp, step_seconds=None, min_readings=3, findings=None):
+    """Kubernetes only: a step's CPU figure lags the load, and steps with few readings are the least reliable.
+    findings: the verdict's (benchmark_verdict.decide); made from the other arguments when not given."""
+    if findings is None:
+        findings = bv.ramp_cpu_lag_findings(ramp, step_seconds, min_readings)
+    d = _shown(findings, "ramp").get("RAMP_CPU_LAG")
+    if not d:
         return ""
-    thin = [s["concurrency"] for s in steps if (s.get("node_cpu_samples") or 0) < min_readings]
     text = "<p><i>Each Kubernetes CPU reading averages pod usage over the previous 15 s or so."
-    if all(s.get("node_cpu_settled", True) for s in steps):
+    if d["variant"] == "settled":
         text += " The figures use only readings taken at least that long after their step began."
     else:
         text += (" Figures marked <b>lagging</b> have no reading taken that long after their step began, so they include "
                  "the load before it: do not read them as the CPU at that concurrency. The other figures use only readings "
                  "from within their own step.")
-    if thin:
+    few = d["few"]
+    if few:
         text += " Fewer than %d readings in the step%s at concurrency %s, so treat %s as approximate" % (
-            min_readings, "" if len(thin) == 1 else "s", ", ".join(str(c) for c in thin),
-            "it" if len(thin) == 1 else "them")
-        if step_seconds and step_seconds < K8S_STEP_FOR_MORE_READINGS_S:
-            text += "; a <b>Ramp step duration</b> of %d s gives more" % K8S_STEP_FOR_MORE_READINGS_S
+            d["min_readings"], "" if len(few) == 1 else "s", ", ".join(str(c) for c in few),
+            "it" if len(few) == 1 else "them")
+        if d["longer_step_s"]:
+            text += "; a <b>Ramp step duration</b> of %d s gives more" % d["longer_step_s"]
         text += "."
     return text + "</i></p>"
 

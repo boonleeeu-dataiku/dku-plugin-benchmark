@@ -23,6 +23,8 @@ USABLE_SUCCESS_FRACTION = 0.99  # F1 (step 5): a ramp step counts as usable only
 SINGLE_RUN_MAX_FAILED = 0.01    # F1 (step 5): a single closed-loop run above this failed share is unusable
 MIN_RUN_READINGS = 2         # readings needed to quote CPU for a run
 FEW_SAMPLES = 3              # rows resting on fewer samples get the "fewer than 3 samples" note
+# Ramp step long enough for three readings: 75 s after the 15 s window, one reading at most every 20 s or so.
+K8S_STEP_FOR_MORE_READINGS_S = 90
 
 # Moved from benchmark_report.py
 UTIL_MIN_RUN_S = {"kubernetes": 60, "ssh": 30}   # long enough for several collector readings inside the run
@@ -373,12 +375,25 @@ def ramp_no_cpu_findings(missing, step_s):
     return [_finding("RAMP_NO_CPU", "warn", "ramp", levels=list(missing), step_s=step_s)] if missing else []
 
 
+def ramp_cpu_lag_findings(ramp, step_seconds=None, min_readings=3):
+    """Kubernetes: whether the ramp's CPU figures lag the load, and which steps rest on few readings."""
+    steps = [s for s in ramp if s.get("node_cpu_avg") is not None]
+    if not steps:
+        return []
+    few = [s["concurrency"] for s in steps if (s.get("node_cpu_samples") or 0) < min_readings]
+    settled = all(s.get("node_cpu_settled", True) for s in steps)
+    longer = bool(few and step_seconds and step_seconds < K8S_STEP_FOR_MORE_READINGS_S)
+    return [_finding("RAMP_CPU_LAG", "info", "ramp", variant="settled" if settled else "lagging", few=few,
+                     min_readings=min_readings, longer_step_s=K8S_STEP_FOR_MORE_READINGS_S if longer else None)]
+
+
 def section_findings(ev, kind, inferred):
     """What the report's sections claim, for a run of this kind."""
     out = []
     if ev["ramp"]:
         out += ramp_failure_findings(ev["ramp"])
         if ev["collector"] == "kubernetes":
+            out += ramp_cpu_lag_findings(ev["ramp"], ev["step_seconds"])
             out += ramp_no_cpu_findings([st["concurrency"] for st in ev["ramp"] if st.get("node_cpu_avg") is None],
                                         ev["step_seconds"])
     return out

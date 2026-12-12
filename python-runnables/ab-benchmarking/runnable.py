@@ -843,7 +843,7 @@ class MyRunnable(Runnable):
             html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
             html += br.ramp_failures_html(ramp, findings)
             if self.config.get('collector') == 'kubernetes':
-                html += br.ramp_cpu_lag_note_html(ramp, ramp_step_seconds(self.config))
+                html += br.ramp_cpu_lag_note_html(ramp, ramp_step_seconds(self.config), findings=findings)
                 html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],
                                                  ramp_step_seconds(self.config), findings)
             if ramp_stop:
