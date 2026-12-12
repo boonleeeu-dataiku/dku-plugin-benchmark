@@ -211,6 +211,12 @@ MESSAGES = {
                           "concurrency ramp** to get them.",
     "SSL_CERTIFICATE_TIP": "**Tip:** these look like SSL certificate errors. If the endpoint uses a self-signed or internal "
                            "certificate, tick **Trust all SSL certificates** and run again.",
+    "RESULTS_UNUSABLE.every_request_failed": "**Warning:** every request failed, so the latency and requests/s figures are "
+                                             "not meaningful.",
+    "MAIN_GENERATOR_BOUND": "**Warning: generator-bound.** The load generator was close to saturated, so throughput may be "
+                            "capped by the generator and latencies include client-side delay. The server's real capacity "
+                            "is likely higher than measured. Lower the rate/concurrency, run from a less loaded host, or "
+                            "use vegeta.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -448,12 +454,9 @@ def main_result_warnings_html(findings):
     shown = _shown(findings, "main")
     html = ""
     if "RESULTS_UNUSABLE" in shown:
-        html += "<p><b>Warning:</b> every request failed, so the latency and requests/s figures are not meaningful.</p>"
+        html += _p("RESULTS_UNUSABLE", _m("RESULTS_UNUSABLE." + shown["RESULTS_UNUSABLE"]["variant"]))
     if "MAIN_GENERATOR_BOUND" in shown:
-        html += ("<p><b>Warning: generator-bound.</b> The load generator was close to saturated, so throughput may be "
-                 "capped by the generator and latencies include client-side delay. The server's real capacity is "
-                 "likely higher than measured. Lower the rate/concurrency, run from a less loaded host, or use "
-                 "vegeta.</p>")
+        html += _p("MAIN_GENERATOR_BOUND", _m("MAIN_GENERATOR_BOUND"))
     return html
 
 
