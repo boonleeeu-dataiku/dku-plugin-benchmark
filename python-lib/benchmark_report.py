@@ -217,6 +217,21 @@ MESSAGES = {
                             "capped by the generator and latencies include client-side delay. The server's real capacity "
                             "is likely higher than measured. Lower the rate/concurrency, run from a less loaded host, or "
                             "use vegeta.",
+    "MAIN_FAILURES.ab_section": "**Warning:** {failed} requests failed or returned an HTTP error ({non_2xx} non-2xx "
+                                "responses, which ab does not count under \"Failed requests\"). Throughput and latency "
+                                "include them. Apache Bench does not say which status codes; the Python load generator "
+                                "reports them and shows the first error response.",
+    "AB_NO_KEEPALIVE": "**Warning: connections were not reused.** Keep-alive was on (ab -k), but ab reported {reused} "
+                       "keep-alive requests out of {total}, so {share} requests opened a new connection. ab speaks "
+                       "HTTP/1.0, which a server can only keep open when its response has a Content-Length; a chunked or "
+                       "streamed response is closed after each request. Results include connection setup. Use the Python "
+                       "load generator, which speaks HTTP/1.1, to measure with reused connections.",
+    "AB_NO_KEEPALIVE.all": "all",
+    "AB_NO_KEEPALIVE.most": "most",
+    "AB_GENERATOR_BOUND": "**Warning: generator-bound.** Apache Bench used {cpu}% of one core (it is single-threaded), so "
+                          "throughput may be capped by ab and latencies include client-side delay. The server's real "
+                          "capacity is likely higher than measured. Lower the concurrency, run from a less loaded host, "
+                          "or use vegeta, which uses all cores.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -466,24 +481,14 @@ def ab_warnings_html(findings):
     html = ""
     d = shown.get("MAIN_FAILURES")
     if d:
-        html += ("<p><b>Warning:</b> %d requests failed or returned an HTTP error (%d non-2xx "
-                 "responses, which ab does not count under \"Failed requests\"). Throughput and "
-                 "latency include them. Apache Bench does not say which status codes; the Python "
-                 "load generator reports them and shows the first error response.</p>" % (d["failed"], d["non_2xx"]))
+        html += _p("MAIN_FAILURES", _m("MAIN_FAILURES.ab_section", failed="%d" % d["failed"], non_2xx="%d" % d["non_2xx"]))
     d = shown.get("AB_NO_KEEPALIVE")
     if d:
-        html += ("<p><b>Warning: connections were not reused.</b> Keep-alive was on (ab -k), but ab reported %d "
-                 "keep-alive requests out of %d, so %s requests opened a new connection. ab speaks HTTP/1.0, "
-                 "which a server can only keep open when its response has a Content-Length; a chunked or "
-                 "streamed response is closed after each request. Results include connection setup. "
-                 "Use the Python load generator, which speaks HTTP/1.1, to measure with reused "
-                 "connections.</p>" % (d["reused"], d["total"], d["variant"]))
+        html += _p("AB_NO_KEEPALIVE", _m("AB_NO_KEEPALIVE", reused="%d" % d["reused"], total="%d" % d["total"],
+                                         share=_m("AB_NO_KEEPALIVE." + d["variant"])))
     d = shown.get("AB_GENERATOR_BOUND")
     if d:
-        html += ("<p><b>Warning: generator-bound.</b> Apache Bench used %.0f%% of one core (it is "
-                 "single-threaded), so throughput may be capped by ab and latencies include client-side "
-                 "delay. The server's real capacity is likely higher than measured. Lower the concurrency, "
-                 "run from a less loaded host, or use vegeta, which uses all cores.</p>" % d["cpu_pct"])
+        html += _p("AB_GENERATOR_BOUND", _m("AB_GENERATOR_BOUND", cpu="%.0f" % d["cpu_pct"]))
     return html
 
 
