@@ -233,7 +233,7 @@ def capacity_findings(cap, inf=None, ctx=None):
             variant = "highest_tested"
     else:
         variant = "below_peak"
-    out.append(_finding("RECOMMENDED", "ok", variant=variant, recommended=_level(rec), fraction=RECOMMEND_FRACTION))
+    out.append(_finding("RECOMMENDED", "ok", variant=variant, recommended=_level(rec)))
 
     nc = by_c.get(rec["concurrency"])
     if nc and not nc.get("settled", True) and nc["avg"] < HEADROOM_CPU_PCT:   # lagging and low: do not quote it
