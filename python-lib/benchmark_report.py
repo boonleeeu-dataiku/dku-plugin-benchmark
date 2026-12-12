@@ -41,11 +41,6 @@ def _pct_text(fraction):
     return "%d%%" % round(100 * fraction)
 
 
-def _error_kinds(errs):
-    """{'HTTP 500': 3, 'timeout': 1} -> 'HTTP 500 x3, timeout x1', most frequent first, escaped for HTML."""
-    return ", ".join("%s x%s" % (escape(str(k)), v) for k, v in sorted(errs.items(), key=lambda kv: -kv[1]))
-
-
 def _kinds(errs):
     """The error kinds in brackets after a count of failures, or nothing."""
     if not errs:
@@ -62,15 +57,6 @@ def _concurrent(n, trim=True):
     """"8 concurrent requests". trim (the capacity summary): the singular after any number ending in 1, so also
     after 11."""
     return _m("TEXT.concurrent_request" if trim and str(n).endswith("1") else "TEXT.concurrent_requests", n=n)
-
-
-def _strip_tags(text):
-    return re.sub(r"<[^>]+>", "", text).replace("&amp;", "&")
-
-
-def _plain(line):
-    """The log form of a summary line; lines not yet in the catalogue have their tags stripped."""
-    return line.plain if isinstance(line, Line) else _strip_tags(line[1])
 
 
 # ---------------------------------------------------------------------------
@@ -598,8 +584,7 @@ def capacity_lines(cap, inf=None, ctx=None, findings=None):
     findings: the verdict's (benchmark_verdict.decide); made from cap, inf and ctx when not given."""
     if findings is None:
         findings = bv.apply_suppresses(bv.capacity_findings(cap, inf, ctx))[0]
-    return [line if isinstance(line, Line) else (line[0], line[1].replace("1 concurrent requests", "1 concurrent request"))
-            for line in _capacity_lines(_summary_findings(findings))]
+    return _capacity_lines(_summary_findings(findings))
 
 
 def _capacity_lines(findings):
@@ -716,7 +701,7 @@ def capacity_summary_html(cap, inf=None, ctx=None, findings=None):
 
 def capacity_summary_text(cap, inf=None, ctx=None, findings=None):
     """The same summary as plain text for the macro log."""
-    return "CAPACITY SUMMARY:\n" + "\n".join("- " + _plain(line) for line in capacity_lines(cap, inf, ctx, findings))
+    return "CAPACITY SUMMARY:\n" + "\n".join("- " + line.plain for line in capacity_lines(cap, inf, ctx, findings))
 
 
 def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None,
@@ -771,7 +756,7 @@ def single_run_summary_html(lines):
 
 
 def single_run_summary_text(lines):
-    return "RUN SUMMARY (no ramp):\n" + "\n".join("- " + _plain(line) for line in lines)
+    return "RUN SUMMARY (no ramp):\n" + "\n".join("- " + line.plain for line in lines)
 
 
 UTIL_REFRESH_TEXT = {"kubernetes": "metrics-server refreshes pod usage only about every 15 s",

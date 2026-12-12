@@ -290,7 +290,7 @@ def test_summary_boxes_share_one_layout():
     assert "<h2" in html and "Capacity summary" in html and "steps of 5 s" in html
     run = br.single_run_summary_html([("ok", "fine"), ("warn", "careful")])
     assert "Run summary" in run and "fine" in run and "careful" in run and "steps of" not in run
-    assert br.single_run_summary_text([("ok", "<b>fine</b>")]) == "RUN SUMMARY (no ramp):\n- fine"
+    assert br.single_run_summary_text([br.Line("ok", None, br._m("TEXT.this_run"))]) == "RUN SUMMARY (no ramp):\n- this run"
 
 
 def test_requests_for_run_rounds_up():
