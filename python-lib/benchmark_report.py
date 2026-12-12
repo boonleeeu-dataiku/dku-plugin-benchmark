@@ -201,6 +201,28 @@ MESSAGES = {
     "GENERATOR_NEAR_SATURATION": "The load generator itself was close to saturation in some steps, so those results may "
                                  "understate what the node can do.",
     "RAMP_STEP_FAILED": "Some requests failed during the ramp, so it stopped early. See the failed column below.",
+    "TEXT.single_run_title": "**Single run, not a capacity test.**",
+    "TEXT.repeated_run_title": "**Not a capacity test.**",
+    "TEXT.single_run_open": "{title} This is one measurement at an open-loop rate of {rate} requests/s (the rate we sent). "
+                            "The node served about **{served} requests/s** successfully ({pcts}).",
+    "TEXT.single_run_closed": "{title} This is one measurement at {how}: about **{rps} requests/s** ({pcts}).",
+    "TEXT.this_run": "this run",
+    "TEXT.worst_of": " Figures in this line are from the worst of {n} runs.",
+    "MAIN_FAILURES.single_run": "{failed} of {total} requests failed in this run{pct}.{kinds}{advice}",
+    "MAIN_FAILURES.pct": " ({pct}%)",
+    "MAIN_FAILURES.kinds": " Errors: {kinds}.",
+    "MAIN_FAILURES.open_loop": " The node could not sustain this rate without rejecting requests.",
+    "NODE_SATURATED": "**The API node was saturated.** Its CPU averaged {avg}% (peak {peak}%) during this run, so it was "
+                      "close to out of CPU. That does not mean this rate is the node's maximum: past its peak, throughput "
+                      "can drop. Run the concurrency ramp to find the peak.",
+    "CPU_SINGLE_RUN": "API node CPU during this run (measured): about **{avg}%** on average, peak {peak}%.",
+    "TARGET_NOT_MEASURED": "Latency target ({p} of {ms} ms): {p} was not measured in this run.",
+    "TARGET_MET": "Latency target ({p} response time of {ms} ms): **met** in this run ({p} {value}). This says nothing "
+                  "about higher concurrency.",
+    "TARGET_EXCEEDED": "Latency target ({p} response time of {ms} ms): **exceeded** in this run ({p} {value}). Try a "
+                       "lower concurrency.",
+    "NO_PEAK_SINGLE_RUN": "Peak throughput, recommended concurrency and the safe ceiling are not available. Tick **Run a "
+                          "concurrency ramp** to get them.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -706,19 +728,16 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
         findings = bv.apply_suppresses(bv.single_run_findings(main, target_ms, target_percentile, open_loop, rate, repeat,
                                                               node_cpu))[0]
     failed, total = main.get("failed") or 0, main.get("total") or 0
+    title = _m("TEXT.repeated_run_title" if repeat else "TEXT.single_run_title")
     if open_loop and rate:
         served = (main.get("rps") or 0) * (total - failed) / total if total else None
-        lines = [("info", "<b>Single run, not a capacity test.</b> This is one measurement at an open-loop rate of %s "
-                          "requests/s (the rate we sent). The node served about <b>%s requests/s</b> successfully (%s)."
-                          % (rate, _rps(served), _pcts(main)))]
+        msgs = [_m("TEXT.single_run_open", title=title, rate=rate, served=_rps(served), pcts=_pcts(main))]
     else:
-        how = "%s concurrent requests" % concurrency if concurrency else "this run"
-        lines = [("info", "<b>Single run, not a capacity test.</b> This is one measurement at %s: about "
-                          "<b>%s requests/s</b> (%s)." % (how, _rps(main.get("rps")), _pcts(main)))]
+        how = _concurrent(concurrency, trim=False) if concurrency else _m("TEXT.this_run")
+        msgs = [_m("TEXT.single_run_closed", title=title, how=how, rps=_rps(main.get("rps")), pcts=_pcts(main))]
     if repeat:
-        lines[0] = ("info", lines[0][1].replace("Single run, not a capacity test.", "Not a capacity test.")
-                    + " Figures in this line are from the worst of %d runs." % len(repeat["runs"]))
-    return lines + [line for f in _summary_findings(findings) for line in _render_single_run(f)]
+        msgs.append(_m("TEXT.worst_of", n=len(repeat["runs"])))
+    return [Line("info", None, *msgs)] + [line for f in _summary_findings(findings) for line in _render_single_run(f)]
 
 
 def _render_single_run(f):
@@ -729,31 +748,22 @@ def _render_single_run(f):
         return [repeat_line(d["repeat"], f)]
     if code == "MAIN_FAILURES":   # variants closed_loop, open_loop
         errs = d["errors"] or {}
-        kinds = " Errors: %s." % _error_kinds(errs) if errs else ""
-        pct = (" (%.1f%%)" % (100.0 * d["failed"] / d["total"])) if d["total"] else ""
-        return [(sev, "%s of %s requests failed in this run%s.%s%s" % (
-            d["failed"], d["total"] or "?", pct, kinds,
-            " The node could not sustain this rate without rejecting requests." if d["variant"] == "open_loop" else ""))]
-    if code == "NODE_SATURATED":
-        return [(sev, "<b>The API node was saturated.</b> Its CPU averaged %.0f%% (peak %.0f%%) during this run, so it was "
-                      "close to out of CPU. That does not mean this rate is the node's maximum: past its peak, throughput "
-                      "can drop. Run the concurrency ramp to find the peak." % (d["avg"], d["peak"]))]
-    if code == "CPU_SINGLE_RUN":
-        return [(sev, "API node CPU during this run (measured): about <b>%.0f%%</b> on average, peak %.0f%%."
-                 % (d["avg"], d["peak"]))]
-    key = "p%d" % d.get("percentile", 0)
-    if code == "TARGET_NOT_MEASURED":
-        return [(sev, "Latency target (%s of %g ms): %s was not measured in this run." % (key, d["ms"], key))]
-    if code == "TARGET_MET":
-        return [(sev, "Latency target (%s response time of %g ms): <b>met</b> in this run (%s %s). This says nothing "
-                      "about higher concurrency." % (key, d["ms"], key, _ms(d["value"])))]
-    if code == "TARGET_EXCEEDED":
-        return [(sev, "Latency target (%s response time of %g ms): <b>exceeded</b> in this run (%s %s). Try a lower "
-                      "concurrency." % (key, d["ms"], key, _ms(d["value"])))]
-    if code == "NO_PEAK_SINGLE_RUN":
-        return [(sev, "Peak throughput, recommended concurrency and the safe ceiling are not available. Tick "
-                      "<b>Run a concurrency ramp</b> to get them.")]
-    raise ValueError("no single-run summary line for finding %s" % code)
+        msg = _m("MAIN_FAILURES.single_run", failed=d["failed"], total=d["total"] or "?",
+                 pct=_m("MAIN_FAILURES.pct", pct="%.1f" % (100.0 * d["failed"] / d["total"])) if d["total"] else "",
+                 kinds=_m("MAIN_FAILURES.kinds", kinds=_kind_list(errs)) if errs else "",
+                 advice=_m("MAIN_FAILURES.open_loop") if d["variant"] == "open_loop" else "")
+    elif code in ("NODE_SATURATED", "CPU_SINGLE_RUN"):
+        msg = _m(code, avg="%.0f" % d["avg"], peak="%.0f" % d["peak"])
+    elif code in ("TARGET_NOT_MEASURED", "TARGET_MET", "TARGET_EXCEEDED"):
+        fields = {"p": "p%d" % d["percentile"], "ms": "%g" % d["ms"]}
+        if code != "TARGET_NOT_MEASURED":
+            fields["value"] = _ms(d["value"])
+        msg = _m(code, **fields)
+    elif code == "NO_PEAK_SINGLE_RUN":
+        msg = _m(code)
+    else:
+        raise ValueError("no single-run summary line for finding %s" % code)
+    return [Line(sev, code, msg)]
 
 
 def single_run_summary_html(lines):
