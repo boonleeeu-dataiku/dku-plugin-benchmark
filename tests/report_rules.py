@@ -368,7 +368,7 @@ def _numbers(run, verdict, exp):
         load, shown = exp.numbers[name], verdict["numbers"][name]
         if (load is None) != (shown is None) or load and (
                 shown["concurrency"] != load.concurrency or not _close(shown["rps"], load.rps)):
-            out.append(Problem(_throughput_rule(run) if load and shown else "verdict", "%s is %s, true %s" % (
+            out.append(Problem(_throughput_rule(run) if load and shown else _rule(code, run), "%s is %s, true %s" % (
                 name, shown and (shown["concurrency"], shown["rps"]),
                 load and (load.concurrency, round(load.rps, 1))), code))
     return out

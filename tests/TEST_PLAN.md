@@ -1,10 +1,10 @@
 # Test plan
 
-Status on 2026-12-12: **phases 1 to 4 done. Phase 6 (Layer C) built; its simulator calibration is open. Phases 5, 7 to 9 not started.**
+Status on 2026-12-13: **phases 1 to 5 done. Phase 6 (Layer C) built; its simulator calibration is open. Phases 7 to 9 not started.**
 
 ## Pick up here
 
-**State.** Plugin 0.7.50; the only plugin changes since tag `v0.7.50-pre-refactor` are the verdict refactor, which changes no report text (it adds `data-finding` attributes and one `BENCHMARK VERDICT` log line). Everything is committed and pushed.
+**State.** Plugin 0.7.50; the only plugin changes since tag `v0.7.50-pre-refactor` are the verdict refactor, which changes no report text (it adds `data-finding` attributes and one `BENCHMARK VERDICT` log line). Phase 5 changed tests only. Everything is committed and pushed.
 
 **Done in phase 4:**
 
@@ -19,7 +19,15 @@ Status on 2026-12-12: **phases 1 to 4 done. Phase 6 (Layer C) built; its simulat
 
 **Phase 6 (Layer C) built** (2026-12-12): `.github/workflows/layer-c.yml`, started by hand, runs the real python, ab and vegeta generators and the real SSH and Kubernetes collectors against `tests/layer_c/server.py`, in an SSH container and in `kind`. Every check passed in the last 2 runs (the first found F15). Last run: https://github.com/boonleeeu-dataiku/dku-plugin-benchmark/actions/runs/48989094187. It found F15 and gave the first real evidence for F14. Open: the simulator calibration, the whole macro under Layer C, and the fixtures. See [Layer C as built](#layer-c-as-built-2026-12-12).
 
-**Next: phase 5**, generated scenarios and metamorphic relations (below). Then phase 7, the fixes, which changes report text and needs the user.
+**Phase 5 done** (2026-12-13), see [Generated scenarios](#generated-scenarios-phase-5):
+
+- Generated scenarios: 50 draws on every push; large runs by hand with `python tests/generated.py`. The last two, seeds 0 to 19999 and 500000 to 519999 on the final state, found nothing.
+- Six metamorphic relations in `tests/test_metamorphic.py`.
+- One mutation pass on `benchmark_verdict.py`.
+- F14 reproduced in the simulator.
+- **New faults F16 to F23**, recorded as strict xfails, none fixed. Worth reading before phase 7: F16, F18, F19, F22 and F23 are wrong conclusions like F1 to F12, and phase 7 as planned does not include them.
+
+**Next: phase 7**, the fixes. It changes report text and needs the user: decide `OVERLOAD_CPU_PCT` ([open question](../dev/report-verdict.md#open-question-decide-before-the-step-named)) and which of F16 to F23 join phase 7 rather than phase 8. Phase 6 follow-ups (calibration of the simulator's metrics-server timings, the whole macro under Layer C, fixtures) are separate.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
@@ -52,6 +60,7 @@ Layer B is the whole macro run against a simulated node (built: `tests/simulator
 | Behaviour scenarios, snapshots, stability, known faults | `tests/scenarios.py`, `tests/test_{behaviour_runs,snapshots,stability,known_faults}.py`, `tests/snapshots/` |
 | What each run's verdict should say | `tests/expected.py`, checked against the code list and `CONFLICTS` by `tests/test_verdict_rules.py` |
 | Generated scenarios and metamorphic relations (phase 5) | `tests/generated.py`, `tests/test_generated.py`, `tests/test_metamorphic.py` |
+| Each verdict threshold and branch from both sides | `tests/test_verdict_thresholds.py` |
 | Refactor corpus script (phase 4) | `tests/refactor_corpus.py` |
 | Form and docs checks (form names, thresholds, links and anchors) | `tests/test_form_docs.py` |
 | CI | `.github/workflows/tests.yml`: the whole suite on Python 3.9, on push to `main` and pull requests; the only automatic check. Other Python versions by hand (Run workflow, input `python`). Layer C, by hand: `.github/workflows/layer-c.yml` |
@@ -185,7 +194,7 @@ The rules state general claims, so they can be checked on scenarios nobody wrote
 - **By hand:** `python tests/generated.py --draws 20000 [--start n]` (about 3 minutes on a laptop) prints each kind of problem with its smallest failing settings, and the count of undefined draws per code. A new kind is a new fault (a row and a strict xfail) or a gap in `expected(run)` or a rule. A failing draw worth keeping goes into `scenarios.py` or `test_known_faults.py`.
 - **Undefined cases.** `expected(run)` returns "undefined" for a finding it has no agreed answer for, or a run too close to a threshold; the draw is not failed for it.
 - **F14.** Reproduced: `Server(window=(min, max))` varies how long a reading averages; the default stays 15 s, so snapshots and draws are unchanged. The other calibration gaps (reading spacing, publish delay; see [Layer C as built](#layer-c-as-built-2026-12-12)) are still open.
-- **Mutation testing, once.** Run a mutation tool on `benchmark_verdict.py`, note which changed thresholds or conditions no test catches, and add rules or scenarios for those. Not part of CI.
+- **Mutation testing, once** (done 2026-12-13, with a one-off AST script, not kept: 472 changes to `benchmark_verdict.py` one at a time). The suite caught 370. Most of the rest were thresholds and branches the simulator stays away from on purpose, so `tests/test_verdict_thresholds.py` now tries each from both sides; it catches 430. The 42 left: constants only step 5 will use, defaults no caller relies on, `or 0` fallbacks, comparisons that differ only at an exact tie, and a few values passed through to a sentence (for example the repeat count in the no-peak note).
 
 | Axis | Values |
 |---|---|
