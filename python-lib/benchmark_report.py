@@ -46,6 +46,18 @@ def _error_kinds(errs):
     return ", ".join("%s x%s" % (escape(str(k)), v) for k, v in sorted(errs.items(), key=lambda kv: -kv[1]))
 
 
+def _kinds(errs):
+    """The error kinds in brackets after a count of failures, or nothing."""
+    if not errs:
+        return ""
+    return _m("TEXT.error_kinds", kinds=_kind_list(errs))
+
+
+def _kind_list(errs):
+    """{'HTTP 500': 3, 'timeout': 1} -> 'HTTP 500 x3, timeout x1', most frequent first."""
+    return _Data(", ".join("%s x%s" % kv for kv in sorted(errs.items(), key=lambda kv: -kv[1])))
+
+
 def _strip_tags(text):
     return re.sub(r"<[^>]+>", "", text).replace("&amp;", "&")
 
@@ -88,6 +100,15 @@ MESSAGES = {
                   "concurrent requests. That limit belongs to the service, not to the network, so it is real. The "
                   "concurrency at which it was reached may be affected by the delays, so repeat the test before relying "
                   "on the level.",
+    "OPEN_LOOP_RATE.head": "**Open-loop test at {rate} requests/s:** ",
+    "OPEN_LOOP_RATE.ok": "no failures in this run; p95 {p95}, p99 {p99}. This is one run: stalls on a node can be "
+                         "intermittent, so repeat the run to confirm the rate is sustainable.",
+    "OPEN_LOOP_RATE.rejected": "**{pct}% of requests failed**{kinds}, and the node served about {served} requests/s. p95 "
+                               "{p95}, p99 {p99}. The node could not sustain this rate without rejecting requests{end}",
+    "OPEN_LOOP_RATE.end.rejected": ".",
+    "OPEN_LOOP_RATE.end.rejected_below_closed_loop_peak": ", although it is below the closed-loop peak. Plan real traffic "
+                                                          "below this rate.",
+    "TEXT.error_kinds": " ({kinds})",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -173,21 +194,15 @@ def open_loop_line(ol, peak_rps=None, finding=None):
     f = finding or bv.open_loop_finding(ol, peak_rps)
     total, failed = ol.get("total") or 0, ol.get("failed") or 0
     served = (ol.get("rps") or 0) * (total - failed) / total if total else None
-    text = "<b>Open-loop test at %s requests/s:</b> " % ol.get("rate")
-    if f["data"]["variant"] != "ok":
-        errs = ol.get("errors") or {}
-        kinds = " (%s)" % _error_kinds(errs) if errs else ""
-        text += ("<b>%.1f%% of requests failed</b>%s, and the node served about %s requests/s. p95 %s, p99 %s. "
-                 "The node could not sustain this rate without rejecting requests"
-                 % (100.0 * failed / total, kinds, _rps(served), _ms(ol.get("p95")), _ms(ol.get("p99"))))
-        if f["data"]["variant"] == "rejected_below_closed_loop_peak":
-            text += ", although it is below the closed-loop peak. Plan real traffic below this rate."
-        else:
-            text += "."
-        return (f["severity"], text)
-    text += ("no failures in this run; p95 %s, p99 %s. This is one run: stalls on a node can be intermittent, so repeat "
-             "the run to confirm the rate is sustainable." % (_ms(ol.get("p95")), _ms(ol.get("p99"))))
-    return (f["severity"], text)
+    head = _m("OPEN_LOOP_RATE.head", rate=ol.get("rate"))
+    variant = f["data"]["variant"]
+    if variant != "ok":
+        body = _m("OPEN_LOOP_RATE.rejected", pct="%.1f" % (100.0 * failed / total), kinds=_kinds(ol.get("errors") or {}),
+                  served=_rps(served), p95=_ms(ol.get("p95")), p99=_ms(ol.get("p99")),
+                  end=_m("OPEN_LOOP_RATE.end." + variant))
+    else:
+        body = _m("OPEN_LOOP_RATE.ok", p95=_ms(ol.get("p95")), p99=_ms(ol.get("p99")))
+    return Line(f["severity"], f["code"], head, body)
 
 
 def run_stats(r):
