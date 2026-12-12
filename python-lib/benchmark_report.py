@@ -306,6 +306,11 @@ MESSAGES = {
                    "metrics-server refreshes pod usage only about every 15 s. Use a **Ramp step duration** of at least 30 s "
                    "(60 s for about 3-4 readings per step) to get a CPU figure for every step. Throughput and latency are "
                    "not affected.",
+    "NO_PEAK_SINGLE_RUN.main": "**No peak value in this report.** Requests/s above is the average over {which}, and Max (ms) "
+                               "is the slowest single response, not a throughput peak. A peak (and the recommended "
+                               "concurrency) needs the concurrency ramp: tick **Run a concurrency ramp** and run again.",
+    "NO_PEAK_SINGLE_RUN.one_run": "this single run",
+    "NO_PEAK_SINGLE_RUN.repeats": "the worst of the {n} repeated runs",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -963,11 +968,9 @@ def no_peak_note_html(repeats=1, findings=None):
     d = _shown([bv.no_peak_finding(repeats)] if findings is None else findings, "main").get("NO_PEAK_SINGLE_RUN")
     if not d:
         return ""
-    which = ("the worst of the %d repeated runs" % d["runs"]) if d["runs"] > 1 else "this single run"
-    return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">'
-            '<b>No peak value in this report.</b> Requests/s above is the average over %s, and Max (ms) is '
-            'the slowest single response, not a throughput peak. A peak (and the recommended concurrency) needs the '
-            'concurrency ramp: tick <b>Run a concurrency ramp</b> and run again.</p>' % (GREY, which))
+    which = (_m("NO_PEAK_SINGLE_RUN.repeats", n="%d" % d["runs"]) if d["runs"] > 1
+             else _m("NO_PEAK_SINGLE_RUN.one_run"))
+    return _p("NO_PEAK_SINGLE_RUN", _m("NO_PEAK_SINGLE_RUN.main", which=which), attrs=_NOTE_STYLE)
 
 
 def main_run_note_html(cap, main_concurrency, main_rps=None, cpu_measured=False, findings=None):
