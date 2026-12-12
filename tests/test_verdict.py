@@ -30,7 +30,8 @@ def _verdict(ramp=(), ramp_stop=None, **kw):
 
 
 def _codes(v):
-    return [f["code"] for f in v["findings"]]
+    """The codes of the summary box, in order (the sections' findings come after them)."""
+    return [f["code"] for f in v["findings"] if "summary" in f["where"]]
 
 
 def test_single_run_without_the_ramp():
@@ -76,7 +77,9 @@ def test_every_finding_has_the_fields_of_the_schema():
     for v in (_verdict(), _verdict(_ramp([(1, 100), (2, 190), (4, 120)]), "knee_confirmed")):
         for f in v["findings"]:
             assert set(f) == {"code", "severity", "where", "data"}
-            assert f["severity"] in ("ok", "warn", "info") and f["where"] == ["summary"]
+            assert f["severity"] in ("ok", "warn", "info")
+            assert f["where"] and set(f["where"]) <= {"summary", "main", "ramp", "warnings"}
+            assert len(set(f["where"])) == len(f["where"])
 
 
 def test_a_failed_ramp_step_is_one_finding_shown_in_two_places():

@@ -681,9 +681,13 @@ def ramp_no_cpu_note_html(missing, step_s, findings=None):
                 GREY, "" if len(d["levels"]) == 1 else "s", ", ".join(str(c) for c in d["levels"]), d["step_s"]))
 
 
-def no_peak_note_html(repeats=1):
-    """Shown under the main run when the ramp is off: explains why the tables and plot have no peak."""
-    which = ("the worst of the %d repeated runs" % repeats) if repeats > 1 else "this single run"
+def no_peak_note_html(repeats=1, findings=None):
+    """Shown under the main run when the ramp is off: explains why the tables and plot have no peak.
+    findings: the verdict's (benchmark_verdict.decide); made from repeats when not given."""
+    d = _shown([bv.no_peak_finding(repeats)] if findings is None else findings, "main").get("NO_PEAK_SINGLE_RUN")
+    if not d:
+        return ""
+    which = ("the worst of the %d repeated runs" % d["runs"]) if d["runs"] > 1 else "this single run"
     return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">'
             '<b>No peak value in this report.</b> Requests/s above is the average over %s, and Max (ms) is '
             'the slowest single response, not a throughput peak. A peak (and the recommended concurrency) needs the '

@@ -512,7 +512,7 @@ class MyRunnable(Runnable):
             main_block = br.section_html("Main run: %s" % main_desc, report_html + repeat_html + util["main"])
             return (summary_html + br.reference_only_open_html() + ramp_block + main_block + timeline_block + warnings + "</div>"
                     + br.legend_html(open_loop) + br.conditions_html(conditions))
-        main_note = (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c, main_rps, bool(ramp) and any(st.get('node_cpu_avg') is not None for st in ramp))) if cap else br.no_peak_note_html(repeats)))
+        main_note = (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c, main_rps, bool(ramp) and any(st.get('node_cpu_avg') is not None for st in ramp))) if cap else br.no_peak_note_html(repeats, decision['findings'])))
         main_block = br.section_html("Main run: %s" % main_desc, report_html + repeat_html + util["main"] + main_note)
         return (summary_html + ramp_block + main_block + timeline_block + warnings
                 + br.legend_html(open_loop) + br.conditions_html(conditions))

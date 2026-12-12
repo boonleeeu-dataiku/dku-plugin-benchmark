@@ -387,6 +387,11 @@ def ramp_cpu_lag_findings(ramp, step_seconds=None, min_readings=3):
                      min_readings=min_readings, longer_step_s=K8S_STEP_FOR_MORE_READINGS_S if longer else None)]
 
 
+def no_peak_finding(repeats=1):
+    """No ramp result, so no peak: said under the main run as well as in the summary."""
+    return _finding("NO_PEAK_SINGLE_RUN", "info", "main", runs=repeats)
+
+
 def section_findings(ev, kind, inferred):
     """What the report's sections claim, for a run of this kind."""
     out = []
@@ -396,6 +401,8 @@ def section_findings(ev, kind, inferred):
             out += ramp_cpu_lag_findings(ev["ramp"], ev["step_seconds"])
             out += ramp_no_cpu_findings([st["concurrency"] for st in ev["ramp"] if st.get("node_cpu_avg") is None],
                                         ev["step_seconds"])
+    if kind == "single_run":
+        out.append(no_peak_finding(len(ev["repeat"]["runs"]) if ev["repeat"] else 1))
     return out
 
 
