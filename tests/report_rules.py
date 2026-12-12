@@ -38,6 +38,7 @@ KNOWN_FAULTS = (
     ("F11", "overload", ("MAIN_ABOVE_SAFE",)),
     ("F12", "slow-server", (None, "NO_PEAK_SINGLE_RUN", "RECOMMENDED", "SAFE_CEILING")),
     ("F13", "short-run-note", (None,)),
+    ("F14", "k8s-window", (None,)),
     ("F16", "ssh-short-run", (None,) + CODES),
     ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),
     ("F18", "ab-delays", ("CONNECTION_DELAYS",)),
@@ -334,6 +335,11 @@ def _slow_step(run, load):
     return load.end - load.start > _step_seconds(run) + 1e-3
 
 
+def _long_windows(run):
+    """metrics-server readings that average longer than the 15 s the plugin assumes (F14)."""
+    return run.world.mode == "kubernetes" and bool(run.world.server.window)
+
+
 def _paused_readings(run):
     """Repeated main runs on a metrics-server too slow to give two readings clear of the pauses between them (F21)."""
     return run.world.mode == "kubernetes" and len(run.main) > 1 and run.world.server.metrics_every[0] > 30
@@ -494,7 +500,7 @@ def cpu_rules(run, rep):
             contaminated = shown["Samples"] > len(_clean_main_readings(run))
             if not admitted:
                 # F16; and a run that waits for a late last response averages the idle node into its CPU (F8)
-                rule = "ssh-short-run" if contaminated and run.world.mode == "ssh" else \
+                rule = "k8s-window" if _long_windows(run) else "ssh-short-run" if contaminated and run.world.mode == "ssh" else \
                     "pause-readings" if _paused_readings(run) else "vegeta-drain" if _drain(run) else "cpu"
                 if contaminated:
                     out.append("%s: the table uses %d readings but only %d cover the main run alone, and no note says so"
@@ -509,7 +515,7 @@ def cpu_rules(run, rep):
                 out.append("cpu: summary says %s%% but the table says %.1f%%" % (summary.group(1), average))
             logged = re.search(r"measured_node_cpu_main_run=(\d+)% avg, (\d+)% peak", run.log)
             if logged and (abs(float(logged.group(1)) - average) > 1 or abs(float(logged.group(2)) - highest) > 1):
-                out.append("log-cpu: the log says %s%% avg, %s%% peak; the report %.1f, %.1f"
+                out.append(("k8s-window" if _long_windows(run) else "log-cpu") + ": the log says %s%% avg, %s%% peak; the report %.1f, %.1f"
                            % (logged.group(1), logged.group(2), average, highest))
         limit = re.search(r"100% = (\d+(?:\.\d+)?) cores?", rep.body)
         if limit and float(limit.group(1)) != 2:
@@ -526,7 +532,7 @@ def cpu_rules(run, rep):
         if "lagging" in cell:
             lagging_steps += 1
         elif run.world.mode == "kubernetes" and abs(number(cell) - true) > CPU_MARGIN:
-            out.append(("vegeta-drain" if _drain(run) else "cpu") + ": ramp c=%d shows %s, true %.1f%%" % (load.concurrency, cell, true))
+            out.append(("k8s-window" if _long_windows(run) else "vegeta-drain" if _drain(run) else "cpu") + ": ramp c=%d shows %s, true %.1f%%" % (load.concurrency, cell, true))
         elif run.world.mode == "ssh" and abs(number(cell) - true) > CPU_MARGIN:
             out.append("ssh-ramp-cpu: ramp c=%d shows %s, true %.1f%%" % (load.concurrency, cell, true))
 

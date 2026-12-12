@@ -63,19 +63,20 @@ class Server(object):
     collector_errors   warnings the collector collected without failing
     metrics_every      (min, max) seconds between metrics-server readings, when it is slower than usual
     processing_s       how long the generator takes to process its results after the load ends (the node is idle)
+    window             (min, max) seconds a metrics-server reading averages over, when it is not the usual 15 s
     """
 
     def __init__(self, capacity=100.0, knee=4, full_cpu=99.0, failures=None, failing=None, rps_at=None, cpu_at=None,
                  error=503, error_body='{"message": "Request queue is full"}', tail=None, straggler_s=0.0,
                  nodes=(1.0,), cpu_limit=True, generator_cpu=GEN_CPU_SHARE, collector_errors=(), metrics_every=None,
-                 processing_s=0.0):
+                 processing_s=0.0, window=None):
         self.capacity, self.knee, self.full_cpu = float(capacity), knee, full_cpu
         self.failures, self.failing, self.error, self.error_body = failures, failing, error, error_body
         self.rps_at, self.cpu_at, self.tail, self.straggler_s = rps_at or {}, cpu_at or {}, tail, straggler_s
         self.nodes, self.cpu_limit, self.generator_cpu = nodes, cpu_limit, generator_cpu
         self.collector_errors = list(collector_errors)
         self.metrics_every = metrics_every or K8S_EVERY_S
-        self.processing_s = processing_s
+        self.processing_s, self.window = processing_s, window
 
     def rps(self, concurrency):
         if concurrency in self.rps_at:
@@ -118,6 +119,8 @@ class World(object):
         while t < self.t0 + 3000.0:
             self._k8s.append((t, t + self._rng.uniform(*K8S_PUBLISH_DELAY_S)))
             t += self._rng.uniform(*every)
+        spans = random.Random(seed + 1)   # apart from the timestamps, which stay where they were
+        self._spans = {t: spans.uniform(*self.server.window) if self.server.window else K8S_SPAN_S for t, _ in self._k8s}
         self._cpu_time = 0.0   # CPU used by the load generator
         self._ab_files = {}
 
@@ -141,7 +144,7 @@ class World(object):
         if self.mode == "ssh":
             first = self.t0 + 0.05 + self._phase * 0.9 + SSH_SPAN_S
             return [(first + k, SSH_SPAN_S) for k in range(int(max(0.0, until - first)) + 1) if first + k <= until]
-        return [(t, K8S_SPAN_S) for t, readable in self._k8s if readable <= until and t >= self.t0 - K8S_EVERY_S[1]]
+        return [(t, self._spans[t]) for t, readable in self._k8s if readable <= until and t >= self.t0 - K8S_EVERY_S[1]]
 
     # -- load -------------------------------------------------------------
     def send(self, concurrency=None, rate=None, requests=None, seconds=None, min_seconds=None):

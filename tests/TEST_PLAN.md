@@ -66,7 +66,7 @@ Layer B is the whole macro run against a simulated node (built: `tests/simulator
 
 ## Open faults
 
-All present in 0.7.50. F1 to F13 and F16 to F23 each have a strict expected failure in `tests/test_known_faults.py`, and F15 in `tests/layer_c/test_generators.py`. F14 is seen in Layer C but not yet reproduced in a report.
+All present in 0.7.50. F1 to F14 and F16 to F23 each have a strict expected failure in `tests/test_known_faults.py`, and F15 in `tests/layer_c/test_generators.py`.
 
 | # | Fault | How known |
 |---|---|---|
@@ -83,7 +83,7 @@ All present in 0.7.50. F1 to F13 and F16 to F23 each have a strict expected fail
 | F11 | After a collapse the main-run note says "an overloaded node" whenever CPU was measured, even at 40% | reproduced |
 | F12 | A server slower than a ramp step: the summary says to tick "Run a concurrency ramp" although it ran, and shows "about 0 requests/s" | reproduced |
 | F13 | The too-few-readings note says the reading mostly shows idle time when the ramp had just run, and for Kubernetes that a 15 s reading covers more than a 60 s run | reproduced |
-| F14 | Kubernetes: the plugin takes every metrics-server reading to average 15 s (`K8S_METRICS_WINDOW_S`) and ignores the reading's own `window`. In `kind`, 53 of 128 windows were longer than 15 s (up to 33 s), so a reading counted as settled, or kept as inside the run, can include load from before its ramp step or before the main run. Layer C: 3 readings in 3 runs where the 15 s assumption is off by more than 10 points. In one, a reading with a 17.8 s window read 69.9%, matching the pod's cgroup over those 17.8 s (68.9%); the 15 s the plugin assumes held 82% | seen in Layer C. Reproduce in a report in phase 5 once the simulator's window varies; fix in phase 8 by reading `window` per reading |
+| F14 | Kubernetes: the plugin takes every metrics-server reading to average 15 s (`K8S_METRICS_WINDOW_S`) and ignores the reading's own `window`. In `kind`, 53 of 128 windows were longer than 15 s (up to 33 s), so a reading counted as settled, or kept as inside the run, can include load from before its ramp step or before the main run. Layer C: 3 readings in 3 runs where the 15 s assumption is off by more than 10 points. In one, a reading with a 17.8 s window read 69.9%, matching the pod's cgroup over those 17.8 s (68.9%); the 15 s the plugin assumes held 82% | seen in Layer C; reproduced in the simulator with `Server(window=(25, 33))`: an idle-node main run after the ramp shows 52% peak CPU where the node used 26%, under the note that every reading used was taken well after the run began. Fix in phase 8 by reading `window` per reading |
 | F15 | vegeta: an error's label is cut to 60 characters (`parse_vegeta_json`). vegeta's error text starts with `Post "<URL>": `, so for an ordinary URL the label keeps the URL and loses the error kind: a timeout shows as `Post "http://127.0.0.1:8080/public/api/v1/svc/ep/predict": c`, and different errors of one URL can share a label | found by Layer C; strict xfail `test_vegeta_error_label_names_the_error_kind` (runs in `tests.yml`, no server needed). Fix in phase 8: drop the `Post "<URL>": ` prefix before cutting |
 | F16 | SSH main run of a few seconds: the table and summary average a reading that began before the run. A node at 99% is shown at 90% with no saturation warning, and with slow requests the lower figure turns the whole run into "connection delays" | found by generated scenarios; reproduced |
 | F17 | With a ramp that had no failures, the Python or vegeta closed-loop main run's failures (30% of them, say) are not in the capacity summary | reproduced |
@@ -138,7 +138,7 @@ Phases 1 to 3 are done: setup and CI; the simulator, rules and past bugs; behavi
 | 5 | On the verdict: known faults hidden per (code, scenario), not per rule; generated scenarios; metamorphic relations; one mutation-testing pass | Every rule active wherever no known fault applies; generated scenarios running on every push; one large run (several thousand draws) with no new fault before the phase closes; new faults added to the faults table |
 | 6 | Layer C: test server, SSH container, `kind` cluster, real generators, calibration | Three generators and both collectors checked against the server log in CI; simulator constants cover what `kind` showed |
 | 7 | Fix what the report concludes (F1, F2, F3, F7, F11, F12): steps 5 and 6 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work); release | Those expected failures gone |
-| 8 | Fix the rest (F4 to F6, F8 to F10, F13, F14 once reproduced, and anything phases 5 and 6 found); capture block in the macro log; release | No expected failures left |
+| 8 | Fix the rest (F4 to F6, F8 to F10, F13, F14, and anything phases 5 and 6 found); capture block in the macro log; release | No expected failures left |
 | 9 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | A mismatch is a fault in the simulator, Layer C or the plugin: find out which, then fix it there |
 
 **Why this order.** Phases 1 to 3 only find faults inside what someone thought of, and the real generators and collectors never run in CI; so the checks that find faults without a real API node (phases 5 and 6) come before the fixes, and real runs only calibrate. The verdict refactor comes first so that those checks compare data instead of matching the report's wording; it changes no text, so faults are still found before any is fixed.
@@ -182,7 +182,7 @@ The rules state general claims, so they can be checked on scenarios nobody wrote
 - **On every push** `tests/test_generated.py` runs draws 0 to 49. They are the same each time, so a push cannot fail for a scenario it did not touch; `GENERATED_SEED=<n>` starts elsewhere.
 - **By hand:** `python tests/generated.py --draws 20000 [--start n]` (about 3 minutes on a laptop) prints each kind of problem with its smallest failing settings, and the count of undefined draws per code. A new kind is a new fault (a row and a strict xfail) or a gap in `expected(run)` or a rule. A failing draw worth keeping goes into `scenarios.py` or `test_known_faults.py`.
 - **Undefined cases.** `expected(run)` returns "undefined" for a finding it has no agreed answer for, or a run too close to a threshold; the draw is not failed for it.
-- **F14.** Let the simulator's reading window vary (see the spike result), then reproduce F14.
+- **F14.** Reproduced: `Server(window=(min, max))` varies how long a reading averages; the default stays 15 s, so snapshots and draws are unchanged. The other calibration gaps (reading spacing, publish delay; see [Layer C as built](#layer-c-as-built-2026-12-12)) are still open.
 - **Mutation testing, once.** Run a mutation tool on `benchmark_verdict.py`, note which changed thresholds or conditions no test catches, and add rules or scenarios for those. Not part of CI.
 
 | Axis | Values |
