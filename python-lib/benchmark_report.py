@@ -209,6 +209,8 @@ MESSAGES = {
                        "lower concurrency.",
     "NO_PEAK_SINGLE_RUN": "Peak throughput, recommended concurrency and the safe ceiling are not available. Tick **Run a "
                           "concurrency ramp** to get them.",
+    "SSL_CERTIFICATE_TIP": "**Tip:** these look like SSL certificate errors. If the endpoint uses a self-signed or internal "
+                           "certificate, tick **Trust all SSL certificates** and run again.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -264,6 +266,11 @@ class Line(tuple):
 def _attr(code):
     """The attribute naming the finding an element shows (DSS ignores it; tests read it instead of the wording)."""
     return ' data-finding="%s"' % code if code else ""
+
+
+def _p(code, *msgs, attrs=""):
+    """A paragraph that shows one finding."""
+    return "<p%s%s>%s</p>" % (_attr(code), attrs, render_html(*msgs))
 
 
 _KIND_COLORS = {"ok": GREEN, "warn": VERMILLION, "info": GREY}
@@ -433,8 +440,7 @@ def ssl_tip_html(findings):
     """Under the Python or vegeta generator's error counts."""
     if "SSL_CERTIFICATE_TIP" not in _shown(findings, "main"):
         return ""
-    return ("<p><b>Tip:</b> these look like SSL certificate errors. If the endpoint uses a self-signed or "
-            "internal certificate, tick <b>Trust all SSL certificates</b> and run again.</p>")
+    return _p("SSL_CERTIFICATE_TIP", _m("SSL_CERTIFICATE_TIP"))
 
 
 def main_result_warnings_html(findings):
