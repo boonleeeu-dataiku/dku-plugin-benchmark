@@ -295,6 +295,13 @@ MESSAGES = {
     "RAMP_CPU_LAG.few": " Fewer than {min} readings in the {steps} at concurrency {levels}, so treat {them} as "
                         "approximate{longer}.",
     "RAMP_CPU_LAG.longer": "; a **Ramp step duration** of {s} s gives more",
+    "RAMP_STEP_FAILED.ramp": "**Failed requests in the ramp.**",
+    "RAMP_STEP_FAILED.step": "{c} concurrent requests: {failed} failed ({detail})",
+    "RAMP_STEP_FAILED.no_reason": "reason not available",
+    "RAMP_STEP_FAILED.sample": "First error response: `{error}: {body}`",
+    "QUEUE_FULL.ramp": "**The API node rejected requests because its request queue was full.** It was receiving more "
+                       "concurrent requests than it could queue, so those requests are failures of the service's capacity, "
+                       "not of the network. Lower the concurrency, or add replicas or CPU.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -918,20 +925,21 @@ def ramp_failures_html(ramp, findings=None):
     shown = _shown(bv.ramp_failure_findings(ramp) if findings is None else findings, "ramp")
     html = ""
     if "RAMP_STEP_FAILED" in shown:
-        d = shown["RAMP_STEP_FAILED"]
+        d, attr = shown["RAMP_STEP_FAILED"], _attr("RAMP_STEP_FAILED")
         rows = []
         for s in d["steps"]:
             errs = s["errors"]
-            detail = ", ".join("%s: %d" % (escape(str(k)), v) for k, v in errs.items()) if errs else "reason not available"
-            rows.append("<li>%d concurrent requests: %d failed (%s)</li>" % (s["concurrency"], s["failed"], detail))
-        html += ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>Failed requests in the ramp.</b></p>'
-                 '<ul>%s</ul>' % (GREY, "".join(rows)))
+            detail = (_Data(", ".join("%s: %d" % kv for kv in errs.items())) if errs
+                      else _m("RAMP_STEP_FAILED.no_reason"))
+            rows.append("<li>%s</li>" % render_html(_m("RAMP_STEP_FAILED.step", c="%d" % s["concurrency"],
+                                                       failed="%d" % s["failed"], detail=detail)))
+        html += _p("RAMP_STEP_FAILED", _m("RAMP_STEP_FAILED.ramp"), attrs=_NOTE_STYLE)
+        html += "<ul%s>%s</ul>" % (attr, "".join(rows))
         if d["sample"]:
-            html += "<p>First error response: <code>%s: %s</code></p>" % (escape(str(d["sample"][0])), escape(d["sample"][1]))
+            html += _p("RAMP_STEP_FAILED", _m("RAMP_STEP_FAILED.sample", error=_Data(d["sample"][0]),
+                                              body=_Data(d["sample"][1])))
     if "QUEUE_FULL" in shown:
-        html += ("<p><b>The API node rejected requests because its request queue was full.</b> It was receiving more "
-                 "concurrent requests than it could queue, so those requests are failures of the service's capacity, "
-                 "not of the network. Lower the concurrency, or add replicas or CPU.</p>")
+        html += _p("QUEUE_FULL", _m("QUEUE_FULL.ramp"))
     return html
 
 
