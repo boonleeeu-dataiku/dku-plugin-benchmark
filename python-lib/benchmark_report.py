@@ -311,6 +311,15 @@ MESSAGES = {
                                "concurrency) needs the concurrency ramp: tick **Run a concurrency ramp** and run again.",
     "NO_PEAK_SINGLE_RUN.one_run": "this single run",
     "NO_PEAK_SINGLE_RUN.repeats": "the worst of the {n} repeated runs",
+    "RAMP_MISSED_PEAK": "**The ramp did not find the node's peak.** This main run reached {rps} requests/s with {c} "
+                        "concurrent requests, {pct}% above the ramp's peak of {peak_rps} requests/s at {peak_c}. Treat the "
+                        "Capacity summary's peak, recommendation and safe ceiling with care (see any stalled steps in the "
+                        "ramp table) and repeat the ramp.",
+    "MAIN_ABOVE_SAFE": "**Note:** this main run used {c} concurrent requests, above the safe ceiling of {safe} found by the "
+                       "ramp. {cause}; use the Capacity summary at the top for sizing.",
+    "MAIN_ABOVE_SAFE.cpu_measured": "Its numbers describe an overloaded node",
+    "MAIN_ABOVE_SAFE.no_cpu": "Throughput fell above that level, but without node CPU readings the cause cannot be told (CPU "
+                              "overload, or a connection or queue limit), so its numbers describe a node past its safe level",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -981,18 +990,13 @@ def main_run_note_html(cap, main_concurrency, main_rps=None, cpu_measured=False,
     shown = _shown(findings, "main")
     if "RAMP_MISSED_PEAK" in shown:
         d = shown["RAMP_MISSED_PEAK"]
-        return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>The ramp did not find the node\'s peak.</b> '
-                'This main run reached %s requests/s with %d concurrent requests, %.0f%% above the ramp\'s peak of %s requests/s '
-                'at %d. Treat the Capacity summary\'s peak, recommendation and safe ceiling with care (see any stalled steps in '
-                'the ramp table) and repeat the ramp.</p>' % (
-                    GREY, _rps(d["main_rps"]), d["concurrency"], d["above_pct"], _rps(d["peak_rps"]), d["peak_concurrency"]))
+        return _p("RAMP_MISSED_PEAK", _m(
+            "RAMP_MISSED_PEAK", rps=_rps(d["main_rps"]), c="%d" % d["concurrency"], pct="%.0f" % d["above_pct"],
+            peak_rps=_rps(d["peak_rps"]), peak_c="%d" % d["peak_concurrency"]), attrs=_NOTE_STYLE)
     if "MAIN_ABOVE_SAFE" in shown:
         d = shown["MAIN_ABOVE_SAFE"]
-        cause = ("Its numbers describe an overloaded node" if d["variant"] == "cpu_measured" else
-                 "Throughput fell above that level, but without node CPU readings the cause cannot be told (CPU overload, or a "
-                 "connection or queue limit), so its numbers describe a node past its safe level")
-        return ("<p><b>Note:</b> this main run used %d concurrent requests, above the safe ceiling of %d found by the ramp. "
-                "%s; use the Capacity summary at the top for sizing.</p>" % (d["concurrency"], d["safe"], cause))
+        return _p("MAIN_ABOVE_SAFE", _m("MAIN_ABOVE_SAFE", c="%d" % d["concurrency"], safe="%d" % d["safe"],
+                                        cause=_m("MAIN_ABOVE_SAFE." + d["variant"])))
     return ""
 
 
