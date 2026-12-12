@@ -232,6 +232,30 @@ MESSAGES = {
                           "throughput may be capped by ab and latencies include client-side delay. The server's real "
                           "capacity is likely higher than measured. Lower the concurrency, run from a less loaded host, "
                           "or use vegeta, which uses all cores.",
+    "FEW_SAMPLES": "Some rows rest on fewer than 3 samples, so average and peak are not meaningful (a Kubernetes sample "
+                   "appears only about every 15 s). Use a longer run.",
+    "CPU_SCALE.limit": "CPU is a share of the pod's CPU limit (or request): 100% = {cores} {unit}.",
+    "CPU_SCALE.no_limit": "The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
+                          "not a share of a limit.",
+    "START_READINGS_LEFT_OUT": "Average and peak leave out {left} of the run: each reading averages usage over "
+                               "metrics-server's window (about 15 s), so one near the start also covers {covers}.",
+    "START_READINGS_LEFT_OUT.one": "the first reading",
+    "START_READINGS_LEFT_OUT.many": "the first {n} readings",
+    "START_READINGS_LEFT_OUT.ramp": "the end of the ramp",
+    "START_READINGS_LEFT_OUT.idle": "idle time before the load",
+    "EARLY_READINGS_KEPT": "**{early} of the {readings} {noun} per pod {verb} time before the main run began** ({what}), "
+                           "and {kept} kept because too few readings would remain without {them}. So the average {average}; "
+                           "the peak is the better figure. A main run of at least 60 s avoids this.",
+    "EARLY_READINGS_KEPT.ramp": "the end of the ramp",
+    "EARLY_READINGS_KEPT.idle": "idle time",
+    "EARLY_READINGS_KEPT.average_ramp": "may not reflect the main run",
+    "EARLY_READINGS_KEPT.average_idle": "is understated",
+    "READINGS_IN_WINDOW": "Each reading averages pod usage over about the previous 15 s (metrics-server's window); all those "
+                          "used here were taken at least that long after the main run began.",
+    "PAUSES_LEFT_OUT": "Average, peak and Samples leave out {what}.",
+    "PAUSES_LEFT_OUT.first_second": "the first second of the run (its reading mostly shows the time before it)",
+    "PAUSES_LEFT_OUT.between_repeats": "the idle pauses between the repeated runs",
+    "PAUSES_LEFT_OUT.both": "{first} and {between}",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -287,6 +311,10 @@ class Line(tuple):
 def _attr(code):
     """The attribute naming the finding an element shows (DSS ignores it; tests read it instead of the wording)."""
     return ' data-finding="%s"' % code if code else ""
+
+
+def _plural(n, one, many):
+    return one if n == 1 else many
 
 
 def _p(code, *msgs, attrs=""):
@@ -495,45 +523,42 @@ def ab_warnings_html(findings):
 def utilization_notes_html(findings):
     """The notes under the utilization table."""
     shown = _shown(findings, "main")
-    notes = []
+    notes = []   # (code, message)
+
+    def note(code, key=None, **fields):
+        notes.append((code, _m(key or code, **fields)))
+
     if "FEW_SAMPLES" in shown:
-        notes.append("Some rows rest on fewer than 3 samples, so average and peak are not meaningful (a Kubernetes "
-                     "sample appears only about every 15 s). Use a longer run.")
+        note("FEW_SAMPLES")
     d = shown.get("CPU_SCALE")
     if d:
-        notes.append("CPU is a share of the pod's CPU limit (or request): 100%% = %g core%s."
-                     % (d["cores"], "" if d["cores"] == 1 else "s")
-                     if d["variant"] == "limit" else
-                     "The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
-                     "not a share of a limit.")
+        if d["variant"] == "limit":
+            note("CPU_SCALE", "CPU_SCALE.limit", cores="%g" % d["cores"], unit=_plural(d["cores"], "core", "cores"))
+        else:
+            note("CPU_SCALE", "CPU_SCALE.no_limit")
     d = shown.get("START_READINGS_LEFT_OUT")
     if d:
-        notes.append("Average and peak leave out %s of the run: each reading averages usage over "
-                     "metrics-server's window (about 15 s), so one near the start also covers %s."
-                     % ("the first reading" if d["skipped"] == 1 else "the first %d readings" % d["skipped"],
-                        "the end of the ramp" if d["ramp"] else "idle time before the load"))
+        note("START_READINGS_LEFT_OUT",
+             left=_m("START_READINGS_LEFT_OUT.one") if d["skipped"] == 1
+             else _m("START_READINGS_LEFT_OUT.many", n="%d" % d["skipped"]),
+             covers=_m("START_READINGS_LEFT_OUT.ramp" if d["ramp"] else "START_READINGS_LEFT_OUT.idle"))
     d = shown.get("EARLY_READINGS_KEPT")
     if d:
         early, readings, ramp = d["early"], d["readings"], d["ramp"]
-        notes.append("<b>%d of the %d reading%s per pod cover%s time before the main run began</b> (%s), and "
-                     "%s kept because too few readings would remain without %s. So the average %s; the peak is "
-                     "the better figure. A main run of at least 60 s avoids this." % (
-                         early, readings, "" if readings == 1 else "s", "s" if early == 1 else "",
-                         "the end of the ramp" if ramp else "idle time",
-                         "is" if early == 1 else "are", "it" if early == 1 else "them",
-                         "may not reflect the main run" if ramp else "is understated"))
+        note("EARLY_READINGS_KEPT", early="%d" % early, readings="%d" % readings,
+             noun=_plural(readings, "reading", "readings"), verb=_plural(early, "covers", "cover"),
+             what=_m("EARLY_READINGS_KEPT.ramp" if ramp else "EARLY_READINGS_KEPT.idle"),
+             kept=_plural(early, "is", "are"), them=_plural(early, "it", "them"),
+             average=_m("EARLY_READINGS_KEPT.average_ramp" if ramp else "EARLY_READINGS_KEPT.average_idle"))
     if "READINGS_IN_WINDOW" in shown:
-        notes.append("Each reading averages pod usage over about the previous 15 s (metrics-server's window); "
-                     "all those used here were taken at least that long after the main run began.")
+        note("READINGS_IN_WINDOW")
     d = shown.get("PAUSES_LEFT_OUT")
     if d:
-        left_out = []
-        if d["variant"] in ("first_second", "both"):
-            left_out.append("the first second of the run (its reading mostly shows the time before it)")
-        if d["variant"] in ("between_repeats", "both"):
-            left_out.append("the idle pauses between the repeated runs")
-        notes.append("Average, peak and Samples leave out %s." % " and ".join(left_out))
-    return "".join("<p><i>%s</i></p>" % n for n in notes)
+        what = (_m("PAUSES_LEFT_OUT.both", first=_m("PAUSES_LEFT_OUT.first_second"),
+                   between=_m("PAUSES_LEFT_OUT.between_repeats")) if d["variant"] == "both"
+                else _m("PAUSES_LEFT_OUT." + d["variant"]))
+        note("PAUSES_LEFT_OUT", what=what)
+    return "".join("<p%s><i>%s</i></p>" % (_attr(code), render_html(msg)) for code, msg in notes)
 
 
 def ramp_stopped_html(findings):
