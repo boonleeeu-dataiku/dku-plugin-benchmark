@@ -1,0 +1,153 @@
+name: layer-c
+
+# Layer C (tests/TEST_PLAN.md, phase 6): the real load generators (python, ab, vegeta) and the real SSH and
+# Kubernetes collectors against the test server in tests/layer_c/, checked against the server's own log and CPU.
+# Started by hand only: before a release, and after a change to a generator or collector.
+# Standard ubuntu-24.04 runners only. SSH keys, the password and the TLS certificate are made for each run.
+on:
+  workflow_dispatch:
+  push:   # TEMPORARY, while developing: remove before merging
+    branches: [claude/layer-c-236a61]
+
+permissions:
+  contents: read
+
+env:
+  VEGETA_VERSION: "12.13.0"
+  VEGETA_SHA256: e8759ce45c14e18374bdccd3ba6068197bc3a9f9b7e484db3837f701b9d12e61   # vegeta_12.13.0_checksums.txt
+  METRICS_SERVER_VERSION: v0.7.2
+  METRICS_SERVER_SHA256: f103539a54ed72efe66616afc74a8bfaed651703cb3918797599046af5617441   # its components.yaml
+  LAYER_C: "1"
+
+jobs:
+  ssh:
+    name: SSH mode (server in an SSH container)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LAYER_C_MODE: ssh
+      LAYER_C_URL: http://127.0.0.1:8080
+      LAYER_C_TLS_URL: https://127.0.0.1:8443
+      LAYER_C_SSH_HOST: 127.0.0.1
+      LAYER_C_SSH_PORT: "2222"
+      LAYER_C_SSH_USER: bench
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.9"
+      - name: Install Python packages, ab and vegeta
+        run: sh tests/layer_c/install-tools.sh
+      - name: Make this run's key, password and certificate
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          cd "$RUNNER_TEMP/keys"
+          ssh-keygen -q -t ed25519 -N '' -C layer-c -f id_bench
+          cp id_bench.pub authorized_keys
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=layer-c -keyout tls.key -out tls.crt 2>/dev/null
+          chmod 644 tls.key authorized_keys
+          pw=$(openssl rand -hex 16)
+          echo "::add-mask::$pw"
+          echo "LAYER_C_SSH_PASSWORD=$pw" >> "$GITHUB_ENV"
+          echo "LAYER_C_SSH_KEY=$RUNNER_TEMP/keys/id_bench" >> "$GITHUB_ENV"
+      - name: Start the SSH container with the test server
+        run: |
+          docker build -q -t layer-c-server:ci tests/layer_c
+          docker run -d --name layer-c --network host -e BENCH_PASSWORD="$LAYER_C_SSH_PASSWORD" -e SSH_PORT=2222 \
+            -v "$RUNNER_TEMP/keys:/keys:ro" layer-c-server:ci \
+            /app/entrypoint-ssh.sh --port 8080 --tls-port 8443 --cert /keys/tls.crt --key /keys/tls.key
+          for i in $(seq 1 30); do curl -fs "$LAYER_C_URL/_stats" >/dev/null && break; sleep 1; done
+          curl -fsS "$LAYER_C_URL/_stats"; echo
+          ssh -o StrictHostKeyChecking=no -o BatchMode=yes -i "$LAYER_C_SSH_KEY" -p 2222 bench@127.0.0.1 'nproc; head -1 /proc/stat'
+      - name: Layer C tests
+        run: python -m pytest -q -rs -p no:cacheprovider tests/layer_c --junitxml="$LAYER_C_OUT/junit.xml"
+      - name: Summary
+        if: always()
+        run: |
+          python tests/layer_c/summary.py >> "$GITHUB_STEP_SUMMARY" || true
+          curl -fs "$LAYER_C_URL/_stats" > "$LAYER_C_OUT/server-stats.json" || true
+          docker logs layer-c > "$LAYER_C_OUT/container.log" 2>&1 || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: layer-c-ssh
+          path: ${{ runner.temp }}/layer-c-out
+          retention-days: 5
+
+  kubernetes:
+    name: Kubernetes mode (server as a pod in kind)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      LAYER_C_MODE: kubernetes
+      LAYER_C_URL: http://127.0.0.1:30080
+      LAYER_C_NAMESPACE: bench
+      LAYER_C_SELECTOR: app=layer-c-server
+      LAYER_C_CPU_LIMIT: "0.5"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.9"
+      - name: Install Python packages, ab and vegeta
+        run: sh tests/layer_c/install-tools.sh
+      - name: Start kind and metrics-server   # kind and kubectl are preinstalled on the runner image
+        run: |
+          kind version
+          kind create cluster --name layer-c --config tests/layer_c/kind.yaml --wait 180s
+          curl -fsSL -o "$RUNNER_TEMP/metrics-server.yaml" \
+            "https://github.com/kubernetes-sigs/metrics-server/releases/download/${METRICS_SERVER_VERSION}/components.yaml"
+          echo "${METRICS_SERVER_SHA256}  $RUNNER_TEMP/metrics-server.yaml" | sha256sum -c -
+          kubectl apply -f "$RUNNER_TEMP/metrics-server.yaml"
+          kubectl -n kube-system patch deployment metrics-server --type=json \
+            -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+          kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
+      - name: Deploy the test server and the ServiceAccounts
+        run: |
+          docker build -q -t layer-c-server:ci tests/layer_c
+          kind load docker-image layer-c-server:ci --name layer-c
+          kubectl apply -f tests/layer_c/k8s.yaml
+          kubectl -n bench rollout status deployment/layer-c-server --timeout=180s
+          for i in $(seq 1 30); do curl -fs "$LAYER_C_URL/_stats" >/dev/null && break; sleep 1; done
+          curl -fsS "$LAYER_C_URL/_stats"; echo
+      - name: Kubeconfigs for the two ServiceAccounts
+        run: |
+          server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+          kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' \
+            | base64 -d > "$RUNNER_TEMP/ca.crt"
+          for sa in bench-reader bench-no-metrics; do
+            kc="$RUNNER_TEMP/$sa.kubeconfig"
+            token=$(kubectl -n bench create token "$sa" --duration=2h)
+            echo "::add-mask::$token"
+            kubectl --kubeconfig "$kc" config set-cluster kind --server="$server" \
+              --certificate-authority="$RUNNER_TEMP/ca.crt" --embed-certs=true >/dev/null
+            kubectl --kubeconfig "$kc" config set-credentials "$sa" --token="$token" >/dev/null
+            kubectl --kubeconfig "$kc" config set-context default --cluster=kind --user="$sa" --namespace=bench >/dev/null
+            kubectl --kubeconfig "$kc" config use-context default >/dev/null
+          done
+          echo "LAYER_C_KUBECONFIG=$RUNNER_TEMP/bench-reader.kubeconfig" >> "$GITHUB_ENV"
+          echo "LAYER_C_KUBECONFIG_NO_METRICS=$RUNNER_TEMP/bench-no-metrics.kubeconfig" >> "$GITHUB_ENV"
+          kubectl --kubeconfig "$RUNNER_TEMP/bench-reader.kubeconfig" auth can-i list pods.metrics.k8s.io
+          kubectl --kubeconfig "$RUNNER_TEMP/bench-no-metrics.kubeconfig" auth can-i list pods.metrics.k8s.io || true
+      - name: Wait for the pod's first metrics reading
+        run: |
+          for i in $(seq 1 60); do
+            kubectl get --raw /apis/metrics.k8s.io/v1beta1/namespaces/bench/pods 2>/dev/null | grep -q layer-c-server && break
+            sleep 2
+          done
+          kubectl -n bench top pod
+      - name: Layer C tests
+        run: python -m pytest -q -rs -p no:cacheprovider tests/layer_c --junitxml="$LAYER_C_OUT/junit.xml"
+      - name: Summary
+        if: always()
+        run: |
+          python tests/layer_c/summary.py >> "$GITHUB_STEP_SUMMARY" || true
+          kubectl get pods -A -o wide > "$LAYER_C_OUT/pods.txt" 2>&1 || true
+          kubectl -n bench describe pod -l app=layer-c-server >> "$LAYER_C_OUT/pods.txt" 2>&1 || true
+          kubectl -n kube-system logs deployment/metrics-server --tail=100 > "$LAYER_C_OUT/metrics-server.log" 2>&1 || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: layer-c-kubernetes
+          path: ${{ runner.temp }}/layer-c-out
+          retention-days: 5
