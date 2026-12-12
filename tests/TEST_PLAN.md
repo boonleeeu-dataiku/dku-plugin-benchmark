@@ -66,7 +66,7 @@ Layer B is the whole macro run against a simulated node (built: `tests/simulator
 
 ## Open faults
 
-All present in 0.7.50. F1 to F13 each have a strict expected failure in `tests/test_known_faults.py`, and F15 in `tests/layer_c/test_generators.py`. F14 is seen in Layer C but not yet reproduced in a report.
+All present in 0.7.50. F1 to F13 and F16 to F23 each have a strict expected failure in `tests/test_known_faults.py`, and F15 in `tests/layer_c/test_generators.py`. F14 is seen in Layer C but not yet reproduced in a report.
 
 | # | Fault | How known |
 |---|---|---|
@@ -85,15 +85,25 @@ All present in 0.7.50. F1 to F13 each have a strict expected failure in `tests/t
 | F13 | The too-few-readings note says the reading mostly shows idle time when the ramp had just run, and for Kubernetes that a 15 s reading covers more than a 60 s run | reproduced |
 | F14 | Kubernetes: the plugin takes every metrics-server reading to average 15 s (`K8S_METRICS_WINDOW_S`) and ignores the reading's own `window`. In `kind`, 53 of 128 windows were longer than 15 s (up to 33 s), so a reading counted as settled, or kept as inside the run, can include load from before its ramp step or before the main run. Layer C: 3 readings in 3 runs where the 15 s assumption is off by more than 10 points. In one, a reading with a 17.8 s window read 69.9%, matching the pod's cgroup over those 17.8 s (68.9%); the 15 s the plugin assumes held 82% | seen in Layer C. Reproduce in a report in phase 5 once the simulator's window varies; fix in phase 8 by reading `window` per reading |
 | F15 | vegeta: an error's label is cut to 60 characters (`parse_vegeta_json`). vegeta's error text starts with `Post "<URL>": `, so for an ordinary URL the label keeps the URL and loses the error kind: a timeout shows as `Post "http://127.0.0.1:8080/public/api/v1/svc/ep/predict": c`, and different errors of one URL can share a label | found by Layer C; strict xfail `test_vegeta_error_label_names_the_error_kind` (runs in `tests.yml`, no server needed). Fix in phase 8: drop the `Post "<URL>": ` prefix before cutting |
+| F16 | SSH main run of a few seconds: the table and summary average a reading that began before the run. A node at 99% is shown at 90% with no saturation warning, and with slow requests the lower figure turns the whole run into "connection delays" | found by generated scenarios; reproduced |
+| F17 | With a ramp that had no failures, the Python or vegeta closed-loop main run's failures (30% of them, say) are not in the capacity summary | reproduced |
+| F18 | Apache Bench, server slower than about 1 s: a timed ramp step's mean time per request is wall time x concurrency / completed requests, which counts the unfinished ones, so the report says requests were delayed before being served and gives no result | found by generated scenarios; reproduced in the simulator with ab's own formula |
+| F19 | A ramp step with failed requests takes a pod to its CPU limit: the summary says both "the pod is at its CPU limit" and "the node was not the limit" (at the peak, a lower step) | found by generated scenarios; reproduced |
+| F20 | "11 concurrent request": the capacity summary uses the singular after any number ending in 1 | reproduced (kept by the phase 4 refactor) |
+| F21 | Repeated main runs with a metrics-server slower than usual: when leaving out the pauses between repeats would leave fewer than 2 readings, all are kept, and the note says all were taken well after the run began | found by generated scenarios; reproduced |
+| F22 | The load generator is saturated and the same ramp step has a failed request: the ramp stops "for errors", and a peak and recommendation are given instead of "limited by the load generator" | found by generated scenarios; reproduced |
+| F23 | An open-loop run, or one repeat of it, fails entirely: the first line is about that run, "about 0 requests/s ... (mean n/a)" | found by generated scenarios; reproduced |
+
+**Also seen by generated scenarios, the same causes as faults above** (each fix should be checked against these): F1, all requests failing also prints "Latency target ... not available for this load generator"; F2, the delay check uses the nodes' average CPU, so a slow tail with one node at 99% and one idle is "connection delays"; F8, vegeta's wait for late responses also lowers the load generator's CPU share and the main run's node CPU, and can make an open-loop rate look above the peak; F12, a ramp step shorter than the response time shows 0 requests/s, counts it as a collapse, and can advise a level whose requests failed.
 
 **Fix order.** Faults are fixed in phases 7 and 8, after phases 5 and 6 have had a chance to find more. F1 and F2 most mislead a sizing decision, so they go first (phase 7); their fixes are agreed (see [Decisions](#decisions)). F8 waits for phase 6, because its fix depends on how real vegeta ends a run.
 
-**To fix a fault:** change the plugin, remove its entry from `KNOWN_FAULT_RULES` in `tests/report_rules.py` and its row in `test_known_faults.py`, then update the snapshots (`UPDATE_SNAPSHOTS=1`) and read the diff. Several snapshots record faulty text on purpose, so each fix shows there.
+**To fix a fault:** change the plugin, remove its entry from `KNOWN_FAULTS` in `tests/report_rules.py` and its row in `test_known_faults.py`, then update the snapshots (`UPDATE_SNAPSHOTS=1`) and read the diff. Several snapshots record faulty text on purpose, so each fix shows there.
 
 **Known gaps in the current checks:**
 
-- A rule listed as a known fault is ignored by the scenario tests, so a second problem of the same kind goes unnoticed until the fault is fixed. Phase 5 narrows this to (finding code, scenario) pairs.
-- The rules find claims by their wording, so rewording a sentence can silently switch a rule off. The snapshots catch wording changes until phase 4 moves the rules onto the verdict.
+- A known fault hides problems by rule name and finding code, and `_rule` in `tests/report_rules.py` gives a fault's name only in a run that has what the fault needs. In such a run (two uneven nodes for F2, an SSH run under 5 s for F16) a second problem with the same codes goes unnoticed until the fault is fixed.
+- Most generated draws have at least one finding with no agreed answer (most often the table notes, the ramp-against-main findings, and anything the run's kind removes). `python tests/generated.py` prints the count per code; those are the next rules to write.
 - Not checked by any rule: Apache Bench main-run figures other than the request count; the latency lines in the charts.
 
 ## Past bugs to guard against

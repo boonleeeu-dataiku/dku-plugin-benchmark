@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip("pandas")
 pytest.importorskip("matplotlib")
 
-from scenarios import SCENARIOS  # noqa: E402
+from scenarios import SCENARIOS, only_in_the_last_load, share  # noqa: E402
 from simulator import Server, config  # noqa: E402
 import report_rules  # noqa: E402
 
@@ -34,6 +34,24 @@ FAULTS = [
     ("F12", "slow-server", _from("slower-than-a-ramp-step"), "a very slow server: told to run the ramp that ran"),
     ("F13", "short-run-note", (config("python", "ssh", num_requests=100), Server()),
      "says the reading shows idle time when the ramp had just run"),
+    ("F16", "ssh-short-run", (config("python", "ssh", False), Server(rps_at={8: 1200})),
+     "a reading begun before a 2 s run shows a saturated node at 90%"),
+    ("F17", "main-failures-unmentioned", (config("python", ramp_max_concurrency=4),
+                                          Server(failing=share(0.3, 8))),
+     "the main run's failures are not in the summary when the ramp had none"),
+    ("F18", "ab-delays", (config("ab"), Server(capacity=2, knee=8)),
+     "a server slower than 1 s, measured by ab, is reported as connection delays"),
+    ("F19", "limit-and-not-limit", (config("python", "kubernetes"), Server(knee=8, failing=share(0.3, 8))),
+     "'the pod is at its CPU limit' and 'the node was not the limit' together"),
+    ("F20", "plural", (config("python", ramp_max_concurrency=11), Server(capacity=1100, knee=64)),
+     "'11 concurrent request'"),
+    ("F21", "pause-readings", (config("vegeta", "kubernetes", False, repeat_runs=3), Server(metrics_every=(50, 70))),
+     "readings from the pauses between repeats are averaged in, and no note says so"),
+    ("F22", "generator-and-errors", (config("python"), Server(knee=1, generator_cpu=0.95, failing=share(0.005))),
+     "a peak is reported for a saturated load generator, because its step also had failures"),
+    ("F23", "dead-repeat", (config("vegeta", ramp=False, loop_type="open", target_rate=10, repeat_runs=3),
+                            Server(failures=only_in_the_last_load(500, 1))),
+     "one repeat fails entirely: the summary opens with '0 requests/s (mean n/a)'"),
 ]
 
 

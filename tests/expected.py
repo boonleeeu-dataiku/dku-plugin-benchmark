@@ -6,7 +6,7 @@ plugin: the thresholds below are the agreed rules, written down a second time so
 """
 from collections import namedtuple
 
-from simulator import K8S_EVERY_S, node_cpu
+from simulator import IDLE_CPU, K8S_EVERY_S, node_cpu
 
 # the agreed thresholds, and how close to one a figure may be before there is no right answer
 FAILED_SHARE = 0.01                          # above this a ramp step or a single run is unusable (F1)
@@ -38,7 +38,8 @@ NODE_CPU = ("CPU_AT_RECOMMENDED", "CPU_UNSETTLED", "LOW_HEADROOM", "POD_AT_CPU_L
 
 AFTER_F1 = ("NO_PEAK_SINGLE_RUN", "IDLE_LATENCY", "MAIN_FAILURES", "RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "CPU_ESTIMATE",
             "NODE_SATURATED", "CPU_SINGLE_RUN", "OPEN_LOOP_ABOVE_PEAK", "OPEN_LOOP_BELOW_PEAK_FAILURES", "TARGET_ALL",
-            "TARGET_BEST_LEVEL", "TARGET_NONE", "TARGET_MET", "TARGET_EXCEEDED", "STALLED_STEPS", "ERRATIC_PAST_PEAK")
+            "TARGET_BEST_LEVEL", "TARGET_NONE", "TARGET_MET", "TARGET_EXCEEDED", "STALLED_STEPS", "ERRATIC_PAST_PEAK",
+            "TARGET_UNAVAILABLE", "TARGET_NOT_MEASURED")
 
 Expected = namedtuple("Expected", "kind numbers codes unusable")
 
@@ -83,8 +84,10 @@ def _node_above(run, load, threshold, margin):
     cpu = _busiest(run, load)
     index = run.ramp.index(load)
     seen = [cpu]
-    if run.world.mode == "ssh" and index:
-        seen.append(cpu - SSH_CARRIED * (cpu - _busiest(run, run.ramp[index - 1])))
+    if run.world.mode == "ssh":
+        # before the first step came the warm-up, and a generator slow to process its results leaves the node idle
+        before = IDLE_CPU if run.world.server.processing_s or not index else _busiest(run, run.ramp[index - 1])
+        seen.append(cpu - SSH_CARRIED * (cpu - before))
     sides = [_above(value, threshold, margin) for value in seen]
     return sides[0] if all(side is sides[0] for side in sides) else None
 
@@ -107,10 +110,14 @@ def _delayed(load, cpu):
 def _stalls(run):
     """Per ramp level: True (throughput collapsed while the node was not busy), False, or None."""
     out, best = [], 0.0
+    # readings of a slow metrics-server say too little about one step
+    unsettled = run.world.mode == "kubernetes" and run.world.server.metrics_every != K8S_EVERY_S
     for load in run.ramp:
         cpu = _busiest(run, load)
         if cpu is None or not best:
             stalled = False
+        elif unsettled and load.rps < COLLAPSE * best + RATIO_MARGIN * best:
+            stalled = None
         else:
             fell = None if abs(load.rps / best - COLLAPSE) < RATIO_MARGIN else load.rps < COLLAPSE * best
             idle = None if abs(cpu - STALL_CPU) < CPU_MARGIN + 2 else cpu < STALL_CPU
@@ -145,6 +152,18 @@ def _main_readings(run):
     return len([t for t, _ in run.world.readings(end + 60) if start <= t <= end])
 
 
+def _said_anyway(run):
+    """What a report that draws no conclusion may or may not still say about the main run: not agreed."""
+    out = {}
+    if any(l.failed for l in run.main):
+        out["MAIN_FAILURES"] = None
+    if len(run.main) > 1:
+        out["OPEN_LOOP_RATE" if run.config.get("loop_type") == "open" else "REPEATS_SPREAD"] = None
+    elif run.config.get("loop_type") == "open":
+        out["OPEN_LOOP_RATE"] = None
+    return out
+
+
 def expected(run):
     cfg, server, mode = run.config, run.world.server, run.world.mode
     generator = cfg["load_generator"]
@@ -166,6 +185,10 @@ def expected(run):
                    {True: True, None: None, False: False}[
                        True if sum(_delayed(l, _busiest(run, l)) is True for l in ramp) >= 2 else
                        None if sum(_delayed(l, _busiest(run, l)) is not False for l in ramp) >= 2 else False]])
+    if server.tail and delays is False and any(l.total < 200 for l in ramp + run.main):
+        delays = None   # so few requests that the percentile's definition decides whether a slow one is in the p99
+    if server.tail and mode == "kubernetes" and server.metrics_every != K8S_EVERY_S:
+        delays = None   # unsettled readings cannot say whether the node was busy
     if unusable(run):
         kind = "unusable"
     elif delays is None or (ramp and _too_slow(run)):
@@ -176,7 +199,8 @@ def expected(run):
         kind = "capacity" if ramp else "single_run"
 
     # -- the main run, whatever the kind --------------------------------------
-    codes["RESULTS_UNUSABLE"] = unusable(run)
+    # every request of the detailed run failing without the run being unusable (an open loop): not agreed (F23)
+    codes["RESULTS_UNUSABLE"] = True if unusable(run) else None if main.total and main.failed == main.total else False
     if generator == "ab":
         codes["MAIN_FAILURES"] = main.failed > 0
         codes["AB_GENERATOR_BOUND"] = bound
@@ -234,6 +258,9 @@ def expected(run):
     if target and kind == "single_run":
         met = within(main)
         codes["TARGET_MET"], codes["TARGET_EXCEEDED"] = met, None if met is None else not met
+        codes["TARGET_NOT_MEASURED"] = getattr(main, key) is None
+        if codes["TARGET_NOT_MEASURED"]:
+            codes["TARGET_MET"] = codes["TARGET_EXCEEDED"] = False
 
     if kind is None:
         undefined = ("PEAK", "RECOMMENDED", "FAILED_PEAK", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN",
@@ -242,7 +269,8 @@ def expected(run):
                      "NODE_SATURATED", "CPU_SINGLE_RUN") + NODE_CPU
         codes.update({code: None for code in undefined})
         if ramp and _too_slow(run):
-            codes["CPU_ESTIMATE"] = None
+            codes.update({code: None for code in ("CPU_ESTIMATE", "TARGET_MET", "TARGET_EXCEEDED")})
+        codes.update(_said_anyway(run))
         for code in ("TARGET_ALL", "TARGET_BEST_LEVEL", "TARGET_NONE") if ramp else ("TARGET_MET", "TARGET_EXCEEDED"):
             codes[code] = None if target else False
         return Expected(kind, numbers, codes, unusable(run))
@@ -262,14 +290,15 @@ def expected(run):
             codes["CPU_SINGLE_RUN"] = False if enough is False or hot is True or not one_node else \
                 None if enough is None or hot is None else True
 
-    if kind == "capacity":
+    if kind == "inconclusive":
+        codes.update(_said_anyway(run))
+    elif kind == "capacity":
         _capacity(run, codes, numbers, bound, stalls, stalled, main, main_c, within if target else None)
     elif kind == "unusable":
         # agreed (F1): no capacity or CPU conclusion; what else such a report says is settled by the fix
         codes.update({code: False for code in CAPACITY + NODE_CPU})
-        codes.update({code: None for code in AFTER_F1})
-        if open_loop and not repeated:
-            codes["OPEN_LOOP_RATE"] = None
+        codes.update({code: None for code in AFTER_F1 + ("CONNECTION_DELAYS",)})
+        codes.update(_said_anyway(run))
     return Expected(kind, numbers, codes, unusable(run))
 
 
@@ -283,7 +312,7 @@ def _capacity(run, codes, numbers, bound, stalls, stalled, main, main_c, within)
     rec = next(l for l in clean if l.rps >= RECOMMENDED * peak.rps)
     rec_known = not any(abs(l.rps / peak.rps - RECOMMENDED) < RATIO_MARGIN for l in clean)
     # two levels within a hair of each other: either may be measured as the peak
-    peak_known = not any(l is not peak and 0.98 < l.rps / peak.rps < 1 for l in clean)
+    peak_known = not any(l is not peak and l.rps / peak.rps > 0.98 for l in clean)
     past = [l for l in levels if l.concurrency > peak.concurrency]
     degraded = next((l for l in past if l.rps < COLLAPSE * peak.rps), None)
     deg_known = peak_known and not any(abs(l.rps / peak.rps - COLLAPSE) < RATIO_MARGIN for l in past)
@@ -301,7 +330,7 @@ def _capacity(run, codes, numbers, bound, stalls, stalled, main, main_c, within)
             numbers["peak"] = peak
         if rec_known and peak_known:
             numbers["recommended"] = rec
-        higher = [l for l in levels if l.failed and l.rps > peak.rps]
+        higher = [l for l in levels if l.failed and l.rps > 0.98 * peak.rps]   # as fast: either may measure higher
         codes["FAILED_PEAK"] = any(l.rps > peak.rps * 1.02 for l in higher) or (None if higher else False)
         codes["SAFE_CEILING"] = bool(degraded) if deg_known else None
         if deg_known and degraded:
@@ -312,18 +341,16 @@ def _capacity(run, codes, numbers, bound, stalls, stalled, main, main_c, within)
     # the latency target, over the levels that did not stall
     if within:
         met = [False if l.failed else within(l) for l in levels]
-        if stalled is None:
+        if any(s is None for s in stalls):
             status = dict(TARGET_NONE=None, TARGET_ALL=None, TARGET_BEST_LEVEL=None)
-        elif any(l.failed for l in levels) and not all(m is False for m in met):
-            status = dict(TARGET_BEST_LEVEL=True)   # a level with failed requests did not meet the target
-        elif all(m is False for m in met):
+        elif all(m is False for m in met):   # a level with failed requests did not meet the target
             status = dict(TARGET_NONE=True)
         elif all(m is True for m in met):
             status = dict(TARGET_ALL=True)
-        elif any(m is None for m in met):
-            status = dict(TARGET_NONE=None, TARGET_ALL=None, TARGET_BEST_LEVEL=None)
-        else:
+        elif any(m is True for m in met) and any(m is False for m in met):
             status = dict(TARGET_BEST_LEVEL=True)
+        else:
+            status = dict(TARGET_NONE=None, TARGET_ALL=None, TARGET_BEST_LEVEL=None)
         codes.update(status)
 
     failed = sum(l.failed for l in run.main)
@@ -369,15 +396,21 @@ def _capacity_node(run, codes, peak, rec, degraded, deg_known, rec_known, levels
         return
     if rec_known:
         headroom = _node_above(run, rec, HEADROOM_CPU, margin)
-        codes["LOW_HEADROOM"] = headroom if settled or headroom else None
-        codes["CPU_AT_RECOMMENDED"] = True if settled or headroom else None
-        codes["CPU_UNSETTLED"] = False if settled or headroom else None
+        # a slow metrics-server may leave a step with unsettled readings, or none
+        codes["LOW_HEADROOM"] = headroom if settled else None
+        codes["CPU_AT_RECOMMENDED"] = True if settled else None
+        codes["CPU_UNSETTLED"] = False if settled else None
     else:
         codes["LOW_HEADROOM"] = codes["CPU_AT_RECOMMENDED"] = codes["CPU_UNSETTLED"] = None
     low = _node_above(run, peak, NOT_LIMIT_CPU, margin)
     codes["NODE_NOT_LIMIT"] = None if low is None or not settled else not low
     if mode == "kubernetes" and server.cpu_limit:
         codes["POD_AT_CPU_LIMIT"] = _any(_above(_busiest(run, l), LIMIT_CPU, 3.0) for l in ramp)
+        if not settled and codes["POD_AT_CPU_LIMIT"]:
+            codes["POD_AT_CPU_LIMIT"] = None
+        if codes["POD_AT_CPU_LIMIT"] is not False and codes["NODE_NOT_LIMIT"]:
+            # agreed: the report never says both (a step with failures may be the one at the limit)
+            codes["NODE_NOT_LIMIT"] = False if codes["POD_AT_CPU_LIMIT"] else None
     if mode == "ssh" and degraded:
         # whole-host CPU per request at the collapse against at the peak (SSH only: the cores are the host's)
         hot = _node_above(run, degraded, HEADROOM_CPU, margin)

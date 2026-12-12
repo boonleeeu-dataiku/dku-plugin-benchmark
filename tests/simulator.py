@@ -157,7 +157,7 @@ class World(object):
         else:
             total = max(requests, int(round(rps * (min_seconds or 0))))
             wall = total / rps
-        overload = (total - int(round(rps * wall))) if rate and rate > server.capacity else 0
+        overload = max(0, total - int(round(rps * wall))) if rate and rate > server.capacity else 0
         failed = overload + (server.failures(len(self.loads), total) if server.failures else 0)
         failed += server.failing(concurrency, total) if server.failing else 0
         failed = min(total, failed)

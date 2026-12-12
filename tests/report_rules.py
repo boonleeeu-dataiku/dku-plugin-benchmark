@@ -11,7 +11,7 @@ import re
 from html.parser import HTMLParser
 
 import benchmark_verdict as bv
-from expected import CAPACITY, NODE_CPU, expected, share_failed, unusable, worst
+from expected import CODES, CAPACITY, NODE_CPU, expected, share_failed, unusable, worst
 from simulator import node_cpu
 
 CPU_MARGIN = 3.0   # percentage points
@@ -19,20 +19,33 @@ CPU_MARGIN = 3.0   # percentage points
 # What currently fails because of a fault in the plugin (see TEST_PLAN.md). The scenario tests ignore these;
 # test_known_faults.py expects each one to fail, so a fix is noticed. Remove an entry when its fault is fixed.
 # fault, rule, the finding codes it shows under (None: a figure or the page rather than a finding)
+# findings that a vegeta attack's wall time, or an average over uneven nodes, can get wrong
+DRAIN_CODES = ("RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK", "GENERATOR_LIMITED", "GENERATOR_NEAR_SATURATION", "FLATTENED", "NO_SLOWDOWN",
+               "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "MAIN_GENERATOR_BOUND", "AB_GENERATOR_BOUND", "NODE_NOT_LIMIT", "PEAK", "RECOMMENDED", "SAFE_CEILING")
+GENERATOR_CODES = ("GENERATOR_LIMITED", "PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN",
+                   "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_AT_CPU_LIMIT", "NODE_NOT_LIMIT")
 KNOWN_FAULTS = (
     ("F1", "failed-capacity", CAPACITY + NODE_CPU + ("RESULTS_UNUSABLE", None)),
-    ("F2", "node-saturation", ("NODE_SATURATED", "CPU_SINGLE_RUN", None)),
+    ("F2", "node-saturation", (None,) + CODES),   # which verdict problems get this rule name: see _rule
     ("F3", "cores-note", (None,)),
     ("F4", "advice-step", (None,)),
     ("F5", "advice-ssh", (None,)),
     ("F6", "rate-zero", (None,)),
     ("F7", "overload", ("OPEN_LOOP_ABOVE_PEAK",)),
-    ("F8", "vegeta-drain", (None, "PEAK", "RECOMMENDED", "SAFE_CEILING")),
+    ("F8", "vegeta-drain", (None,) + DRAIN_CODES),
     ("F9", "log-cpu", (None,)),
     ("F10", "ssh-ramp-cpu", (None,)),
     ("F11", "overload", ("MAIN_ABOVE_SAFE",)),
-    ("F12", "slow-server", (None, "NO_PEAK_SINGLE_RUN")),
+    ("F12", "slow-server", (None, "NO_PEAK_SINGLE_RUN", "RECOMMENDED", "SAFE_CEILING")),
     ("F13", "short-run-note", (None,)),
+    ("F16", "ssh-short-run", (None,) + CODES),
+    ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),
+    ("F18", "ab-delays", ("CONNECTION_DELAYS",)),
+    ("F19", "limit-and-not-limit", ("NODE_NOT_LIMIT",)),
+    ("F20", "plural", (None,)),
+    ("F21", "pause-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
+    ("F22", "generator-and-errors", GENERATOR_CODES),
+    ("F23", "dead-repeat", (None,)),
 )
 VOID_TAGS = {"img", "br", "hr", "meta", "input"}
 
@@ -146,12 +159,17 @@ class Problem(str):
 # ---------------------------------------------------------------------------
 def html_rules(run, rep):
     out = ["html: " + b for b in rep.broken]
+    for count in re.findall(r"\b(\d*1) concurrent request\b", rep.text):
+        if count != "1":
+            out.append("plural: %s concurrent request" % count)
     for word in re.findall(r"\b(None|nan|NaN)\b", rep.text):
         out.append("text: the report prints %r" % word)
     for a in re.findall(r"(\d+(?:\.\d+)?%) to \1(?!\d)", rep.text):
         out.append("text: a range from %s to %s" % (a, a))
     if "n/a" in rep.summary:
-        out.append("%s: the summary contains n/a" % ("failed-capacity" if unusable(run) else "text"))
+        dead = worst(run.main).failed == worst(run.main).total   # an open-loop run that failed entirely (F23)
+        out.append("%s: the summary contains n/a"
+                   % ("failed-capacity" if unusable(run) else "dead-repeat" if dead else "text"))
     if "<script" in run.html:
         out.append("html: text from the server is not escaped")
     if any(l.failed for l in run.world.loads) and re.search(r"(?<![\d.])0\.0%", rep.body):
@@ -187,14 +205,22 @@ def label_rules(run, rep):
     return out
 
 
+def _step_seconds(run):
+    return run.config.get("ramp_step_seconds") or (60 if run.world.mode == "kubernetes" else 5)
+
+
 def _slower_than_a_step(run):
     return any(l.end - l.start > (run.config.get("ramp_step_seconds") or 5) + 1 for l in run.ramp) \
         and run.world.mode != "kubernetes"
 
 
-def _throughput_rule(run):
-    drain = run.config["load_generator"] == "vegeta" and (run.world.server.tail or run.world.server.straggler_s)
-    return "vegeta-drain" if drain else "counts"
+def _throughput_rule(run, load=None):
+    if load is not None and load in run.ramp and _slow_step(run, load):
+        return "slow-server"   # no request can finish inside its step
+    # the last response ends a vegeta attack: in a short step even an ordinary one shows
+    long_tail = load is not None and run.config["load_generator"] == "vegeta" \
+        and (load.p99 or 0) / 1000.0 > 0.02 * (load.end - load.start)
+    return "vegeta-drain" if _drain(run) or long_tail else "counts"
 
 
 def count_rules(run, rep):
@@ -208,7 +234,8 @@ def count_rules(run, rep):
             out.append("counts: main-run table says %s requests, %s failed; sent %d, %d failed"
                        % (row.get("Requests"), row.get("Failed"), shown_run.total, shown_run.failed))
         if not _close(number(row.get("Requests/s")), shown_run.rps):
-            out.append("%s: main-run requests/s %s, true %.1f" % (_throughput_rule(run), row.get("Requests/s"), shown_run.rps))
+            out.append("%s: main-run requests/s %s, true %.1f"
+                       % (_throughput_rule(run, shown_run), row.get("Requests/s"), shown_run.rps))
         pcts = (rep.table("Main run: latency percentiles") or [{}])[0]
         for p, true in (("p50", shown_run.p50), ("p95", shown_run.p95), ("p99", shown_run.p99)):
             shown_right = number(pcts.get(p)) is None if true is None else _close(number(pcts.get(p)), true)
@@ -226,22 +253,26 @@ def count_rules(run, rep):
             out.append("counts: repeat table has %d rows for %d runs" % (len(rows), len(run.main)))
         for row, load in zip(rows, run.main):
             if number(row.get("Failed")) != load.failed or not _close(number(row.get("Requests/s")), load.rps):
-                out.append("counts: repeat row %s shows %s failed at %s req/s; true %d at %.1f" % (
-                    row.get("Run"), row.get("Failed"), row.get("Requests/s"), load.failed, load.rps))
+                out.append("%s: repeat row %s shows %s failed at %s req/s; true %d at %.1f" % (
+                    _throughput_rule(run), row.get("Run"), row.get("Failed"), row.get("Requests/s"), load.failed,
+                    load.rps))
 
     if run.ramp:
         rows = rep.table("Ramp: results per concurrency level")
-        rule = _throughput_rule(run)
         if [number(r.get("Concurrent requests")) for r in rows] != [l.concurrency for l in run.ramp]:
             out.append("counts: ramp table levels differ from the levels run")
         for row, load in zip(rows, run.ramp):
             if not _close(number(row.get("Requests/s")), load.rps) or number(row.get("Failed")) != load.failed:
                 out.append("%s: ramp c=%d shows %s req/s, %s failed; true %.1f, %d" % (
-                    rule, load.concurrency, row.get("Requests/s"), row.get("Failed"), load.rps, load.failed))
+                    _throughput_rule(run, load), load.concurrency, row.get("Requests/s"), row.get("Failed"), load.rps,
+                    load.failed))
         drawn = [(x, y) for x, y in run.world.plots if x == [l.concurrency for l in run.ramp]]
         if len(run.ramp) >= 2 and not _slower_than_a_step(run) and (
                 not drawn or any(not _close(y, l.rps) for y, l in zip(drawn[0][1], run.ramp))):
-            out.append("%s: the ramp chart does not plot the measured throughput" % rule)
+            slow = any(_slow_step(run, l) for l in run.ramp)
+            late = any(_throughput_rule(run, l) == "vegeta-drain" for l in run.ramp)
+            out.append("%s: the ramp chart does not plot the measured throughput"
+                       % ("slow-server" if slow else "vegeta-drain" if late else "counts"))
     return out
 
 
@@ -253,12 +284,71 @@ def verdict_of(run):
 
 
 def _rule(code, run):
-    """The name under which a wrong or missing finding is reported (known faults are listed by rule and code)."""
+    """The name under which a wrong or missing finding is reported. Known faults are listed by rule and code, and a
+    rule is only given their name in a run that has what the fault needs; so a fault hides nothing elsewhere."""
+    server, generator = run.world.server, run.config["load_generator"]
     if unusable(run) and code in CAPACITY + NODE_CPU + ("RESULTS_UNUSABLE",):
         return "failed-capacity"
-    if code in ("NODE_SATURATED", "CPU_SINGLE_RUN") and len(run.world.server.nodes) > 1:
+    if code == "NODE_NOT_LIMIT" and _limit_reached_with_failures(run):
+        return "limit-and-not-limit"
+    if _generator_and_errors(run) and code in GENERATOR_CODES:
+        return "generator-and-errors"
+    if _averaged(run) and (server.tail or code in NODE_CPU + ("STALLED_STEPS", "CONNECTION_DELAYS")) or code in ("NODE_SATURATED", "CPU_SINGLE_RUN") and len(server.nodes) > 1:
         return "node-saturation"
+    # a CPU figure that is too low also turns a busy node's slow requests into "connection delays", and with them
+    # the whole verdict: in a run with a slow tail every code follows
+    if _short_ssh(run) and (server.tail or code in (None, "CONNECTION_DELAYS", "NODE_SATURATED", "CPU_SINGLE_RUN",
+                                                    "NO_PEAK_SINGLE_RUN")):
+        return "ssh-short-run"
+    if _paused_readings(run) and code in (None, "NODE_SATURATED", "CPU_SINGLE_RUN"):
+        return "pause-readings"
+    if generator == "ab" and code == "CONNECTION_DELAYS" and any(l.latency_ms > 1000 for l in run.ramp):
+        return "ab-delays"
+    if _drain(run) and code in DRAIN_CODES:
+        return "vegeta-drain"
     return "verdict"
+
+
+def _drain(run):
+    """vegeta's wall time takes in the wait for the last responses, which shows when that wait is long (F8)."""
+    server = run.world.server
+    return run.config["load_generator"] == "vegeta" and bool(server.tail or server.straggler_s)
+
+
+def _averaged(run):
+    """Several nodes whose average hides a busy one (F2)."""
+    server = run.world.server
+    if run.world.mode == "none" or len(server.nodes) < 2:
+        return False
+    cpu = worst(run.main).cpu
+    return node_cpu(cpu, max(server.nodes)) >= 70 > sum(node_cpu(cpu, f) for f in server.nodes) / len(server.nodes)
+
+
+def _generator_and_errors(run):
+    """The ramp stopped at a step that had failures and a saturated generator (F22)."""
+    return bool(run.ramp) and run.ramp[-1].failed > 0 and run.world.server.generator_cpu > 0.8
+
+
+def _slow_step(run, load):
+    """A ramp step that took longer than the step, because a request outlasted it (F12)."""
+    return load.end - load.start > _step_seconds(run) + 1e-3
+
+
+def _paused_readings(run):
+    """Repeated main runs on a metrics-server too slow to give two readings clear of the pauses between them (F21)."""
+    return run.world.mode == "kubernetes" and len(run.main) > 1 and run.world.server.metrics_every[0] > 30
+
+
+def _short_ssh(run):
+    """An SSH main run of so few readings that one begun before it moves the average (F16)."""
+    return run.world.mode == "ssh" and run.main[-1].end - run.main[0].start < 5
+
+
+def _limit_reached_with_failures(run):
+    """A pod at its CPU limit only in a ramp step whose requests failed (F19)."""
+    server = run.world.server
+    return run.world.mode == "kubernetes" and server.cpu_limit and any(
+        l.failed and node_cpu(l.cpu, max(server.nodes)) >= 88 for l in run.ramp)
 
 
 def _numbers(run, verdict, exp):
@@ -284,7 +374,7 @@ def verdict_rules(run, rep):
     found = {f["code"]: f for f in verdict["findings"]}
     out = []
     if exp.kind and verdict["kind"] != exp.kind:
-        out.append(Problem("failed-capacity" if exp.kind == "unusable" else "verdict",
+        out.append(Problem("failed-capacity" if exp.kind == "unusable" else _rule(None, run),
                            "the verdict is %s, expected %s" % (verdict["kind"], exp.kind)))
     for code, want in sorted(exp.codes.items()):
         if want is True and code not in found:
@@ -304,7 +394,8 @@ def verdict_rules(run, rep):
         if not level:
             out.append(Problem("verdict", "concurrency %s is advised but was not tested" % c, code))
         elif level[0].failed and not all(l.failed for l in run.ramp):
-            out.append(Problem("verdict", "concurrency %s is advised although its requests failed" % c, code))
+            out.append(Problem("slow-server" if any(_slow_step(run, l) for l in run.ramp) else "verdict",
+                               "concurrency %s is advised although its requests failed" % c, code))
 
     main = worst(run.main)
     logged = verdict["numbers"]["main"]
@@ -330,7 +421,10 @@ def verdict_rules(run, rep):
         telling = ("MAIN_FAILURES", "OPEN_LOOP_RATE", "REPEATS_SPREAD", "RAMP_STEP_FAILED", "CONNECTION_DELAYS",
                    "QUEUE_FULL", "FAILED_PEAK")
         if not any("summary" in found[c]["where"] for c in telling if c in found):
-            out.append(Problem("failures-unmentioned", "%d requests failed and the summary does not mention it" % failed,
+            # F17: beside a ramp that had no failures of its own, a closed-loop main run's go unsaid
+            quiet = run.ramp and not any(l.failed for l in run.ramp) and len(run.main) == 1 \
+                and run.config["load_generator"] != "ab" and run.config.get("loop_type") != "open"
+            out.append(Problem("main-failures-unmentioned" if quiet else "failures-unmentioned", "%d requests failed and the summary does not mention it" % failed,
                                "MAIN_FAILURES"))
 
     if "NO_PEAK_SINGLE_RUN" in found and run.ramp:
@@ -343,8 +437,10 @@ def verdict_rules(run, rep):
     for code, others in bv.CONFLICTS:
         for other in others:
             if code in found and other in found:
-                out.append(Problem("slow-server" if code == "NO_PEAK_SINGLE_RUN" else "conflict",
-                                   "%s and %s are both given" % (code, other), code))
+                rule = "slow-server" if code == "NO_PEAK_SINGLE_RUN" else "conflict"
+                if (code, other) == ("NODE_NOT_LIMIT", "POD_AT_CPU_LIMIT") and _limit_reached_with_failures(run):
+                    rule = "limit-and-not-limit"
+                out.append(Problem(rule, "%s and %s are both given" % (code, other), code))
     return out
 
 
@@ -397,12 +493,15 @@ def cpu_rules(run, rep):
             shown = {k: number(row.get(k)) for k in ("Avg CPU (%)", "Peak CPU (%)", "Samples")}
             contaminated = shown["Samples"] > len(_clean_main_readings(run))
             if not admitted:
+                # F16; and a run that waits for a late last response averages the idle node into its CPU (F8)
+                rule = "ssh-short-run" if contaminated and run.world.mode == "ssh" else \
+                    "pause-readings" if _paused_readings(run) else "vegeta-drain" if _drain(run) else "cpu"
                 if contaminated:
-                    out.append("cpu: the table uses %d readings but only %d cover the main run alone, and no note says so"
-                               % (shown["Samples"], len(_clean_main_readings(run))))
+                    out.append("%s: the table uses %d readings but only %d cover the main run alone, and no note says so"
+                               % (rule, shown["Samples"], len(_clean_main_readings(run))))
                 for key in ("Avg CPU (%)", "Peak CPU (%)"):
                     if abs(shown[key] - true) > CPU_MARGIN:
-                        out.append("cpu: main-run %s %.1f, true %.1f" % (key, shown[key], true))
+                        out.append("%s: main-run %s %.1f, true %.1f" % (rule, key, shown[key], true))
         if len(rows) == 1:
             average, highest = number(rows[0].get("Avg CPU (%)")), number(rows[0].get("Peak CPU (%)"))
             summary = re.search(r"CPU averaged (\d+)% \(peak (\d+)%\) during this run", rep.summary)
@@ -427,7 +526,7 @@ def cpu_rules(run, rep):
         if "lagging" in cell:
             lagging_steps += 1
         elif run.world.mode == "kubernetes" and abs(number(cell) - true) > CPU_MARGIN:
-            out.append("cpu: ramp c=%d shows %s, true %.1f%%" % (load.concurrency, cell, true))
+            out.append(("vegeta-drain" if _drain(run) else "cpu") + ": ramp c=%d shows %s, true %.1f%%" % (load.concurrency, cell, true))
         elif run.world.mode == "ssh" and abs(number(cell) - true) > CPU_MARGIN:
             out.append("ssh-ramp-cpu: ramp c=%d shows %s, true %.1f%%" % (load.concurrency, cell, true))
 

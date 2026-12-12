@@ -217,7 +217,7 @@ Commits `725cc94` to `e240c13`, one per moved function or renderer. After each o
 - **Percentages** in the report and its test now follow `benchmark_verdict.RECOMMEND_FRACTION`.
 - **Left undefined**, for phase 5 to count and phase 7 to settle: what an unusable run reports besides capacity (F1); a run whose ramp steps are slower than the step length (F12); a closed-loop main run's failures beside a ramp (Python, or Vegeta with one main run): the summary does not mention them.
 - **Checked** over every corpus case (three sampling phases): no unexplained verdict or rendering problem.
-- **Outside the test suite**, two CPU rules fail on the corpus's `short-run` SSH options: the main-run table averages a reading only partly inside the run, under the "fewer than 3 samples" note. Phase 5 settles it.
+- **Outside the test suite**, two CPU rules fail on the corpus's `short-run` SSH options: the main-run table averages a reading only partly inside the run, under the "fewer than 3 samples" note. Phase 5 recorded it as F16.
 
 ## How the tests change
 
