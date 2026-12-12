@@ -717,8 +717,9 @@ def main_run_note_html(cap, main_concurrency, main_rps=None, cpu_measured=False,
     return ""
 
 
-def main_rate_note_html(cap, rate, failed=None):
-    """Open-loop main run: compare the fixed rate with the peak throughput the ramp found."""
+def main_rate_note_html(cap, rate, failed=None, findings=None):
+    """Open-loop main run: compare the fixed rate with the peak throughput the ramp found.
+    findings: the verdict's (benchmark_verdict.decide); made from the other arguments when not given."""
     peak = cap.get("peak") if cap else None
     try:
         rate = float(rate)
@@ -727,14 +728,21 @@ def main_rate_note_html(cap, rate, failed=None):
     if not peak or not peak.get("rps"):
         return ""
     peak_rps = peak["rps"]
+    shown = _shown(bv.main_rate_findings(cap, rate, failed) if findings is None else findings, "main")
     if rate > peak_rps:
+        d = shown.get("OPEN_LOOP_ABOVE_PEAK")
+        if not d:
+            return ""
         return ("<p><b>Note:</b> this main run sent a fixed %.0f requests/s, above the peak of about %.0f requests/s found by "
-                "the ramp, so the node was overloaded. Use the Capacity summary at the top for sizing.</p>" % (rate, peak_rps))
+                "the ramp, so the node was overloaded. Use the Capacity summary at the top for sizing.</p>"
+                % (d["rate"], d["peak_rps"]))
+    # Below the peak: the first sentence only describes the run, so it is no finding
     text = ("<p><b>Note:</b> this main run sent a fixed %.0f requests/s, below the peak of about %.0f requests/s found by "
             "the ramp." % (rate, peak_rps))
-    if failed:
+    d = shown.get("OPEN_LOOP_BELOW_PEAK_FAILURES")
+    if d:
         text += (" Even so, %s requests failed. Errors at a rate well below the peak point to short stalls or queue limits on "
-                 "the node, not a steady overload; look at the error details above." % failed)
+                 "the node, not a steady overload; look at the error details above." % d["failed"])
     return text + "</p>"
 
 

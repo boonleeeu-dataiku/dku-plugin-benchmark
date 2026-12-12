@@ -410,6 +410,22 @@ def main_run_findings(cap, main_concurrency, main_rps=None, cpu_measured=False):
     return []
 
 
+def main_rate_findings(cap, rate, failed=None):
+    """An open-loop main run against the ramp: a rate above the peak, or failures although below it."""
+    peak = cap.get("peak") if cap else None
+    try:
+        rate = float(rate)
+    except (TypeError, ValueError):
+        return []
+    if not peak or not peak.get("rps"):
+        return []
+    if rate > peak["rps"]:
+        return [_finding("OPEN_LOOP_ABOVE_PEAK", "warn", "main", rate=rate, peak_rps=peak["rps"])]
+    if failed:
+        return [_finding("OPEN_LOOP_BELOW_PEAK_FAILURES", "warn", "main", failed=failed)]
+    return []
+
+
 def section_findings(ev, kind, inferred):
     """What the report's sections claim, for a run of this kind."""
     out = []
@@ -419,9 +435,12 @@ def section_findings(ev, kind, inferred):
             out += ramp_cpu_lag_findings(ev["ramp"], ev["step_seconds"])
             out += ramp_no_cpu_findings([st["concurrency"] for st in ev["ramp"] if st.get("node_cpu_avg") is None],
                                         ev["step_seconds"])
-    if kind == "capacity" and not ev["open_loop"]:
-        cpu_measured = bool(ev["ramp"]) and any(st.get("node_cpu_avg") is not None for st in ev["ramp"])
-        out += main_run_findings(ev["cap"], ev["main_c"], ev["main_rps"], cpu_measured)
+    if kind == "capacity":
+        if ev["open_loop"]:
+            out += main_rate_findings(ev["cap"], ev["rate"], ev["main"]["failed"])
+        else:
+            cpu_measured = bool(ev["ramp"]) and any(st.get("node_cpu_avg") is not None for st in ev["ramp"])
+            out += main_run_findings(ev["cap"], ev["main_c"], ev["main_rps"], cpu_measured)
     if kind == "single_run":
         out.append(no_peak_finding(len(ev["repeat"]["runs"]) if ev["repeat"] else 1))
     return out

@@ -366,7 +366,6 @@ class MyRunnable(Runnable):
             main_rps = rates[len(rates) // 2] if rates else py_result['rps']   # median over the repeats
             repeat = ({"runs": [br.run_stats(r) for r in runs], "run_s": run_s, "rate": target_rate,
                        "concurrency": concurrency} if repeats > 1 else None)
-            main_failed = py_result['failed']
             logger.info(("WORST OF %d RUNS (shown in the report details): " % repeats if repeats > 1 else "")
                         + self._python_summary_text(py_result, ramp, ramp_stop))
             report_html = self._python_report_html(py_result, call_desc)
@@ -390,7 +389,6 @@ class MyRunnable(Runnable):
             img_tag = '<img alt="Main run: response time of each request, ranked from fastest to slowest" src="data:image/png;base64,{0}">'.format(data_uri)
             ab_main = bc.parse_ab_text(text_output)
             main_rps = ab_main.get('rps')
-            main_failed = ab_main.get('failed')
             report_html = ("<pre> APACHE BENCH CALL: \n" + call_desc + "\n </pre>" + "<h3>Main run: Apache Bench output</h3><pre>"
                            + text_output + "</pre>")
             if ab_main.get('failed'):
@@ -512,7 +510,7 @@ class MyRunnable(Runnable):
             main_block = br.section_html("Main run: %s" % main_desc, report_html + repeat_html + util["main"])
             return (summary_html + br.reference_only_open_html() + ramp_block + main_block + timeline_block + warnings + "</div>"
                     + br.legend_html(open_loop) + br.conditions_html(conditions))
-        main_note = (((br.main_rate_note_html(cap, target_rate, main_failed) if open_loop else br.main_run_note_html(cap, main_c, main_rps, findings=decision['findings'])) if cap else br.no_peak_note_html(repeats, decision['findings'])))
+        main_note = (((br.main_rate_note_html(cap, target_rate, findings=decision['findings']) if open_loop else br.main_run_note_html(cap, main_c, main_rps, findings=decision['findings'])) if cap else br.no_peak_note_html(repeats, decision['findings'])))
         main_block = br.section_html("Main run: %s" % main_desc, report_html + repeat_html + util["main"] + main_note)
         return (summary_html + ramp_block + main_block + timeline_block + warnings
                 + br.legend_html(open_loop) + br.conditions_html(conditions))
