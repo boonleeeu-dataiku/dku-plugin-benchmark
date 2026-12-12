@@ -50,6 +50,8 @@ Layer B is the whole macro run against a simulated node (built: `tests/simulator
 | Function-level tests | `tests/test_{collectors,loadgen,report,runnable_report}.py` |
 | Simulated node and what it fakes; report rules; whole-macro scenarios | `tests/simulator.py`, `tests/report_rules.py`, `tests/test_simulated_runs.py` |
 | Behaviour scenarios, snapshots, stability, known faults | `tests/scenarios.py`, `tests/test_{behaviour_runs,snapshots,stability,known_faults}.py`, `tests/snapshots/` |
+| What each run's verdict should say | `tests/expected.py`, checked against the code list and `CONFLICTS` by `tests/test_verdict_rules.py` |
+| Generated scenarios and metamorphic relations (phase 5) | `tests/generated.py`, `tests/test_generated.py`, `tests/test_metamorphic.py` |
 | Refactor corpus script (phase 4) | `tests/refactor_corpus.py` |
 | Form and docs checks (form names, thresholds, links and anchors) | `tests/test_form_docs.py` |
 | CI | `.github/workflows/tests.yml`: the whole suite on Python 3.9, on push to `main` and pull requests; the only automatic check. Other Python versions by hand (Run workflow, input `python`). Layer C, by hand: `.github/workflows/layer-c.yml` |
@@ -135,7 +137,7 @@ Phases 1 to 3 are done: setup and CI; the simulator, rules and past bugs; behavi
 | Phase | Delivers | Done when |
 |---|---|---|
 | 4 | Verdict refactor, steps 1 to 4 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work), using the refactor corpus. Layer C spike alongside (done) | Corpus and snapshots byte-identical through steps 1 to 3; every claim in the report comes from a finding code; rules check the verdict and the `data-finding` codes; no `CONFLICTS` pair in any scenario; the spike's answer recorded (done) |
-| 5 | On the verdict: known faults hidden per (code, scenario), not per rule; generated scenarios; metamorphic relations; one mutation-testing pass | Every rule active wherever no known fault applies; generated scenarios running on every push; one large run (several thousand draws) with no new fault before the phase closes; new faults added to the faults table |
+| 5 | On the verdict: known faults hidden per (code, scenario), not per rule (done as a rule name given only in a run that has what the fault needs); generated scenarios; metamorphic relations; one mutation-testing pass | Every rule active wherever no known fault applies; generated scenarios running on every push; one large run (several thousand draws) with no new fault before the phase closes; new faults added to the faults table |
 | 6 | Layer C: test server, SSH container, `kind` cluster, real generators, calibration | Three generators and both collectors checked against the server log in CI; simulator constants cover what `kind` showed |
 | 7 | Fix what the report concludes (F1, F2, F3, F7, F11, F12): steps 5 and 6 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work); release | Those expected failures gone |
 | 8 | Fix the rest (F4 to F6, F8 to F10, F13, F14, and anything phases 5 and 6 found); capture block in the macro log; release | No expected failures left |
