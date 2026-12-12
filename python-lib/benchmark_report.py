@@ -442,9 +442,13 @@ def capacity_summary_text(cap, inf=None, ctx=None, findings=None):
 
 
 def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None,
-                     repeat=None, node_cpu=None):
+                     repeat=None, node_cpu=None, findings=None):
     """Summary lines for a run without the ramp: what this one run showed, the latency-target verdict and
-    what is missing. main: dict(rps, p50, p95, p99, failed, total). repeat: see repeat_line (main is the worst run)."""
+    what is missing. main: dict(rps, p50, p95, p99, failed, total). repeat: see repeat_line (main is the worst run).
+    findings: the verdict's (benchmark_verdict.decide); made from the other arguments when not given."""
+    if findings is None:
+        findings = bv.apply_suppresses(bv.single_run_findings(main, target_ms, target_percentile, open_loop, rate, repeat,
+                                                              node_cpu))[0]
     failed, total = main.get("failed") or 0, main.get("total") or 0
     if open_loop and rate:
         served = (main.get("rps") or 0) * (total - failed) / total if total else None
@@ -458,35 +462,42 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
     if repeat:
         lines[0] = ("info", lines[0][1].replace("Single run, not a capacity test.", "Not a capacity test.")
                     + " Figures in this line are from the worst of %d runs." % len(repeat["runs"]))
-        lines.append(repeat_line(repeat))
-    elif failed:
-        errs = main.get("errors") or {}
+    return lines + [line for f in _summary_findings(findings) for line in _render_single_run(f)]
+
+
+def _render_single_run(f):
+    """The lines of one finding of the single-run summary."""
+    d = f["data"]
+    code, sev = f["code"], f["severity"]
+    if code in ("OPEN_LOOP_RATE", "REPEATS_SPREAD"):
+        return [repeat_line(d["repeat"], f)]
+    if code == "MAIN_FAILURES":   # variants closed_loop, open_loop
+        errs = d["errors"] or {}
         kinds = " Errors: %s." % _error_kinds(errs) if errs else ""
-        pct = (" (%.1f%%)" % (100.0 * failed / total)) if total else ""
-        lines.append(("warn", "%s of %s requests failed in this run%s.%s%s" % (
-            failed, total or "?", pct, kinds,
-            " The node could not sustain this rate without rejecting requests." if open_loop and rate else "")))
-    if node_cpu and node_cpu.get("avg") is not None and node_cpu["avg"] >= 90:
-        lines.append(("warn", "<b>The API node was saturated.</b> Its CPU averaged %.0f%% (peak %.0f%%) during this run, "
-                              "so it was close to out of CPU. That does not mean this rate is the node's maximum: past its "
-                              "peak, throughput can drop. Run the concurrency ramp to find the peak." % (node_cpu["avg"], node_cpu.get("peak") or node_cpu["avg"])))
-    elif node_cpu and node_cpu.get("avg") is not None and node_cpu.get("nodes") == 1:
-        lines.append(("info", "API node CPU during this run (measured): about <b>%.0f%%</b> on average, peak %.0f%%."
-                      % (node_cpu["avg"], node_cpu.get("peak") or node_cpu["avg"])))
-    if target_ms:
-        key = "p%d" % target_percentile
-        value = main.get(key)
-        if value is None:
-            lines.append(("info", "Latency target (%s of %g ms): %s was not measured in this run." % (key, target_ms, key)))
-        elif value <= target_ms:
-            lines.append(("ok", "Latency target (%s response time of %g ms): <b>met</b> in this run (%s %s). This says "
-                                "nothing about higher concurrency." % (key, target_ms, key, _ms(value))))
-        else:
-            lines.append(("warn", "Latency target (%s response time of %g ms): <b>exceeded</b> in this run (%s %s). "
-                                  "Try a lower concurrency." % (key, target_ms, key, _ms(value))))
-    lines.append(("info", "Peak throughput, recommended concurrency and the safe ceiling are not available. Tick "
-                          "<b>Run a concurrency ramp</b> to get them."))
-    return lines
+        pct = (" (%.1f%%)" % (100.0 * d["failed"] / d["total"])) if d["total"] else ""
+        return [(sev, "%s of %s requests failed in this run%s.%s%s" % (
+            d["failed"], d["total"] or "?", pct, kinds,
+            " The node could not sustain this rate without rejecting requests." if d["variant"] == "open_loop" else ""))]
+    if code == "NODE_SATURATED":
+        return [(sev, "<b>The API node was saturated.</b> Its CPU averaged %.0f%% (peak %.0f%%) during this run, so it was "
+                      "close to out of CPU. That does not mean this rate is the node's maximum: past its peak, throughput "
+                      "can drop. Run the concurrency ramp to find the peak." % (d["avg"], d["peak"]))]
+    if code == "CPU_SINGLE_RUN":
+        return [(sev, "API node CPU during this run (measured): about <b>%.0f%%</b> on average, peak %.0f%%."
+                 % (d["avg"], d["peak"]))]
+    key = "p%d" % d.get("percentile", 0)
+    if code == "TARGET_NOT_MEASURED":
+        return [(sev, "Latency target (%s of %g ms): %s was not measured in this run." % (key, d["ms"], key))]
+    if code == "TARGET_MET":
+        return [(sev, "Latency target (%s response time of %g ms): <b>met</b> in this run (%s %s). This says nothing "
+                      "about higher concurrency." % (key, d["ms"], key, _ms(d["value"])))]
+    if code == "TARGET_EXCEEDED":
+        return [(sev, "Latency target (%s response time of %g ms): <b>exceeded</b> in this run (%s %s). Try a lower "
+                      "concurrency." % (key, d["ms"], key, _ms(d["value"])))]
+    if code == "NO_PEAK_SINGLE_RUN":
+        return [(sev, "Peak throughput, recommended concurrency and the safe ceiling are not available. Tick "
+                      "<b>Run a concurrency ramp</b> to get them.")]
+    raise ValueError("no single-run summary line for finding %s" % code)
 
 
 def single_run_summary_html(lines):

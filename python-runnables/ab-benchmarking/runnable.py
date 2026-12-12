@@ -453,7 +453,7 @@ class MyRunnable(Runnable):
             logger.info(br.capacity_summary_text(cap, inferred, ctx, decision['findings']))
         else:
             lines = br.single_run_lines(ev['main'], target_ms, target_pct, concurrency, bool(target_rate), target_rate,
-                                        repeat, ev['node_cpu'])
+                                        repeat, ev['node_cpu'], decision['findings'])
             summary_html = br.single_run_summary_html(lines)
             logger.info(br.single_run_summary_text(lines))
 
