@@ -1,12 +1,12 @@
 # Test plan
 
-Status on 2026-12-12: **phases 1 to 3 done. Phase 4: prep, Layer C spike and refactor steps 1 and 2 done; steps 3 and 4 not started. Phase 6 (Layer C) built; its simulator calibration is open. Phases 5, 7 to 9 not started.**
+Status on 2026-12-12: **phases 1 to 4 done. Phase 6 (Layer C) built; its simulator calibration is open. Phases 5, 7 to 9 not started.**
 
 ## Pick up here
 
-**State.** Plugin 0.7.50; the only plugin changes since tag `v0.7.50-pre-refactor` are steps 1 and 2 of the refactor, which change no report output. 499 tests pass and 13 expected failures. Everything is committed and pushed.
+**State.** Plugin 0.7.50; the only plugin changes since tag `v0.7.50-pre-refactor` are the verdict refactor, which changes no report text (it adds `data-finding` attributes and one `BENCHMARK VERDICT` log line). Everything is committed and pushed.
 
-**Done in phase 4 so far:**
+**Done in phase 4:**
 
 - **Findings list checked.** Every claim in `benchmark_report.py` and `runnable.py` maps to a code in [dev/report-verdict.md](../dev/report-verdict.md#3-findings) (mapping in "Where each code comes from"). Three places show one code twice ("What the check found" there): decide them at step 1.
 - **Refactor corpus recorded**: see [Refactor corpus](#refactor-corpus-phase-4).
@@ -14,10 +14,12 @@ Status on 2026-12-12: **phases 1 to 3 done. Phase 4: prep, Layer C spike and ref
 - **Step 1 of the verdict refactor.** `python-lib/benchmark_verdict.py` has the named thresholds, `evidence()`, `decide()` and `SUPPRESSES`. `_capacity_lines`, `_tail_lines`, `single_run_lines` and `inconclusive_summary_*` render `decide()`'s findings. Each commit left the corpus identical and the snapshots unchanged; `tests/test_verdict.py` adds 6 tests. What steps 2 and 3 must keep (one finding per code, `where` as a list, the `SUPPRESSES` rows) is in [dev/report-verdict.md](../dev/report-verdict.md#step-1-as-built-2026-12-12).
 
 - **Step 2 of the verdict refactor.** Every claim in the report now comes from `decide()`: the section notes of `benchmark_report.py` and the inline notes of `runnable.py` render its findings, one per code, with `where` listing the places (`summary`, `main`, `ramp`, `warnings`). Each commit left the corpus identical and the snapshots unchanged. See [dev/report-verdict.md](../dev/report-verdict.md#step-2-as-built-2026-12-12).
+- **Step 3.** The sentences are templates in `MESSAGES`, rendered by `render_html` and `render_text`; findings carry `data-finding` in the report and the verdict is logged. See [dev/report-verdict.md](../dev/report-verdict.md#step-3-as-built-2026-12-12).
+- **Step 4.** `tests/expected.py` says what each simulated run's verdict should hold, and the rules check the verdict instead of the wording. The refactor corpus is deleted. See [dev/report-verdict.md](../dev/report-verdict.md#step-4-as-built-2026-12-12).
 
 **Phase 6 (Layer C) built** (2026-12-12): `.github/workflows/layer-c.yml`, started by hand, runs the real python, ab and vegeta generators and the real SSH and Kubernetes collectors against `tests/layer_c/server.py`, in an SSH container and in `kind`. Every check passed in the last 2 runs (the first found F15). Last run: https://github.com/boonleeeu-dataiku/dku-plugin-benchmark/actions/runs/48989094187. It found F15 and gave the first real evidence for F14. Open: the simulator calibration, the whole macro under Layer C, and the fixtures. See [Layer C as built](#layer-c-as-built-2026-12-12).
 
-**Next: step 3 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work).** Switch to `MESSAGES` and the renderers, remove the `.replace()` patches and the HTML inside sentences, add `data-finding` and the `BENCHMARK VERDICT` log line. The corpus (apart from the new log line) and the snapshots stay identical; never record the corpus again, and delete it when step 3 is done. Still open from step 2: the two conditions-table cells (`_connections_text`, `_generator_usage_text`) decide from raw numbers.
+**Next: phase 5**, generated scenarios and metamorphic relations (below). Then phase 7, the fixes, which changes report text and needs the user.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
@@ -145,7 +147,7 @@ The 20 snapshots are too few to prove that the refactor changed no text: a branc
 - **Recorded** by `tests/refactor_corpus.py`: 1720 cases (every scenario x generator x test mode x ramp on/off x CPU sampling phases, plus latency-target, keep-alive, repeat and open-loop options on seven scenarios), report text (normalised by `as_text`, like the snapshots) and macro log each.
 - **Where:** `/tmp/refactor-corpus`, not in the repository. If `/tmp` is cleared, record it again on the same commit. Record only on a commit with no plugin change, never after one.
 - **Check:** `python tests/refactor_corpus.py compare` re-runs everything (10 s). After each commit of steps 1 to 3, every report and log must be byte-identical; it ignores the new `BENCHMARK VERDICT` line and the plugin version. Two runs on the current code were identical.
-- **Delete it after step 3.** The snapshots and the verdict rules take over.
+- **Deleted after step 4.** The snapshots and the verdict rules took over; the script stays.
 
 ### Structured verdict
 
