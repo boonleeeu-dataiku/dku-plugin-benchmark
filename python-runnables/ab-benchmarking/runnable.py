@@ -497,7 +497,7 @@ class MyRunnable(Runnable):
         util = self._utilization_html(bc, collectors, ramp, ramp_stop, None if inconclusive else cap, inferred, cores, ab_start, ab_end, main_c,
                                       main_rps, generator != 'vegeta', main_p50, main_gen_cpu,
                                       self._new_connections(keep_alive, generator, text_output if generator == 'ab' else None),
-                                      parts=True, pauses=pauses, pause_lag_s=pause_lag)
+                                      parts=True, pauses=pauses, pause_lag_s=pause_lag, findings=decision['findings'])
         main_desc = conditions[[k for k, _ in conditions].index("Main run")][1]
         ramp_desc = ("%s s steps at concurrency %s" % (step_s, ", ".join(str(st['concurrency']) for st in ramp))) if ramp else ""
 
@@ -714,7 +714,7 @@ class MyRunnable(Runnable):
 
     def _utilization_html(self, bc, collectors, ramp, ramp_stop, cap, inferred, cores, ab_start, ab_end, main_c=None,
                           main_rps=None, by_requests=True, main_p50=None, main_gen_cpu=None, new_conn=False, parts=False, pauses=(),
-                          pause_lag_s=SSH_READING_SPAN_S):
+                          pause_lag_s=SSH_READING_SPAN_S, findings=None):
         """The node-utilization and ramp HTML. parts=False: one string. parts=True: a dict with the pieces, so the caller
         can place each under its own heading: main (node use during the main run), timeline (CPU and memory over the
         whole test), ramp (ramp chart, table and notes) and warnings."""
@@ -841,7 +841,7 @@ class MyRunnable(Runnable):
                 html += "<h3>Ramp: throughput and response time by concurrency (measured from outside the node)</h3>" + chart
             html += "<h3>Ramp: results per concurrency level (measured from outside the node)</h3>"
             html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
-            html += br.ramp_failures_html(ramp)
+            html += br.ramp_failures_html(ramp, findings)
             if self.config.get('collector') == 'kubernetes':
                 html += br.ramp_cpu_lag_note_html(ramp, ramp_step_seconds(self.config))
                 html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],

@@ -77,3 +77,19 @@ def test_every_finding_has_the_fields_of_the_schema():
         for f in v["findings"]:
             assert set(f) == {"code", "severity", "where", "data"}
             assert f["severity"] in ("ok", "warn", "info") and f["where"] == ["summary"]
+
+
+def test_a_failed_ramp_step_is_one_finding_shown_in_two_places():
+    ramp = _ramp([(1, 100), (2, 190), (4, 200)])
+    ramp[-1].update(failed=5, error_samples={"HTTP 503": "Request queue is full"})
+    found = {f["code"]: f for f in _verdict(ramp, "errors")["findings"]}
+    assert found["RAMP_STEP_FAILED"]["where"] == ["summary", "ramp"]
+    assert found["QUEUE_FULL"]["where"] == ["ramp"] and found["QUEUE_FULL"]["data"]["ramp_levels"] == [4]
+
+
+def test_inconclusive_run_keeps_the_section_warnings_out_of_the_summary():
+    ramp = _ramp([(1, 100), (2, 190), (4, 200)])
+    ramp[-1]["failed"] = 5
+    v = _verdict(ramp, "errors", py_result=_py_result(p50=2.0, p95=1500.0, p99=2500.0))
+    assert v["kind"] == "inconclusive"
+    assert {f["code"]: f["where"] for f in v["findings"]}["RAMP_STEP_FAILED"] == ["ramp"]

@@ -128,13 +128,16 @@ NODE_CPU_CODES = ("CPU_UNSETTLED", "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT
 CAPACITY_TAIL_CODES = ("OPEN_LOOP_RATE", "REPEATS_SPREAD", "TARGET_UNAVAILABLE", "TARGET_NONE", "TARGET_ALL",
                        "TARGET_BEST_LEVEL", "IDLE_LATENCY", "MAIN_FAILURES", "ERRATIC_PAST_PEAK",
                        "GENERATOR_NEAR_SATURATION", "RAMP_STEP_FAILED")
+# Of those, the ones a report section shows as well: kept when the run is inconclusive
+SECTION_KEPT_CODES = ("RAMP_STEP_FAILED",)
 
 # Precedence, in order: each finding present removes the codes listed with it (one that was removed itself removes
 # nothing). The removed findings go to the verdict's `suppressed`, each with the code that removed it.
 SUPPRESSES = (
-    # 0.7.50: an inconclusive run gets no capacity summary at all. Step 2 takes MAIN_FAILURES, GENERATOR_NEAR_SATURATION
-    # and RAMP_STEP_FAILED out of this row when their section places move to findings (they are kept, without "summary").
-    ("CONNECTION_DELAYS", ("GENERATOR_LIMITED", "STALLED_STEPS") + CAPACITY_CODES + NODE_CPU_CODES + CAPACITY_TAIL_CODES),
+    # 0.7.50: an inconclusive run gets no capacity summary at all. The failure counts and warnings the sections still
+    # show (SECTION_KEPT_CODES) are not removed: decide() takes "summary" out of their places instead.
+    ("CONNECTION_DELAYS", ("GENERATOR_LIMITED", "STALLED_STEPS") + CAPACITY_CODES + NODE_CPU_CODES
+     + tuple(c for c in CAPACITY_TAIL_CODES if c not in SECTION_KEPT_CODES)),
     ("GENERATOR_LIMITED", ("STALLED_STEPS",) + CAPACITY_CODES + NODE_CPU_CODES),
     ("STALLED_STEPS", CAPACITY_CODES + NODE_CPU_CODES),
 )
@@ -342,6 +345,53 @@ def single_run_findings(main, target_ms=None, target_percentile=95, open_loop=Fa
     return out
 
 
+# ---------------------------------------------------------------------------
+# Findings shown in the report's sections (main run, ramp, timeline, warnings)
+# ---------------------------------------------------------------------------
+
+def ramp_failure_findings(ramp):
+    """Ramp steps with failed requests: the counts per step, and whether the node's request queue filled up."""
+    bad = [s for s in ramp if s.get("failed")]
+    if not bad:
+        return []
+    sample, full = None, []
+    for s in bad:
+        for k, v in (s.get("error_samples") or {}).items():
+            if sample is None:
+                sample = (k, v)
+            if "queue is full" in v and s["concurrency"] not in full:
+                full.append(s["concurrency"])
+    steps = [{"concurrency": s["concurrency"], "failed": s["failed"], "errors": s.get("errors") or {}} for s in bad]
+    out = [_finding("RAMP_STEP_FAILED", "warn", "ramp", steps=steps, sample=sample)]
+    if full:
+        out.append(_finding("QUEUE_FULL", "warn", "ramp", ramp_levels=full))
+    return out
+
+
+def section_findings(ev, kind, inferred):
+    """What the report's sections claim, for a run of this kind."""
+    out = []
+    if ev["ramp"]:
+        out += ramp_failure_findings(ev["ramp"])
+    return out
+
+
+def add_places(findings, extra):
+    """One finding per code: a section finding whose code the summary already has adds its place and its values to that
+    finding (the summary's values win); otherwise it is appended."""
+    by_code = {f["code"]: f for f in findings}
+    for f in extra:
+        have = by_code.get(f["code"])
+        if have is None:
+            by_code[f["code"]] = f
+            findings.append(f)
+            continue
+        have["where"] += [w for w in f["where"] if w not in have["where"]]
+        for k, v in f["data"].items():
+            have["data"].setdefault(k, v)
+    return findings
+
+
 def decide(ev):
     """evidence() -> the verdict: dict(schema, kind, numbers, findings, suppressed). kind is one of unusable (not used
     until F1 is fixed), inconclusive, capacity, single_run. Reproduces 0.7.50's decisions, faults included."""
@@ -356,6 +406,9 @@ def decide(ev):
     if delays:
         kind = "inconclusive"
         findings = inconclusive_findings(delays) + (capacity_findings(cap, None, ev["ctx"]) if cap else [])
+        for f in findings:
+            if f["code"] in SECTION_KEPT_CODES:
+                f["where"] = []   # no capacity summary: only the section that shows it adds a place
     elif cap:
         kind = "capacity"
         findings = capacity_findings(cap, inferred, ev["ctx"])
@@ -363,7 +416,8 @@ def decide(ev):
         kind = "single_run"
         findings = single_run_findings(ev["main"], ev["target_ms"], ev["target_pct"], ev["open_loop"], ev["rate"],
                                        ev["repeat"], ev["node_cpu"])
-    findings, suppressed = apply_suppresses(findings)
+    findings, suppressed = apply_suppresses(add_places(findings, section_findings(ev, kind, inferred)))
+    findings = [f for f in findings if f["where"]]
     numbers = {
         "peak": _level((cap or {}).get("peak")), "recommended": _level((cap or {}).get("recommended")),
         "safe_ceiling": _level((cap or {}).get("max_safe")), "degraded_at": _level((cap or {}).get("degraded_at")),

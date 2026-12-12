@@ -167,6 +167,11 @@ def _delay_text(st):
     return "median %s, p99 %s, mean %s" % (_ms(st.get("p50")), _ms(st.get("p99")), _ms(st.get("latency_ms")))
 
 
+def _shown(findings, place):
+    """{code: data} of the findings shown in one place of the report."""
+    return {f["code"]: f["data"] for f in findings if place in f["where"]}
+
+
 def _summary_findings(findings):
     """The findings shown in the summary box, in order."""
     return [f for f in findings if "summary" in f["where"]]
@@ -640,25 +645,23 @@ def ramp_cpu_lag_note_html(ramp, step_seconds=None, min_readings=3):
     return text + "</i></p>"
 
 
-def ramp_failures_html(ramp):
-    """Why ramp steps had failed requests: error counts per step and the first error response body seen."""
-    bad = [s for s in ramp if s.get("failed")]
-    if not bad:
-        return ""
-    rows, sample, texts = [], None, []
-    for s in bad:
-        errs = s.get("errors") or {}
-        detail = ", ".join("%s: %d" % (escape(str(k)), v) for k, v in errs.items()) if errs else "reason not available"
-        rows.append("<li>%d concurrent requests: %d failed (%s)</li>" % (s["concurrency"], s["failed"], detail))
-        for k, v in (s.get("error_samples") or {}).items():
-            if sample is None:
-                sample = (k, v)
-            texts.append(v)
-    html = ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>Failed requests in the ramp.</b></p><ul>%s</ul>'
-            % (GREY, "".join(rows)))
-    if sample:
-        html += "<p>First error response: <code>%s: %s</code></p>" % (escape(str(sample[0])), escape(sample[1]))
-    if any("queue is full" in t for t in texts):
+def ramp_failures_html(ramp, findings=None):
+    """Why ramp steps had failed requests: error counts per step and the first error response body seen.
+    findings: the verdict's (benchmark_verdict.decide); made from ramp when not given."""
+    shown = _shown(bv.ramp_failure_findings(ramp) if findings is None else findings, "ramp")
+    html = ""
+    if "RAMP_STEP_FAILED" in shown:
+        d = shown["RAMP_STEP_FAILED"]
+        rows = []
+        for s in d["steps"]:
+            errs = s["errors"]
+            detail = ", ".join("%s: %d" % (escape(str(k)), v) for k, v in errs.items()) if errs else "reason not available"
+            rows.append("<li>%d concurrent requests: %d failed (%s)</li>" % (s["concurrency"], s["failed"], detail))
+        html += ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>Failed requests in the ramp.</b></p>'
+                 '<ul>%s</ul>' % (GREY, "".join(rows)))
+        if d["sample"]:
+            html += "<p>First error response: <code>%s: %s</code></p>" % (escape(str(d["sample"][0])), escape(d["sample"][1]))
+    if "QUEUE_FULL" in shown:
         html += ("<p><b>The API node rejected requests because its request queue was full.</b> It was receiving more "
                  "concurrent requests than it could queue, so those requests are failures of the service's capacity, "
                  "not of the network. Lower the concurrency, or add replicas or CPU.</p>")
