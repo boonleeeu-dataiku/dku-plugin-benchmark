@@ -72,7 +72,7 @@ jobs:
       - name: Poll metrics.k8s.io and summarise
         run: |
           cat > "$RUNNER_TEMP/poll.py" <<'PY'
-          import json, os, statistics as st, subprocess, sys, time
+          import json, os, re, statistics as st, subprocess, sys, time
           from datetime import datetime, timezone
 
           LIMIT = float(os.environ["LIMIT_MILLI"])
@@ -82,8 +82,9 @@ jobs:
           def parse_t(s):
               return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 
-          def parse_dur(s):
-              return float(s.rstrip("s"))
+          def parse_dur(s):  # a Go duration: "15.1s", "369ms", "1m0.5s"
+              unit = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 1e-3, "us": 1e-6, "\u00b5s": 1e-6, "ns": 1e-9}
+              return sum(float(n) * unit[u] for n, u in re.findall("([0-9.]+)(ms|us|\u00b5s|ns|h|m|s)", s))
 
           def parse_cpu(s):  # "123456n", "1500u", "12m", "1"
               unit = s[-1]

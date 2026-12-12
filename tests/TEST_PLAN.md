@@ -251,6 +251,22 @@ The collectors do not depend on what the server is, so no DSS API node is needed
 - **Where it runs.** A separate workflow on push to `main` and nightly, so pull requests stay fast.
 - **First step: a spike.** Before building the rest, a workflow that only starts `kind` and metrics-server and reads one pod's CPU, run several times on GitHub Actions to see whether it is reliable and how long metrics-server takes to publish a first reading. It cannot be tried locally: Docker is not installed on the development machine. If it is not reliable, Kubernetes mode stays simulated and phase 9 carries that risk. Run it during phase 4, so its answer is known before phase 6 is planned in detail.
 
+**Spike result (2026-12-12): reliable, so phase 6 builds the Kubernetes part of Layer C.** 8 runs of `.github/workflows/k8s-spike.yml` (kind preinstalled on `ubuntu-24.04`, metrics-server v0.7.2, 5 minutes of polling every 2 s, about 6.5 minutes per job). The cluster, metrics-server and the pod came up in all 8. 7 runs passed; the other stopped in the spike's own poller, which could not parse a window of `369ms` (fixed in the workflow since, not rerun). 128 readings:
+
+| | Seen in `kind` | `tests/simulator.py` |
+|---|---|---|
+| First reading after container start | 15 to 24 s (8 runs) | |
+| CPU of one busy loop under a 500m limit | 497m to 502m, median 500m | |
+| `window` | 4 to 33 s, median 15; 5th to 95th percentile 10 to 20; one of 0.37 s | `K8S_SPAN_S` = 15 |
+| Between reading timestamps | 5 to 33 s, median 15; 76% within 13 to 20 | `K8S_EVERY_S` = 13 to 20 |
+| Timestamp to first seen (includes up to about 2 s of polling) | 0.3 to 16.5 s, median 7.4; 70% within 3 to 12 | `K8S_PUBLISH_DELAY_S` = 3 to 12 |
+
+For phase 6:
+
+- The simulator's constants have the right middle but miss both tails. Widen them when calibrating, and let the simulator's window vary.
+- Do not assert on reading times or counts in `kind`. Check CPU only against settled readings; the margin for a real test server is still to be set, as the busy loop above is the steadiest load there is.
+- To check in the plugin: it takes every reading to average 15 s (`K8S_METRICS_WINDOW_S`) and ignores the `window` field. 53 of the 128 windows were longer than 15 s, so a reading counted as settled can include load from before its step.
+
 Not covered by Layer C: how the report looks in DSS, the DSS API node's own queueing and threading, and environments unlike anything modelled (proxies, other metrics-server versions).
 
 ## Structured verdict
