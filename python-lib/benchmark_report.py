@@ -850,34 +850,38 @@ def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95):
 # Details sections
 # ---------------------------------------------------------------------------
 
-def cpu_details_html(inf, cores, main_concurrency=None):
+def cpu_details_html(inf, cores, main_concurrency=None, findings=None):
     """Collapsed, heavily caveated CPU section (black-box only: derived from timings, not measured on the node;
-    when the node's CPU was measured, measured_cpu_details_html is used instead)."""
-    if not inf:
+    when the node's CPU was measured, measured_cpu_details_html is used instead). findings: the verdict's
+    (benchmark_verdict.decide); made from the other arguments when not given."""
+    if findings is None:
+        findings = bv.cpu_estimate_findings(inf, cores, main_concurrency)
+    d = _shown(findings, "ramp").get("CPU_ESTIMATE")
+    if not d:
         return ""
     body = ""
-    if 'cpu_pct_at_peak' in inf:
-        est = inf['cpu_pct_at_peak']
-        if est > 100:
-            # Above 100% is not a CPU figure: the time per request includes waiting. Do not headline it.
-            body += ("<p>The utilization law (throughput x time per request / cores) gives %.0f%% of %s cores, which is "
-                     "above 100%%. That means the time per request includes waiting that is not CPU (network, connection "
-                     "setup) or the node has more than %s cores, so treat it as an upper bound, not a CPU figure; use "
-                     "the per-request CPU below.</p>" % (est, cores, cores))
-        else:
-            body += ("<p>At peak throughput the node would be using about <b>%.0f%%</b> of its %s CPU cores "
-                     "(utilization law: throughput x time per request / cores).</p>" % (est, cores))
-        if 'cpu_pct_estimate' in inf and inf.get('main_beyond_knee'):
-            body += ("<p>The main run used %s concurrent requests, past the peak, so its own figure (~%.0f%%) is not "
-                     "representative; use the one above.</p>" % (main_concurrency, inf['cpu_pct_estimate']))
+    if d["variant"] == "above_100":
+        # Above 100% is not a CPU figure: the time per request includes waiting. Do not headline it.
+        body += ("<p>The utilization law (throughput x time per request / cores) gives %.0f%% of %s cores, which is "
+                 "above 100%%. That means the time per request includes waiting that is not CPU (network, connection "
+                 "setup) or the node has more than %s cores, so treat it as an upper bound, not a CPU figure; use "
+                 "the per-request CPU below.</p>" % (d["pct"], d["cores"], d["cores"]))
+    elif d["variant"] == "at_peak":
+        body += ("<p>At peak throughput the node would be using about <b>%.0f%%</b> of its %s CPU cores "
+                 "(utilization law: throughput x time per request / cores).</p>" % (d["pct"], d["cores"]))
     else:
         body += "<p>Enter 'CPU cores of the API node' in the macro settings to get a CPU estimate.</p>"
-    if 'implied_cpu_ms_per_request' in inf:
+    beyond = d["main_beyond_peak"]
+    if beyond:
+        body += ("<p>The main run used %s concurrent requests, past the peak, so its own figure (~%.0f%%) is not "
+                 "representative; use the one above.</p>" % (beyond["concurrency"], beyond["pct"]))
+    implied, service = d["implied_ms"], d["service_ms"]
+    if implied is not None:
         body += ("<p><b>If the node is saturated at the peak, each request needs about %.1f ms of CPU</b> (cores / peak "
-                 "throughput)." % inf['implied_cpu_ms_per_request'])
-        if inf['service_time_ms'] > inf['implied_cpu_ms_per_request']:
+                 "throughput)." % implied)
+        if service > implied:
             body += " That leaves about %.1f ms of the %.1f ms mean single-request time as waiting." % (
-                inf['service_time_ms'] - inf['implied_cpu_ms_per_request'], inf['service_time_ms'])
+                service - implied, service)
         body += "</p>"
     body += "<p><i>This is inferred from timings from outside the node and assumes no other workload on it.</i></p>"
     return "<details><summary><b>Indicative CPU estimate</b> (black-box, read with care)</summary>%s</details>" % body

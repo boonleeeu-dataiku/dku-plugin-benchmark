@@ -107,6 +107,7 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "node_cpu_by_c": node_cpu_by_c, "cores": cores, "pod_cpu_limit": pod_cpu_limit,
         # the main run
         "main": main, "main_stats": main_stats, "main_rps": main_rps, "retrans": retrans,
+        "has_samples": bool(samples),
         # node CPU readings of the main run: the pauses left out (and how long after each), the readings kept
         "pauses": pauses, "pause_lag": pause_lag, "main_samples": main_samples, "main_cpu": main_cpu,
         "main_node_cpu": (sum(main_cpu) / len(main_cpu)) if main_cpu else None, "node_cpu": node_cpu,
@@ -426,6 +427,23 @@ def main_rate_findings(cap, rate, failed=None):
     return []
 
 
+def cpu_estimate_findings(inf, cores, main_concurrency=None):
+    """Black-box CPU estimate from the utilization law (no readings from the node)."""
+    if not inf:
+        return []
+    at_peak = inf.get("cpu_pct_at_peak")
+    variant, beyond = "needs_cores", None
+    if "cpu_pct_at_peak" in inf:
+        variant = "above_100" if at_peak > 100 else "at_peak"
+        if "cpu_pct_estimate" in inf and inf.get("main_beyond_knee"):
+            beyond = {"concurrency": main_concurrency, "pct": inf["cpu_pct_estimate"]}
+    implied = service = None
+    if "implied_cpu_ms_per_request" in inf:
+        implied, service = inf["implied_cpu_ms_per_request"], inf["service_time_ms"]
+    return [_finding("CPU_ESTIMATE", "info", "ramp", variant=variant, pct=at_peak, cores=cores, main_beyond_peak=beyond,
+                     implied_ms=implied, service_ms=service)]
+
+
 def section_findings(ev, kind, inferred):
     """What the report's sections claim, for a run of this kind."""
     out = []
@@ -435,6 +453,8 @@ def section_findings(ev, kind, inferred):
             out += ramp_cpu_lag_findings(ev["ramp"], ev["step_seconds"])
             out += ramp_no_cpu_findings([st["concurrency"] for st in ev["ramp"] if st.get("node_cpu_avg") is None],
                                         ev["step_seconds"])
+        if not ev["has_samples"]:   # measured CPU replaces the timing-based estimate
+            out += cpu_estimate_findings(inferred, ev["cores"], ev["main_c"])
     if kind == "capacity":
         if ev["open_loop"]:
             out += main_rate_findings(ev["cap"], ev["rate"], ev["main"]["failed"])

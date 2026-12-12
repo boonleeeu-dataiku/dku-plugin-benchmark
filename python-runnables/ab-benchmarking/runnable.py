@@ -855,7 +855,7 @@ class MyRunnable(Runnable):
                 if self.config.get('collector') == 'ssh':
                     html += br.measured_cpu_details_html(ramp, cores)
             else:
-                html += br.cpu_details_html(inferred, cores, main_c)
+                html += br.cpu_details_html(inferred, cores, main_c, findings)
 
         cut_r1 = len(html)
         if errors:
