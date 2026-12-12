@@ -258,6 +258,8 @@ MESSAGES = {
     "PAUSES_LEFT_OUT.both": "{first} and {between}",
     "RAMP_STOPPED": "Ramp stopped at concurrency {c} because {reason}.{stalled}",
     "RAMP_STOPPED.stalled_not_counted": " Steps marked stalled were not counted towards the knee.",
+    "GENERATOR_NEAR_SATURATION.ramp": "**Warning:** the load generator was near saturation in some ramp steps (see the load "
+                                      "generator CPU column), so those results may reflect the generator, not the node.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -576,8 +578,7 @@ def ramp_generator_warning_html(findings):
     """Under the ramp table: the load generator was close to saturation in some steps."""
     if "GENERATOR_NEAR_SATURATION" not in _shown(findings, "ramp"):
         return ""
-    return ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see the load generator "
-            "CPU column), so those results may reflect the generator, not the node.</p>")
+    return _p("GENERATOR_NEAR_SATURATION", _m("GENERATOR_NEAR_SATURATION.ramp"))
 
 
 def collector_warnings_html(findings):
