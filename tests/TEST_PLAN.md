@@ -1,16 +1,18 @@
 # Test plan
 
-Written 2026-12-11 at plugin version 0.7.48. The remaining phases were reordered the same day, and again on 2026-12-12 (see "Why the order changed"). Status: **phases 1 to 3 done. Phases 4 to 9 not started.**
+Written 2026-12-11 at plugin version 0.7.48. The remaining phases were reordered the same day, and again on 2026-12-12 (see "Why the order changed"). Status: **phases 1 to 3 done. Phase 4: corpus recorded and findings checked, refactor steps 1 to 4 not started. Phases 5 to 9 not started.**
 
 ## Pick up here
 
 State on 2026-12-11, at plugin 0.7.50 (commit `4341b56`): CI green, 488 tests and 13 expected failures on Python 3.9 and 3.11.
 
-**Next: phase 4**, the verdict refactor, with the Layer C spike alongside it. Nothing is started.
+**Phase 4, tasks 4 and 5 are done (2026-12-12), at plugin 0.7.50.** Nothing is committed yet.
 
-1. **Start the Layer C spike first** (see "Layer C"). It is CI-only and independent of the rest, and it needs several runs on GitHub Actions before its answer is known.
-2. **Record the refactor corpus** (see "Refactor corpus") before touching the plugin.
-3. **Then steps 1 to 4** of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work), one commit per moved function, with the corpus and the snapshots byte-identical after each.
+- **Findings list checked.** Every claim in `benchmark_report.py` and `runnable.py` maps to a code in [dev/report-verdict.md](../dev/report-verdict.md#3-findings): 7 codes were added, and the function-to-codes mapping is in "Where each code comes from". Three places show one code twice (see "What the check found" there): decide them at step 1.
+- **Refactor corpus recorded** with `tests/refactor_corpus.py`: 1720 cases (every scenario x generator x test mode x ramp on/off x CPU sampling phases, plus latency-target, keep-alive, repeat and open-loop options on seven scenarios), report text and macro log each, under `/tmp/refactor-corpus` (not in the repository; `/tmp` may be cleared, so record it again on the same commit if so). `python tests/refactor_corpus.py compare` re-runs everything (10 s) and ignores a `BENCHMARK VERDICT` line and the plugin version. Two runs on the current code were identical. Record on a commit with no plugin change, never after one.
+- The Layer C spike is a separate session and is not started here.
+
+**Next: step 1 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work)**: add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`, reproducing today's decisions (faults included). Then steps 2 and 3, one commit per moved function. After each commit: `compare` says identical, and the full tests pass with the snapshots unchanged. Delete the corpus after step 3.
 
 All of F1 to F13 are still in 0.7.50. They are fixed in phases 7 and 8, after the new checks (phases 5 and 6) have had a chance to find more.
 
@@ -209,7 +211,7 @@ So the work that finds faults without the user now comes before the fixes: gener
 
 The 20 snapshots are too few to prove that the refactor changed no text: a branch that none of them reaches could change unseen. So before step 1:
 
-- Record a temporary corpus: every scenario in `scenarios.py`, for each generator and test mode it allows, with the ramp on and off, and with a few CPU sampling phases. That is a few hundred reports, normalised the same way as the snapshots (`as_text`), plus each run's macro log.
+- Record a temporary corpus (done: `tests/refactor_corpus.py`): every scenario in `scenarios.py`, for each generator and test mode it allows, with the ramp on and off, and with a few CPU sampling phases. That is a few hundred reports, normalised the same way as the snapshots (`as_text`), plus each run's macro log.
 - Keep it out of the repository (for example under `/tmp`), with a script in `tests/` that records it and compares against it.
 - After each commit of steps 1 to 3, every report and log must be byte-identical. The only exception is the new `BENCHMARK VERDICT` line, which the comparison ignores.
 - Delete the corpus after step 3. The snapshots and the verdict rules take over.

@@ -71,17 +71,62 @@ The constants that already exist stay in `benchmark_collectors.py` and are impor
 
 Every sentence that makes a claim (a verdict, a recommendation, a warning, or advice to change a setting) comes from exactly one code. Purely descriptive text stays as it is: headings, chart captions, the conditions table, table cells.
 
-The starting list below is the 0.7.50 text. Before step 1, check it is complete by going through every `lines.append`, `<p>` and `<b>Warning` in `benchmark_report.py` and `runnable.py`.
+The list below is the 0.7.50 text. It was checked for completeness on 2026-12-12 by going through every `lines.append`, `<p>` and `<b>Warning` in `benchmark_report.py` and `runnable.py`: the codes marked *(added)* were missing, and the mapping from each function to its codes is in "Where each code comes from" below.
 
 | Group | Codes |
 |---|---|
-| Usability | `RESULTS_UNUSABLE` (new, F1), `CONNECTION_DELAYS`, `QUEUE_FULL`, `GENERATOR_LIMITED`, `STALLED_STEPS`, `RAMP_STEP_FAILED`, `MAIN_FAILURES`, `ERRATIC_PAST_PEAK`, `GENERATOR_NEAR_SATURATION`, `AB_GENERATOR_BOUND`, `AB_NO_KEEPALIVE`, `RETRANSMITS` |
-| Capacity | `PEAK`, `FAILED_PEAK`, `RECOMMENDED` (variant: `below_peak`, `flat`, `degraded`, `highest_tested`), `SAFE_CEILING`, `FLATTENED`, `NO_SLOWDOWN`, `RAMP_STOPPED`, `RAMP_MISSED_PEAK`, `MAIN_ABOVE_SAFE`, `NO_PEAK_SINGLE_RUN` (F12: only when the ramp was off), `SLOWER_THAN_STEP` (new, F12) |
+| Usability | `RESULTS_UNUSABLE` (new, F1; also takes over the "every request failed" warning), `CONNECTION_DELAYS`, `QUEUE_FULL`, `GENERATOR_LIMITED`, `STALLED_STEPS`, `RAMP_STEP_FAILED`, `MAIN_FAILURES`, `ERRATIC_PAST_PEAK`, `GENERATOR_NEAR_SATURATION`, `MAIN_GENERATOR_BOUND` *(added: python and vegeta main run)*, `AB_GENERATOR_BOUND`, `AB_NO_KEEPALIVE`, `RETRANSMITS`, `SSL_CERTIFICATE_TIP` *(added)*, `COLLECTOR_WARNINGS` *(added)* |
+| Capacity | `PEAK`, `FAILED_PEAK`, `RECOMMENDED` (variant: `below_peak`, `flat`, `degraded`, `highest_tested`), `SAFE_CEILING`, `FLATTENED`, `NO_SLOWDOWN`, `RAMP_STOPPED`, `RAMP_MISSED_PEAK`, `MAIN_ABOVE_SAFE`, `NO_PEAK_SINGLE_RUN` (F12: only when the ramp was off), `SLOWER_THAN_STEP` (new, F12), `CPU_ESTIMATE` *(added: black-box utilization-law estimate; variants `at_peak`, `above_100`, `main_beyond_peak`, `needs_cores`, `implied_cpu_per_request`)* |
 | Node CPU | `CPU_AT_RECOMMENDED`, `CPU_UNSETTLED`, `LOW_HEADROOM`, `POD_AT_CPU_LIMIT`, `NODE_NOT_LIMIT`, `NODE_AT_CPU_LIMIT`, `NODE_SATURATED`, `CPU_HIGH_DURING_COLLAPSE`, `OVERLOADED`, `CPU_SINGLE_RUN` |
-| Readings | `CPU_SCALE` (Kubernetes: 100% = one pod's limit, F3), `FEW_SAMPLES`, `START_READINGS_LEFT_OUT`, `EARLY_READINGS_KEPT`, `PAUSES_LEFT_OUT`, `READINGS_IN_WINDOW`, `NO_UTILIZATION` (short run, F5, F13), `RAMP_CPU_LAG`, `RAMP_NO_CPU` (F4) |
-| Latency target | `TARGET_UNAVAILABLE`, `TARGET_NONE`, `TARGET_ALL`, `TARGET_MET`, `TARGET_EXCEEDED`, `TARGET_NOT_MEASURED` |
-| Open loop and repeats | `OPEN_LOOP_RATE`, `OPEN_LOOP_ABOVE_PEAK` (F7), `REPEATS_SPREAD` |
+| Readings | `CPU_SCALE` (Kubernetes: 100% = one pod's limit, F3), `FEW_SAMPLES`, `START_READINGS_LEFT_OUT`, `EARLY_READINGS_KEPT`, `PAUSES_LEFT_OUT`, `READINGS_IN_WINDOW`, `NO_UTILIZATION` (short run, F5, F13), `PORT_EXHAUSTION_RISK` *(added: shown with `NO_UTILIZATION`)*, `RAMP_CPU_LAG` (variants `lagging`, `few_readings`), `RAMP_NO_CPU` (F4) |
+| Latency target | `TARGET_UNAVAILABLE`, `TARGET_NONE`, `TARGET_ALL`, `TARGET_BEST_LEVEL` *(added: the ramp's "best tested level", with the first level that exceeds it)*, `TARGET_MET`, `TARGET_EXCEEDED`, `TARGET_NOT_MEASURED` (the last three: single run) |
+| Open loop and repeats | `OPEN_LOOP_RATE`, `OPEN_LOOP_ABOVE_PEAK` (F7), `OPEN_LOOP_BELOW_PEAK_FAILURES` *(added)*, `REPEATS_SPREAD` |
 | Other | `IDLE_LATENCY` |
+
+### Where each code comes from (checked 2026-12-12 against 0.7.50)
+
+Each sentence with a claim, by function. "Text-only" means it is also written to the macro log with the tags stripped. Items in brackets are data the sentence prints, not separate findings.
+
+**`benchmark_report.py`**
+
+| Function | Codes |
+|---|---|
+| `open_loop_line` | `OPEN_LOOP_RATE` (variants `ok`, `rejected`, `rejected_below_closed_loop_peak`) |
+| `repeat_line` | open loop: `OPEN_LOOP_RATE` (variants `repeats_ok`, `repeats_some_rejected`, `repeats_all_rejected`); closed loop: `REPEATS_SPREAD` (variants `ok`, `failures`) |
+| `inconclusive_summary_html`, `inconclusive_summary_text` | `CONNECTION_DELAYS` (carries the "run it again" advice, with variant `keep_alive_already_on`, the affected steps, and the "still valid" line); `RETRANSMITS`; `QUEUE_FULL` |
+| `_stalled_lines` | `STALLED_STEPS` (both lines: the stalled steps, and the highest usable throughput which is "not the peak") |
+| `_capacity_lines` | `GENERATOR_LIMITED`; `PEAK`; `FAILED_PEAK`; `RECOMMENDED` (variants `below_peak`, `flat`, `degraded`, `highest_tested`; the `else` variant "going higher only adds waiting" is `flat`/knee confirmed); `CPU_UNSETTLED`; `CPU_AT_RECOMMENDED`; `LOW_HEADROOM`; `POD_AT_CPU_LIMIT`; `NODE_NOT_LIMIT`; `SAFE_CEILING`; `CPU_HIGH_DURING_COLLAPSE`; `FLATTENED`; `NODE_AT_CPU_LIMIT`; `NO_SLOWDOWN` (both carry the ramp-stop reason as data) |
+| `capacity_lines` | the `.replace("1 concurrent requests", ...)` patch: no code, becomes the plural helper |
+| `_tail_lines` | `OPEN_LOOP_RATE` / `REPEATS_SPREAD` (through the two functions above); `TARGET_UNAVAILABLE`, `TARGET_NONE`, `TARGET_ALL`, `TARGET_BEST_LEVEL`; `IDLE_LATENCY`; `MAIN_FAILURES` (variant `ab_non_2xx`); `ERRATIC_PAST_PEAK`; `GENERATOR_NEAR_SATURATION`; `RAMP_STEP_FAILED` |
+| `single_run_lines` | `MAIN_FAILURES`; `OPEN_LOOP_RATE`/`REPEATS_SPREAD` (repeats); `NODE_SATURATED`; `CPU_SINGLE_RUN`; `TARGET_NOT_MEASURED`, `TARGET_MET`, `TARGET_EXCEEDED`; `NO_PEAK_SINGLE_RUN` (the last line; the first line "Single run, not a capacity test" is descriptive) |
+| `no_utilization_note_html` | `NO_UTILIZATION` (variants `some_readings`, `no_readings`; the "make the run at least N s" advice and the requests table belong to it); `PORT_EXHAUSTION_RISK` |
+| `ramp_cpu_lag_note_html` | `RAMP_CPU_LAG` (variants `settled`, `lagging`, `few_readings`) |
+| `ramp_failures_html` | `RAMP_STEP_FAILED` (section detail: the list and first error body are data); `QUEUE_FULL` (the "request queue was full" paragraph) |
+| `ramp_no_cpu_note_html` | `RAMP_NO_CPU` |
+| `no_peak_note_html` | `NO_PEAK_SINGLE_RUN` (section form; it also appears whenever `cap` is empty, so with the ramp on but no `cap` it needs a rule: the table says "only when the ramp was off") |
+| `main_run_note_html` | `RAMP_MISSED_PEAK`; `MAIN_ABOVE_SAFE` (variants `cpu_measured`, `no_cpu`) |
+| `main_rate_note_html` | `OPEN_LOOP_ABOVE_PEAK`; `OPEN_LOOP_BELOW_PEAK_FAILURES` (the "short stalls or queue limits" sentence); the plain "below the peak" sentence is descriptive |
+| `cpu_details_html` | `CPU_ESTIMATE` (variants `at_peak`, `above_100`, `main_beyond_peak`, `needs_cores`, `implied_cpu_per_request`) |
+| `measured_cpu_details_html` | caption "a sharp rise means overhead": descriptive; the claim itself is `CPU_HIGH_DURING_COLLAPSE` |
+| `legend_html`, `conditions_html`, `ramp_table_html` (row notes come from `labels`), `ramp_chart_html`, `repeat_table_html`, `section_html`, `timeline_title`, `reference_only_open_html` | none. The table's row notes (`peak`, `recommended`, `degraded`, `stalled`, `delayed requests`) are labels rendered from the verdict (see "Rendering"); `reference only` goes with `RESULTS_UNUSABLE` and `CONNECTION_DELAYS` |
+
+**`runnable.py`**
+
+| Function | Codes |
+|---|---|
+| `run()`, ab branch | `MAIN_FAILURES` (variant `ab_non_2xx`; also in `_tail_lines`, so decide it once); `AB_NO_KEEPALIVE`; `AB_GENERATOR_BOUND` |
+| `run()`, three-way branch | `kind` (`inconclusive` / `capacity` / `single_run`); no codes of its own |
+| `_python_report_html` | `SSL_CERTIFICATE_TIP`; `RESULTS_UNUSABLE` (the "every request failed" warning, which F1 widens); `MAIN_GENERATOR_BOUND` |
+| `_utilization_html` | `NO_UTILIZATION` (called twice, with 0 readings and with too few); `FEW_SAMPLES`; `CPU_SCALE` (variants `limit`, `no_limit`; F3); `START_READINGS_LEFT_OUT`; `EARLY_READINGS_KEPT`; `READINGS_IN_WINDOW`; `PAUSES_LEFT_OUT` (variants `first_second`, `between_repeats`); `RAMP_STOPPED` (with the "stalled steps were not counted" sentence, part of `STALLED_STEPS`); `GENERATOR_NEAR_SATURATION`; `COLLECTOR_WARNINGS` (the collector's own text, shown as it came); the ramp helpers above |
+| `_connections_text`, `_generator_usage_text`, `_test_mode_text` | none: cells of the conditions table. `_connections_text` repeats `AB_NO_KEEPALIVE` in a cell, and `_generator_usage_text` says "saturated, see warning": both must follow the verdict, not decide |
+| `_python_summary_text`, `_inference_summary_text` | log only (`BENCHMARK SUMMARY`, `BLACK-BOX INFERENCE`): they carry numbers, "generator_bound" and "above 100% so only an upper bound" (the log form of `CPU_ESTIMATE` `above_100`). Left unchanged by the refactor |
+
+What the check found:
+
+- 7 codes were missing and are added: `MAIN_GENERATOR_BOUND`, `SSL_CERTIFICATE_TIP`, `COLLECTOR_WARNINGS`, `CPU_ESTIMATE`, `PORT_EXHAUSTION_RISK`, `TARGET_BEST_LEVEL`, `OPEN_LOOP_BELOW_PEAK_FAILURES`. The "every request failed" warning had no code either; it now belongs to `RESULTS_UNUSABLE`.
+- Three codes appear in more than one place with the same meaning (`MAIN_FAILURES` for ab in the summary and in the section, `GENERATOR_NEAR_SATURATION` in the summary and in the ramp, `QUEUE_FULL` in the inconclusive box and under the ramp table). `decide()` makes one finding, and `where` becomes a list, or the finding is repeated with a different `where`. Decide this at step 1 and keep it the same for all three.
+- `NO_UTILIZATION` is built in two places in `_utilization_html` (no readings; too few readings) and `READINGS_IN_WINDOW`, `EARLY_READINGS_KEPT` and `START_READINGS_LEFT_OUT` are mutually exclusive branches of one `if/elif/else`: one decision, not three.
+- The `no_peak_note_html` condition is "no `cap`", which is wider than "the ramp was off" (see the table row).
 
 Codes are part of the schema: renaming one needs a schema bump.
 
@@ -117,7 +162,7 @@ Planned in the [test plan](../tests/TEST_PLAN.md#structured-verdict), which owns
 
 Each step is its own commit, with all tests passing and the snapshots unchanged unless the step says otherwise. Steps 1 to 4 are the test plan's phase 4; steps 5 and 6 are its phase 7.
 
-0. **Record the refactor corpus** (test plan, "Refactor corpus"): a few hundred reports and logs from the simulator. Through steps 1 to 3 they must stay byte-identical, as well as the snapshots.
+0. **Record the refactor corpus** (test plan, "Refactor corpus"; done, `tests/refactor_corpus.py`): over a thousand reports and logs from the simulator. Through steps 1 to 3 they must stay byte-identical, as well as the snapshots.
 
 1. **Pull out the decisions with no change to the text.** Add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`. `decide()` reproduces today's decisions exactly, faults included. Change `_capacity_lines`, `single_run_lines` and `inconclusive_summary_*` to read `findings`. **The corpus and the snapshots must stay byte-identical**: this is the proof that the move changed nothing.
 2. **Move the notes** in `benchmark_report.py`, then the inline notes in `runnable.py`, one function per commit. The corpus and the snapshots stay identical.
