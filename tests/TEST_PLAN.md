@@ -117,7 +117,7 @@ Phases 1 to 3 are done: setup and CI; the simulator, rules and past bugs; behavi
 | Phase | Delivers | Done when |
 |---|---|---|
 | 4 | Verdict refactor, steps 1 to 4 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work), using the refactor corpus. Layer C spike alongside (done) | Corpus and snapshots byte-identical through steps 1 to 3; every claim in the report comes from a finding code; rules check the verdict and the `data-finding` codes; no `CONFLICTS` pair in any scenario; the spike's answer recorded (done) |
-| 5 | On the verdict: known faults hidden per (code, scenario), not per rule; generated scenarios; metamorphic relations; one mutation-testing pass | Every rule active wherever no known fault applies; nightly sweep running and reporting to an issue; 5 nightly sweeps in a row with no new fault; new faults added to the faults table |
+| 5 | On the verdict: known faults hidden per (code, scenario), not per rule; generated scenarios; metamorphic relations; one mutation-testing pass | Every rule active wherever no known fault applies; generated scenarios running on every push; one large run (several thousand draws) with no new fault before the phase closes; new faults added to the faults table |
 | 6 | Layer C: test server, SSH container, `kind` cluster, real generators, calibration | Three generators and both collectors checked against the server log in CI; simulator constants cover what `kind` showed |
 | 7 | Fix what the report concludes (F1, F2, F3, F7, F11, F12): steps 5 and 6 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work); release | Those expected failures gone |
 | 8 | Fix the rest (F4 to F6, F8 to F10, F13, F14 once reproduced, and anything phases 5 and 6 found); capture block in the macro log; release | No expected failures left |
@@ -161,10 +161,9 @@ Phase 4 test side; the plugin design is in [dev/report-verdict.md](../dev/report
 The rules state general claims, so they can be checked on scenarios nobody wrote.
 
 - A seeded generator draws server, node, generator and form settings from the axes below (combinations of behaviours included), runs the macro in the simulator, and compares its `BENCHMARK VERDICT` with `expected(run)`.
-- About 50 draws on every push; several thousand nightly, with the seed printed so a failure can be repeated. A failing draw is shrunk to the smallest settings that still fail and added to `scenarios.py`.
+- About 50 draws on every push, with the seed printed so a failure can be repeated. A larger run (several thousand draws) is started by hand when wanted, for example before closing phase 5 or before a release; there is no scheduled job. A failing draw is shrunk to the smallest settings that still fail and added to `scenarios.py`.
 - Use `hypothesis` if its shrinking works with the simulator's run time; otherwise a plain seeded generator.
-- **Undefined cases.** Some combinations have no agreed right answer (for example a collapse, a saturated generator and a failed reading together). `expected(run)` returns "undefined" for a finding it has no rule for; the draw is recorded, not failed. The nightly job reports how many draws were undefined and for which codes, which shows the next rules to write.
-- **Nightly reporting.** A failing nightly run opens a GitHub issue, or comments on the open one, with the seed and the shrunk settings. A red scheduled run on its own is easy to miss.
+- **Undefined cases.** Some combinations have no agreed right answer (for example a collapse, a saturated generator and a failed reading together). `expected(run)` returns "undefined" for a finding it has no rule for; the draw is recorded, not failed. The test output reports how many draws were undefined and for which codes, which shows the next rules to write.
 - **F14.** Let the simulator's reading window vary (see the spike result), then reproduce F14.
 - **Mutation testing, once.** Run a mutation tool (for example `mutmut`) on `benchmark_verdict.py`, note which changed thresholds or conditions no test catches, and add rules or scenarios for those. Not part of CI.
 
@@ -197,7 +196,7 @@ The real stack in CI. The collectors do not depend on what the server is, so no 
 - **Generators.** The real python, ab and vegeta against both. CI installs `apache2-utils` and a pinned, checksummed vegeta release; a missing tool fails in CI and skips locally.
 - **Checks.** The same `report_rules.check`, with the truth taken from the server log and the CPU model, not from the simulator. Counts and error kinds exact; requests/s and percentiles within 10 to 20% (delays of 50 ms or more); keep-alive really reuses connections; timeouts and TLS verification behave as the form says; CPU within a margin set from the first runs (shared runners are noisy). Only verdicts that hold far from their thresholds: CPU-bound, not the limit, requests failed, queue full.
 - **Calibration.** Check that the simulator's constants (`K8S_SPAN_S`, `K8S_EVERY_S`, `K8S_PUBLISH_DELAY_S`) cover the metrics-server reading times and windows seen in `kind`. Save real ab and vegeta output as fixtures and check that the simulator's fakes produce the same shape.
-- **Where it runs.** A separate workflow on push to `main` and nightly, so pull requests stay fast.
+- **Where it runs.** A separate workflow on push to `main` (and by hand when wanted), so pull requests stay fast. No scheduled runs.
 
 **Spike result (2026-12-12): reliable.** 8 runs of `.github/workflows/k8s-spike.yml` (kind preinstalled on `ubuntu-24.04`, metrics-server v0.7.2, 5 minutes of polling every 2 s, about 6.5 minutes per job). Cluster, metrics-server and pod came up in all 8; 7 passed, and the eighth stopped in the spike's own poller on a `369ms` window (fixed; a ninth run passed and is not in the figures). 128 readings:
 
