@@ -123,7 +123,8 @@ def test_changelog_starts_with_the_plugin_version():
     assert newest == json.loads(_read("plugin.json"))["version"]
 
 
-MARKDOWN = ["README.md"] + sorted("docs/" + f for f in os.listdir(os.path.join(ROOT, "docs")) if f.endswith(".md"))
+MARKDOWN = ["README.md", "tests/TEST_PLAN.md"] + sorted(
+    d + "/" + f for d in ("docs", "dev") for f in os.listdir(os.path.join(ROOT, d)) if f.endswith(".md"))
 
 
 def _prose(path):
