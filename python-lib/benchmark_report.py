@@ -341,6 +341,7 @@ MESSAGES = {
                             "throughput).",
     "CPU_ESTIMATE.waiting": " That leaves about {waiting} ms of the {service} ms mean single-request time as waiting.",
     "CPU_ESTIMATE.caveat": "This is inferred from timings from outside the node and assumes no other workload on it.",
+    "CONNECTION_DELAYS.reference_only": "**Reference only: not usable for capacity decisions.**",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -687,7 +688,9 @@ def timeline_title(with_ramp):
 
 
 def reference_only_open_html():
-    return ('<div style="opacity:.6"><p style="margin:8px 0"><b>Reference only: not usable for capacity decisions.</b></p>')
+    """Opens the greyed block that holds the figures of an inconclusive run."""
+    return '<div style="opacity:.6">' + _p("CONNECTION_DELAYS", _m("CONNECTION_DELAYS.reference_only"),
+                                           attrs=' style="margin:8px 0"')
 
 
 def _stalled_lines(f):
