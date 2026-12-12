@@ -4,7 +4,7 @@ Status on 2026-12-12: **phases 1 to 3 done. Phase 4: prep, Layer C spike and ref
 
 ## Pick up here
 
-**State.** Plugin 0.7.50; the only plugin changes since tag `v0.7.50-pre-refactor` are step 1's, which change no report output. 496 tests pass and 13 expected failures on Python 3.9 and 3.11. Everything is committed and pushed.
+**State.** Plugin 0.7.50; the only plugin changes since tag `v0.7.50-pre-refactor` are step 1's, which change no report output. 496 tests pass and 13 expected failures (checked on Python 3.9 and 3.11). Everything is committed and pushed.
 
 **Done in phase 4 so far:**
 
@@ -35,7 +35,7 @@ Reports that are accurate and consistent with what the load generator got back, 
 | Conclusions | Is every verdict, recommendation and warning justified by those numbers? | Layer B |
 | Consistency | Does the same behaviour give the same conclusions across generators, test modes and repeat runs? | Layers B and C |
 
-Layer B is the whole macro run against a simulated node (built: `tests/simulator.py`, `tests/report_rules.py`). Layer C is the real generators and collectors against a test server in CI (phase 6).
+Layer B is the whole macro run against a simulated node (built: `tests/simulator.py`, `tests/report_rules.py`). Layer C is the real generators and collectors against a test server in GitHub Actions, started by hand (phase 6).
 
 ## Where things are
 
@@ -46,7 +46,7 @@ Layer B is the whole macro run against a simulated node (built: `tests/simulator
 | Behaviour scenarios, snapshots, stability, known faults | `tests/scenarios.py`, `tests/test_{behaviour_runs,snapshots,stability,known_faults}.py`, `tests/snapshots/` |
 | Refactor corpus script (phase 4) | `tests/refactor_corpus.py` |
 | Form and docs checks (form names, thresholds, links and anchors) | `tests/test_form_docs.py` |
-| CI | `.github/workflows/tests.yml`; Layer C spike: `.github/workflows/k8s-spike.yml` |
+| CI | `.github/workflows/tests.yml`: the whole suite on Python 3.9, on push to `main` and pull requests; the only automatic check. Other Python versions by hand (Run workflow, input `python`). Layer C spike, by hand: `.github/workflows/k8s-spike.yml` |
 | Macro orchestration and report assembly | `python-runnables/ab-benchmarking/runnable.py` (`run`, `_utilization_html`, `_python_report_html`) |
 | Form (not strict JSON: it has `/* */` comments) | `python-runnables/ab-benchmarking/runnable.json` |
 | Collectors, ramp, capacity and CPU rules | `python-lib/benchmark_collectors.py` |
@@ -196,7 +196,7 @@ The real stack in CI. The collectors do not depend on what the server is, so no 
 - **Generators.** The real python, ab and vegeta against both. CI installs `apache2-utils` and a pinned, checksummed vegeta release; a missing tool fails in CI and skips locally.
 - **Checks.** The same `report_rules.check`, with the truth taken from the server log and the CPU model, not from the simulator. Counts and error kinds exact; requests/s and percentiles within 10 to 20% (delays of 50 ms or more); keep-alive really reuses connections; timeouts and TLS verification behave as the form says; CPU within a margin set from the first runs (shared runners are noisy). Only verdicts that hold far from their thresholds: CPU-bound, not the limit, requests failed, queue full.
 - **Calibration.** Check that the simulator's constants (`K8S_SPAN_S`, `K8S_EVERY_S`, `K8S_PUBLISH_DELAY_S`) cover the metrics-server reading times and windows seen in `kind`. Save real ab and vegeta output as fixtures and check that the simulator's fakes produce the same shape.
-- **Where it runs.** A separate workflow on push to `main` (and by hand when wanted), so pull requests stay fast. No scheduled runs.
+- **Where it runs.** A separate workflow, started by hand only (`workflow_dispatch`): before a release, and after a change to a generator or collector. It has a `timeout-minutes` limit and keeps its artifacts a few days. Replaces `k8s-spike.yml`, which is then deleted.
 
 **Spike result (2026-12-12): reliable.** 8 runs of `.github/workflows/k8s-spike.yml` (kind preinstalled on `ubuntu-24.04`, metrics-server v0.7.2, 5 minutes of polling every 2 s, about 6.5 minutes per job). Cluster, metrics-server and pod came up in all 8; 7 passed, and the eighth stopped in the spike's own poller on a `369ms` window (fixed; a ninth run passed and is not in the figures). 128 readings:
 
@@ -237,4 +237,5 @@ Agreed 2026-12-11 and 2026-12-12.
 ## Working rules
 
 - Commit, push and build only when the user asks or agrees, each time.
+- Only `tests.yml` on Python 3.9 runs automatically. Before a release, run the manual checks: `tests.yml` with `python` set to `all`, Layer C (once built), and a large generated run (once built).
 - Releases bump `plugin.json` and add a `docs/changelog.md` entry. Test-only changes do not change the bundle (`build.sh` leaves out `tests/`).

@@ -1,9 +1,27 @@
 name: tests
 
-on: [push, pull_request]
+# The only check that runs on its own: the whole test suite, once, on Python 3.9.
+# Everything else (other Python versions, Layer C, large generated runs) is started
+# by hand: Actions > tests > Run workflow, or the other workflows' Run workflow.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      python:
+        description: Python version(s) to test
+        type: choice
+        default: "3.9"
+        options: ["3.9", "3.10", "3.11", "all"]
 
 permissions:
   contents: read
+
+# A newer push cancels the run of the previous one on the same branch or pull request.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   pytest:
@@ -12,8 +30,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # the oldest and newest interpreters accepted in code-env/python/desc.json
-        python-version: ["3.9", "3.11"]
+        # 3.9 is the oldest interpreter accepted in code-env/python/desc.json;
+        # "all" is every interpreter it accepts.
+        python-version: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["3.9"]' || inputs.python == 'all' && '["3.9", "3.10", "3.11"]' || format('["{0}"]', inputs.python)) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
