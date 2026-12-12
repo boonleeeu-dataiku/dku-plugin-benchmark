@@ -421,6 +421,13 @@ class MyRunnable(Runnable):
 
         # Everything the verdict is decided from, with the main run's node CPU readings selected once
         cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
+        if use_python and py_result:
+            main_p50, main_gen_cpu = py_result['percentiles_ms'][50], py_result.get('generator_cpu_pct')
+        else:
+            main_p50 = None if use_python else bc.parse_ab_details(text_output).get('p50')
+            main_gen_cpu = (ab_gen or {}).get('generator_cpu_pct')
+        by_requests = generator != 'vegeta'
+        new_conn = self._new_connections(keep_alive, generator, text_output if generator == 'ab' else None)
         ev = bv.evidence(
             collector=self.config.get('collector'), samples=[x for col in collectors for x in col.samples],
             ab_start=ab_start, ab_end=ab_end, pauses=pauses, ssh_reading_span_s=SSH_READING_SPAN_S,
@@ -429,7 +436,9 @@ class MyRunnable(Runnable):
             pod_cpu_limit=any(getattr(col, 'has_cpu_limit', False) for col in collectors), keep_alive=keep_alive,
             generator=generator, py_result=py_result, ab_text=None if use_python else text_output,
             concurrency=concurrency, target_rate=target_rate, repeat=repeat, target_ms=target_ms, target_pct=target_pct,
-            retrans=retrans, main_rps=main_rps)
+            retrans=retrans, main_rps=main_rps, has_collectors=bool(collectors),
+            collector_errors=[e for col in collectors for e in col.errors], by_requests=by_requests, main_p50=main_p50,
+            main_gen_cpu=main_gen_cpu, new_conn=new_conn)
         pauses, pause_lag = ev['pauses'], ev['pause_lag']
         # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
         open_loop, main_c = ev['open_loop'], ev['main_c']
@@ -487,14 +496,8 @@ class MyRunnable(Runnable):
         ]
 
         # Utilization / ramp sections
-        if use_python and py_result:
-            main_p50, main_gen_cpu = py_result['percentiles_ms'][50], py_result.get('generator_cpu_pct')
-        else:
-            main_p50 = None if use_python else bc.parse_ab_details(text_output).get('p50')
-            main_gen_cpu = (ab_gen or {}).get('generator_cpu_pct')
         util = self._utilization_html(bc, collectors, ramp, ramp_stop, None if inconclusive else cap, inferred, cores, ab_start, ab_end, main_c,
-                                      main_rps, generator != 'vegeta', main_p50, main_gen_cpu,
-                                      self._new_connections(keep_alive, generator, text_output if generator == 'ab' else None),
+                                      main_rps, by_requests, main_p50, main_gen_cpu, new_conn,
                                       parts=True, pauses=pauses, pause_lag_s=pause_lag, findings=decision['findings'])
         main_desc = conditions[[k for k, _ in conditions].index("Main run")][1]
         ramp_desc = ("%s s steps at concurrency %s" % (step_s, ", ".join(str(st['concurrency']) for st in ramp))) if ramp else ""
@@ -721,6 +724,7 @@ class MyRunnable(Runnable):
         import base64
         import pandas as pd
         import matplotlib.pyplot as plt
+        import benchmark_verdict as bv
 
         html = ""
         cut_t0 = cut_t1 = None   # where the whole-test CPU/memory chart starts and ends in html
@@ -729,18 +733,16 @@ class MyRunnable(Runnable):
         if collectors and not errors and not samples:
             import benchmark_report as br
             html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests, main_p50, main_gen_cpu,
-                                                0, new_conn, ramp)
+                                                0, new_conn, ramp, findings)
         if samples:
             df = pd.DataFrame(samples)
-            window = df[(df.t >= ab_start) & (df.t <= ab_end)]
-            for start, end in pauses:   # the start of the run and the idle gaps between repeated main runs are not part of the run
-                window = window[~((window.t > start) & (window.t <= end + pause_lag_s))]
-            readings = int(window.groupby('node').size().max()) if not window.empty else 0
-            in_run = readings >= 2   # one reading averages a window longer than a short run, so it is not usable
+            table = bv.table_readings(samples, ab_start, ab_end, pauses, pause_lag_s)
+            window, readings = df.iloc[table['kept']], table['readings']
+            in_run = readings >= bv.MIN_RUN_READINGS   # one reading averages a window longer than a short run: not usable
             if not in_run:
                 import benchmark_report as br
                 html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests,
-                                                    main_p50, main_gen_cpu, readings, new_conn, ramp)
+                                                    main_p50, main_gen_cpu, readings, new_conn, ramp, findings)
             if in_run:
                 kube = self.config.get('collector') == 'kubernetes'
                 skipped = 0

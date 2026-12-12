@@ -10,7 +10,7 @@ from html import escape
 from benchmark_collectors import COLLAPSE_FRACTION, RECOMMEND_FRACTION
 import benchmark_verdict as bv
 from benchmark_verdict import (EPHEMERAL_PORTS, GEN_USABLE_FRACTION, K8S_STEP_FOR_MORE_READINGS_S,  # noqa: F401
-                               NEW_CONN_BUDGET, UTIL_MIN_RUN_S)
+                               NEW_CONN_BUDGET, UTIL_MIN_RUN_S, estimate_rps, requests_for_run)
 
 # Okabe-Ito colour-blind-safe palette
 BLUE, GREEN, ORANGE, VERMILLION, GREY = "#0072B2", "#009E73", "#E69F00", "#D55E00", "#6b7280"
@@ -518,61 +518,32 @@ UTIL_REFRESH_TEXT = {"kubernetes": "metrics-server refreshes pod usage only abou
                      "ssh": "the SSH collector samples every 5 s"}
 
 
-def requests_for_run(rps, seconds):
-    """Requests to send to keep the run going for `seconds` at an estimated rps, rounded up."""
-    n = rps * seconds
-    step = 1000 if n >= 5000 else 100
-    return int(-(-n // step) * step)
-
-
-def estimate_rps(rps, used_c, c, p50_ms=None, gen_cpu_pct=None):
-    """Rough requests/s at concurrency c from one measured run (rps at used_c). Returns (estimate, generator_limited).
-    Below used_c, requests are quicker than in the loaded run, so the typical (p50) latency is used, never above the
-    measured rps. Above used_c, throughput is assumed to scale until the single-core load generator saturates."""
-    if c <= used_c:
-        est = rps * c / float(used_c)
-        if p50_ms:
-            est = max(est, c * 1000.0 / p50_ms)
-        return min(est, rps), False
-    est = rps * c / float(used_c)
-    if gen_cpu_pct:
-        cap = GEN_USABLE_FRACTION * rps * 100.0 / gen_cpu_pct
-        if est > cap:
-            return max(cap, rps), True
-    return est, False
-
-
-def _ramp_estimate(ramp, rps, concurrency, c):
-    """Requests/s at concurrency c from the ramp's measured steps: the best throughput at or below c (so the estimate
-    never exceeds what was measured), and the main run's own rate at its concurrency. None without a usable ramp."""
-    usable = [s for s in (ramp or []) if s.get("rps") and not s.get("stalled") and not s.get("delayed")]
-    if not usable:
-        return None
-    if c == concurrency and rps:
-        return rps
-    below = [s["rps"] for s in usable if s["concurrency"] <= c]
-    best = max(below) if below else None
-    if c > (concurrency or 0) and rps:
-        best = max(best or 0, rps)
-    return best
-
-
 def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_requests=True, p50_ms=None,
-                             gen_cpu_pct=None, readings=0, new_conn=False, ramp=None):
-    """Shown in place of the utilization table when fewer than 2 collector readings fell inside the main run."""
-    need = UTIL_MIN_RUN_S.get(collector, 60)
-    if readings:
+                             gen_cpu_pct=None, readings=0, new_conn=False, ramp=None, findings=None):
+    """Shown in place of the utilization table when fewer than 2 collector readings fell inside the main run.
+    findings: the verdict's (benchmark_verdict.decide); made from the other arguments when not given."""
+    if findings is None:
+        findings = bv.no_utilization_findings(collector, run_s, rps, concurrency, by_requests, p50_ms, gen_cpu_pct,
+                                              readings, new_conn, ramp)
+    shown = _shown(findings, "main")
+    d = shown.get("NO_UTILIZATION")
+    if not d:
+        return ""
+    refresh = UTIL_REFRESH_TEXT.get(d["collector"], "the collector samples slowly")
+    if d["variant"] == "some_readings":
         head = ("<b>Only %d CPU/memory reading fell inside this run, which is not enough to show utilization.</b> The main "
                 "run lasted %.1f s, but %s, so a single reading covers a longer window than the run and mostly reflects "
-                "idle time before the load." % (readings, run_s, UTIL_REFRESH_TEXT.get(collector, "the collector samples slowly")))
+                "idle time before the load." % (d["readings"], d["run_s"], refresh))
     else:
         head = ("<b>No CPU or memory reading was taken during this run, so no utilization is shown.</b> The main run lasted "
                 "%.1f s, but %s. Any figure from this run would be an idle reading from before or after the load." % (
-                    run_s, UTIL_REFRESH_TEXT.get(collector, "the collector samples slowly")))
+                    d["run_s"], refresh))
+    need = d["need_s"]
     html = ('<h3>API node utilization (%s)</h3><p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s">%s '
-            'Make the main run last <b>at least %d s</b>' % (collector, GREY, head, need))
+            'Make the main run last <b>at least %d s</b>' % (d["collector"], GREY, head, need))
     port_note = ""
-    if new_conn and rps and rps * need > NEW_CONN_BUDGET:
+    port = shown.get("PORT_EXHAUSTION_RISK")
+    if port:
         port_note = ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>Possible port exhaustion.</b> At '
                      'about %.0f requests/s, a %d s run without connection reuse opens about %d new connections. If the load '
                      'generator closes them first, its host keeps each port in TIME_WAIT for about 60 s and has roughly %d '
@@ -580,25 +551,19 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
                      'not apply. To check, run <code>ss -s</code> on the generator host during or just after a run: a '
                      '<code>timewait</code> count close to the number of requests sent means the generator holds the ports; a '
                      'low count means the server closes first. Tick <b>Reuse connections (keep-alive)</b> to avoid the risk.</p>'
-                     % (GREY, rps, need, round(rps * need, -3), EPHEMERAL_PORTS))
-    if not by_requests or not rps or not concurrency:
+                     % (GREY, port["rps"], port["need_s"], port["connections"], port["ports"]))
+    if d["rows"] is None:
         return html + " (<b>Run length (s)</b> for vegeta).</p>" + port_note
-    rows = []
-    for c in sorted({1, 4, 16, 64, int(concurrency)}):
-        est, gen_limited = estimate_rps(rps, concurrency, c, p50_ms, gen_cpu_pct)
-        measured = _ramp_estimate(ramp, rps, concurrency, c)
-        if measured:   # the ramp measured throughput directly: do not guess from the loaded run's p50
-            est, gen_limited = measured, False
-        rows.append("<tr><td>%d%s</td><td>about %d%s</td><td>%d</td></tr>" % (
-            c, " (this run)" if c == concurrency else "", round(est),
-            " (load generator limit)" if gen_limited else "", requests_for_run(est, need)))
+    rows = "".join("<tr><td>%d%s</td><td>about %d%s</td><td>%d</td></tr>" % (
+        r["concurrency"], " (this run)" if r["this_run"] else "", round(r["rps"]),
+        " (load generator limit)" if r["generator_limited"] else "", r["requests"]) for r in d["rows"])
     return (html + ". Rough <b>Requests</b> for that, from this run's %.0f requests/s at concurrency %d:</p>"
             "<table border='1' cellpadding='4'><tr><th>Concurrency</th><th>Requests/s (estimate)</th>"
             "<th>Requests for %d s</th></tr>%s</table>"
             "<p><i>A rough guide only. %s If this note appears again, add about 50%% more requests.</i></p>"
-            % (rps, concurrency, need, "".join(rows),
+            % (d["rps"], d["concurrency"], need, rows,
                "With the ramp, each level uses the best throughput the ramp measured at or below that concurrency, so levels "
-               "above the ramp's peak assume it does not grow." if _ramp_estimate(ramp, rps, concurrency, 1) else
+               "above the ramp's peak assume it does not grow." if d["from_ramp"] else
                "Below this run's concurrency it uses the typical (p50) response time; above it, it assumes throughput keeps "
                "growing, which stops when the node or the load generator saturates (then fewer requests are needed).")
             + port_note)

@@ -3,6 +3,8 @@
 `evidence()` gathers what a run measured, `decide()` turns it into numbers and finding codes, and `benchmark_report.py`
 only writes the sentences. No I/O, no HTML and no wording here.
 """
+from collections import Counter
+
 import benchmark_collectors as bc
 
 # Thresholds that already exist stay where they are and are imported from here.
@@ -37,14 +39,19 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
              k8s_reading_span_s=20, ramp=(), ramp_stop=None, cap=None, stalled_steps=(), node_cpu_by_c=None,
              step_seconds=None, cores=None, pod_cpu_limit=False, keep_alive=False, generator="python", py_result=None,
              ab_text=None, concurrency=None, target_rate=None, repeat=None, target_ms=None, target_pct=95, retrans=None,
-             main_rps=None):
+             main_rps=None, has_collectors=False, collector_errors=(), by_requests=True, main_p50=None, main_gen_cpu=None,
+             new_conn=False):
     """Everything the verdict is decided from, in one dict.
 
     samples: every collector reading of the run; ab_start/ab_end: the main run on the readings' clock; pauses: the idle
     gaps between repeated main runs. py_result: the worst main run of the Python or vegeta generator; ab_text: Apache
     Bench's output (one of the two). The other arguments are what run() measured or was set to.
 
-    This is the log's and the summary's reading selection. The utilization table makes its own (F9, until phase 8).
+    has_collectors, collector_errors: whether node collectors ran, and what they reported. by_requests, main_p50,
+    main_gen_cpu, new_conn: what the advice on a too-short run is worked out from.
+
+    This is the log's and the summary's reading selection. The utilization table makes its own (table_readings; F9,
+    until phase 8).
     """
     kube = collector == "kubernetes"
     use_python = generator in ("python", "vegeta")   # generators returning a benchmark_loadgen.summarize() dict
@@ -107,7 +114,9 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "node_cpu_by_c": node_cpu_by_c, "cores": cores, "pod_cpu_limit": pod_cpu_limit,
         # the main run
         "main": main, "main_stats": main_stats, "main_rps": main_rps, "retrans": retrans,
-        "has_samples": bool(samples),
+        "has_samples": bool(samples), "samples": samples, "has_collectors": has_collectors,
+        "collector_errors": list(collector_errors), "ab_start": ab_start, "ab_end": ab_end,
+        "by_requests": by_requests, "main_p50": main_p50, "main_gen_cpu": main_gen_cpu, "new_conn": new_conn,
         # node CPU readings of the main run: the pauses left out (and how long after each), the readings kept
         "pauses": pauses, "pause_lag": pause_lag, "main_samples": main_samples, "main_cpu": main_cpu,
         "main_node_cpu": (sum(main_cpu) / len(main_cpu)) if main_cpu else None, "node_cpu": node_cpu,
@@ -348,6 +357,59 @@ def single_run_findings(main, target_ms=None, target_percentile=95, open_loop=Fa
     return out
 
 
+def table_readings(samples, ab_start, ab_end, pauses=(), pause_lag_s=0.0):
+    """The utilization table's own selection of readings (it differs from the summary's: F9, until phase 8).
+    kept: positions in samples of the readings inside the main run, pauses excluded; readings: the most any node has."""
+    kept = [i for i, x in enumerate(samples) if ab_start <= x["t"] <= ab_end]
+    for start, end in pauses:   # the start of the run and the idle gaps between repeated main runs are not part of the run
+        kept = [i for i in kept if not (start < samples[i]["t"] <= end + pause_lag_s)]
+    return {"kept": kept, "readings": max(_per_node(samples, kept), default=0)}
+
+
+def _per_node(samples, kept):
+    """How many of the kept readings each node has."""
+    return Counter(samples[i]["node"] for i in kept).values()
+
+
+def requests_for_run(rps, seconds):
+    """Requests to send to keep the run going for `seconds` at an estimated rps, rounded up."""
+    n = rps * seconds
+    step = 1000 if n >= 5000 else 100
+    return int(-(-n // step) * step)
+
+
+def estimate_rps(rps, used_c, c, p50_ms=None, gen_cpu_pct=None):
+    """Rough requests/s at concurrency c from one measured run (rps at used_c). Returns (estimate, generator_limited).
+    Below used_c, requests are quicker than in the loaded run, so the typical (p50) latency is used, never above the
+    measured rps. Above used_c, throughput is assumed to scale until the single-core load generator saturates."""
+    if c <= used_c:
+        est = rps * c / float(used_c)
+        if p50_ms:
+            est = max(est, c * 1000.0 / p50_ms)
+        return min(est, rps), False
+    est = rps * c / float(used_c)
+    if gen_cpu_pct:
+        cap = GEN_USABLE_FRACTION * rps * 100.0 / gen_cpu_pct
+        if est > cap:
+            return max(cap, rps), True
+    return est, False
+
+
+def _ramp_estimate(ramp, rps, concurrency, c):
+    """Requests/s at concurrency c from the ramp's measured steps: the best throughput at or below c (so the estimate
+    never exceeds what was measured), and the main run's own rate at its concurrency. None without a usable ramp."""
+    usable = [s for s in (ramp or []) if s.get("rps") and not s.get("stalled") and not s.get("delayed")]
+    if not usable:
+        return None
+    if c == concurrency and rps:
+        return rps
+    below = [s["rps"] for s in usable if s["concurrency"] <= c]
+    best = max(below) if below else None
+    if c > (concurrency or 0) and rps:
+        best = max(best or 0, rps)
+    return best
+
+
 # ---------------------------------------------------------------------------
 # Findings shown in the report's sections (main run, ramp, timeline, warnings)
 # ---------------------------------------------------------------------------
@@ -444,9 +506,47 @@ def cpu_estimate_findings(inf, cores, main_concurrency=None):
                      implied_ms=implied, service_ms=service)]
 
 
+def no_utilization_findings(collector, run_s, rps=None, concurrency=None, by_requests=True, p50_ms=None,
+                            gen_cpu_pct=None, readings=0, new_conn=False, ramp=None):
+    """Too few collector readings inside the main run to show utilization: how long the run must be, with a rough
+    request count per concurrency, and the port-exhaustion risk of such a run without connection reuse."""
+    need = UTIL_MIN_RUN_S.get(collector, 60)
+    port = None
+    if new_conn and rps and rps * need > NEW_CONN_BUDGET:
+        port = _finding("PORT_EXHAUSTION_RISK", "warn", "main", rps=rps, need_s=need, connections=round(rps * need, -3),
+                        ports=EPHEMERAL_PORTS)
+    rows = None
+    if by_requests and rps and concurrency:
+        rows = []
+        for c in sorted({1, 4, 16, 64, int(concurrency)}):
+            est, gen_limited = estimate_rps(rps, concurrency, c, p50_ms, gen_cpu_pct)
+            measured = _ramp_estimate(ramp, rps, concurrency, c)
+            if measured:   # the ramp measured throughput directly: do not guess from the loaded run's p50
+                est, gen_limited = measured, False
+            rows.append({"concurrency": c, "this_run": c == concurrency, "rps": est, "generator_limited": gen_limited,
+                         "requests": requests_for_run(est, need)})
+    out = [_finding("NO_UTILIZATION", "warn", "main", variant="some_readings" if readings else "no_readings",
+                    collector=collector, readings=readings, run_s=run_s, need_s=need, rows=rows, rps=rps,
+                    concurrency=concurrency,
+                    from_ramp=bool(rows and _ramp_estimate(ramp, rps, concurrency, 1)))]
+    return out + ([port] if port else [])
+
+
 def section_findings(ev, kind, inferred):
     """What the report's sections claim, for a run of this kind."""
     out = []
+    samples = ev["samples"]
+    readings = None   # set when there are too few readings for the utilization table
+    if ev["has_collectors"] and not ev["collector_errors"] and not samples:
+        readings = 0
+    if samples:
+        table = table_readings(samples, ev["ab_start"], ev["ab_end"], ev["pauses"], ev["pause_lag"])
+        if table["readings"] < MIN_RUN_READINGS:   # one reading averages a window longer than a short run
+            readings = table["readings"]
+    if readings is not None:
+        out += no_utilization_findings(ev["collector"], ev["ab_end"] - ev["ab_start"], ev["main_rps"], ev["main_c"],
+                                       ev["by_requests"], ev["main_p50"], ev["main_gen_cpu"], readings, ev["new_conn"],
+                                       ev["ramp"])
     if ev["ramp"]:
         out += ramp_failure_findings(ev["ramp"])
         if ev["collector"] == "kubernetes":
