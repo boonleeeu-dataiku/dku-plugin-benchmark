@@ -178,12 +178,12 @@ Phase 4 test side; the plugin design is in [dev/report-verdict.md](../dev/report
 
 The rules state general claims, so they can be checked on scenarios nobody wrote.
 
-- A seeded generator draws server, node, generator and form settings from the axes below (combinations of behaviours included), runs the macro in the simulator, and compares its `BENCHMARK VERDICT` with `expected(run)`.
-- About 50 draws on every push, with the seed printed so a failure can be repeated. A larger run (several thousand draws) is started by hand when wanted, for example before closing phase 5 or before a release; there is no scheduled job. A failing draw is shrunk to the smallest settings that still fail and added to `scenarios.py`.
-- Use `hypothesis` if its shrinking works with the simulator's run time; otherwise a plain seeded generator.
-- **Undefined cases.** Some combinations have no agreed right answer (for example a collapse, a saturated generator and a failed reading together). `expected(run)` returns "undefined" for a finding it has no rule for; the draw is recorded, not failed. The test output reports how many draws were undefined and for which codes, which shows the next rules to write.
+- **Built.** `tests/generated.py` draws server, node, generator and form settings from the axes below (combinations included), runs the macro in the simulator and checks every rule, not only the verdict rules. A crash counts as a failure; a refusal (the macro stopping with its own message) does not. A plain seeded generator, not `hypothesis`: a draw is a dictionary of settings, and shrinking drops one setting at a time.
+- **On every push** `tests/test_generated.py` runs draws 0 to 49. They are the same each time, so a push cannot fail for a scenario it did not touch; `GENERATED_SEED=<n>` starts elsewhere.
+- **By hand:** `python tests/generated.py --draws 20000 [--start n]` (about 3 minutes on a laptop) prints each kind of problem with its smallest failing settings, and the count of undefined draws per code. A new kind is a new fault (a row and a strict xfail) or a gap in `expected(run)` or a rule. A failing draw worth keeping goes into `scenarios.py` or `test_known_faults.py`.
+- **Undefined cases.** `expected(run)` returns "undefined" for a finding it has no agreed answer for, or a run too close to a threshold; the draw is not failed for it.
 - **F14.** Let the simulator's reading window vary (see the spike result), then reproduce F14.
-- **Mutation testing, once.** Run a mutation tool (for example `mutmut`) on `benchmark_verdict.py`, note which changed thresholds or conditions no test catches, and add rules or scenarios for those. Not part of CI.
+- **Mutation testing, once.** Run a mutation tool on `benchmark_verdict.py`, note which changed thresholds or conditions no test catches, and add rules or scenarios for those. Not part of CI.
 
 | Axis | Values |
 |---|---|
@@ -195,13 +195,13 @@ The rules state general claims, so they can be checked on scenarios nobody wrote
 
 ### Metamorphic relations (phase 5)
 
-These need no known right answer, so they still catch faults where the simulator itself is wrong. Each compares the verdicts of two runs on generated scenarios. Ramp steps are discrete and verdicts have thresholds, so each relation holds only within one ramp step and for draws whose figures are away from the thresholds:
+Built in `tests/test_metamorphic.py`: 8 draws per relation on every push, `METAMORPHIC_DRAWS=300` by hand (5 minutes; all passed on 2026-12-13). These need no known right answer, so they still catch faults where the simulator itself is wrong. Each compares the verdicts of two runs on generated scenarios. Ramp steps are discrete and verdicts have thresholds, so each relation holds only within one ramp step and for draws whose figures are away from the thresholds:
 
 - More capacity never lowers the peak or the recommended concurrency.
 - Making every request slower never raises throughput.
-- Adding an idle second node does not change the verdict; adding a busy one is reported.
+- Adding an idle second node does not change the verdict, wherever the busy one is listed. Not asked with the ramp off or a slow tail, where the nodes are averaged (F2).
 - Failures added only above the peak do not change the peak.
-- The same server through python, vegeta and ab gives the same verdict (checked for chosen scenarios in phase 3; extended to generated ones).
+- The same server through python, vegeta and ab gives the same verdict (checked for chosen scenarios in phase 3; extended to generated ones, leaving out slow servers: F18).
 - Moving the CPU sampling phase, or scaling throughput a few percent away from a threshold, does not change the verdict (likewise).
 
 ### Layer C (phase 6)

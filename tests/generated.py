@@ -168,31 +168,36 @@ class Log(logging.Handler):
 Result = collections.namedtuple("Result", "status problems undefined")
 
 
-def result(settings):
-    """status: "ran", "refused" (the macro stops the run with a message) or "crashed"."""
+def simulate(settings):
+    """Run the macro on these settings. Returns the simulator.Run; raises what the macro raised."""
     monkeypatch, log, folder = pytest.MonkeyPatch(), Log(), tempfile.mkdtemp(prefix="generated-")
     root = logging.getLogger()
     level = root.level
     root.addHandler(log)
     try:
         cfg, server = _build(settings)
-        try:
-            run = run_macro(monkeypatch, folder, log, cfg, server, settings["phase"])
-            problems = report_rules.unexplained(run)
-            undefined = [code for code, want in expected(run).codes.items() if want is None]
-        except Exception as e:   # noqa: BLE001 - a crash is a finding
-            if type(e) is Exception:
-                return Result("refused", [], [])
-            where = traceback.extract_tb(e.__traceback__)[-1]
-            crash = report_rules.Problem("crash", "%s: %s (%s:%d)" % (
-                type(e).__name__, e, os.path.basename(where.filename), where.lineno))
-            return Result("crashed", [crash], [])
-        return Result("ran", problems, undefined)
+        return run_macro(monkeypatch, folder, log, cfg, server, settings["phase"])
     finally:
         root.removeHandler(log)
         root.setLevel(level)
         monkeypatch.undo()
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def result(settings):
+    """status: "ran", "refused" (the macro stops the run with a message) or "crashed"."""
+    try:
+        run = simulate(settings)
+        problems = report_rules.unexplained(run)
+        undefined = [code for code, want in expected(run).codes.items() if want is None]
+    except Exception as e:   # noqa: BLE001 - a crash is a finding
+        if type(e) is Exception:
+            return Result("refused", [], [])
+        where = traceback.extract_tb(e.__traceback__)[-1]
+        crash = report_rules.Problem("crash", "%s: %s (%s:%d)" % (
+            type(e).__name__, e, os.path.basename(where.filename), where.lineno))
+        return Result("crashed", [crash], [])
+    return Result("ran", problems, undefined)
 
 
 def signature(problem):
