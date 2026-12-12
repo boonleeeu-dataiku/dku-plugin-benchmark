@@ -165,7 +165,7 @@ def test_capacity_peak_recommended_and_ceiling():
     assert cap["peak"]["concurrency"] == 8
     assert cap["recommended"]["concurrency"] == 8  # c=4 gives 575 < 90% of 698
     assert cap["degraded_at"]["concurrency"] == 16 and cap["max_safe"]["concurrency"] == 8
-    assert cap["labels"][8] == "peak, recommended" and cap["labels"][16] == "degraded" and cap["labels"][32] == "degraded"
+    assert cap["labels"][8] == ["peak", "recommended"] and cap["labels"][16] == ["degraded"] == cap["labels"][32]
     assert cap["idle"]["concurrency"] == 1
 
 
@@ -372,7 +372,7 @@ def test_analyze_capacity_leaves_stalled_steps_out():
     cap = bc.analyze_capacity(ramp)
     assert cap["peak"]["concurrency"] == 4 and cap["degraded_at"] is None and cap["max_safe"] is None
     assert cap["highest_tested"] == 4
-    assert cap["labels"][8] == "stalled (node not busy)" and cap["labels"][16] == "stalled (node not busy)"
+    assert cap["labels"][8] == ["stalled"] and cap["labels"][16] == ["stalled"]
 
 
 class _Stub(bc.Collector):
@@ -435,7 +435,7 @@ def test_table_does_not_label_a_peak_when_steps_stalled():
              {"concurrency": 2, "rps": 199, "latency_ms": 10, "failed": 0, "stalled": True},
              {"concurrency": 4, "rps": 419, "latency_ms": 9, "failed": 0}]
     labels = bc.analyze_capacity(steps)["labels"]
-    assert "peak" not in labels[1] and "recommended" not in labels[1] and labels[2].startswith("stalled")
+    assert "peak" not in labels[1] and "recommended" not in labels[1] and labels[2] == ["stalled"]
 
 
 def test_connection_delays_detected_from_the_k8s_runs():

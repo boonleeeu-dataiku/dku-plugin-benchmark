@@ -342,6 +342,13 @@ MESSAGES = {
     "CPU_ESTIMATE.waiting": " That leaves about {waiting} ms of the {service} ms mean single-request time as waiting.",
     "CPU_ESTIMATE.caveat": "This is inferred from timings from outside the node and assumes no other workload on it.",
     "CONNECTION_DELAYS.reference_only": "**Reference only: not usable for capacity decisions.**",
+    "TEXT.row.peak": "peak",
+    "TEXT.row.recommended": "recommended",
+    "TEXT.row.degraded": "degraded",
+    "TEXT.row.failed": "failed requests",
+    "TEXT.row.stalled": "stalled (node not busy)",
+    "TEXT.row.delayed": "delayed requests",
+    "TEXT.row.highest_usable": "highest usable step",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -1070,15 +1077,16 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
     th = "".join("<th>%s</th>" % h for h in head)
     rows = ""
     for s in ramp:
-        note = labels.get(s["concurrency"], "")
+        tags = list(labels.get(s["concurrency"], []))
         if s.get("delayed"):
-            note = (note + ", " if note else "") + "delayed requests"
+            tags.append("delayed")
+        note = ", ".join(render_html(_m("TEXT.row." + t)) for t in tags)
         style = ""
-        if "degraded" in note:
+        if "degraded" in tags:
             style = ' style="background:#fde8df;color:#111"'
-        elif "stalled" in note or "delayed" in note:
+        elif "stalled" in tags or "delayed" in tags:
             style = ' style="background:#fdf3d0;color:#111"'
-        elif "peak" in note or "recommended" in note:
+        elif "peak" in tags or "recommended" in tags:
             style = ' style="background:#dff3ea;color:#111;font-weight:bold"'
         cells = [str(s["concurrency"]), _rps(s.get("rps")), _ms(s.get("latency_ms")), _pms(s, "p50"),
                  _pms(s, "p95"), _pms(s, "p99"), str(s.get("failed", ""))]

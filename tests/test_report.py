@@ -390,7 +390,7 @@ def test_step_with_failed_requests_does_not_define_peak_or_recommendation():
     assert cap["failed_peak"]["concurrency"] == 128
     t = _text(cap, None, {})
     assert "highest throughput had failed requests" in t and "130 failed requests" in t
-    assert cap["labels"][128] == "failed requests"
+    assert cap["labels"][128] == ["failed"]
     # when every step failed there is still a result
     allbad = bc.analyze_capacity(_steps([(1, 100, 5), (2, 150, 7)]))
     assert allbad["peak"]["concurrency"] == 2 and allbad["failed_peak"] is None

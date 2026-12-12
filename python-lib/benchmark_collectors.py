@@ -424,6 +424,7 @@ def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
 
     steps: ordered dicts(concurrency, rps, latency_ms, failed, p50/p95/p99 optional).
     Returns None or dict(peak, recommended, idle, degraded_at, max_safe, labels, target).
+    - labels: concurrency -> the tags of its ramp table row (benchmark_report words them).
     - peak: the step with the highest throughput.
     - recommended: the lowest concurrency reaching RECOMMEND_FRACTION of the peak (beyond it latency grows for little gain).
     - degraded_at / max_safe: first step past the peak that fell below COLLAPSE_FRACTION of the peak, and the last
@@ -458,17 +459,16 @@ def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
         if any(s["concurrency"] == d["concurrency"] for d in degraded):
             tags.append("degraded")
         if s.get("failed"):
-            tags.append("failed requests")
-        labels[s["concurrency"]] = ", ".join(tags)
+            tags.append("failed")
+        labels[s["concurrency"]] = tags
     for s in steps:
         if s.get("stalled"):
-            labels[s["concurrency"]] = "stalled (node not busy)"
+            labels[s["concurrency"]] = ["stalled"]
     if any(s.get("stalled") for s in steps):
         # The summary gives no peak or recommendation when steps stalled, so the table must not label one either.
-        for c, text in list(labels.items()):
-            if not text.startswith("stalled"):
-                labels[c] = text.replace("peak, recommended", "highest usable step").replace("peak", "highest usable step") \
-                    .replace("recommended", "").strip(", ")
+        for c, tags in list(labels.items()):
+            if "stalled" not in tags:
+                labels[c] = ["highest_usable" if t == "peak" else t for t in tags if t != "recommended"]
     target = None
     if latency_target_ms:
         key = "p%d" % int(target_percentile)
