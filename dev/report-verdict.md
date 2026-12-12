@@ -1,6 +1,6 @@
 # Report verdict: decide, then render
 
-Status: **steps 1 to 3 done** (2026-12-12; see "Step 1 as built", "Step 2 as built" and "Step 3 as built"), steps 4 to 6 to do. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not released: [docs/design.md](../docs/design.md) describes the plugin as it is.
+Status: **steps 1 to 4 done** (2026-12-12; see the four "as built" sections), steps 5 and 6 to do. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not released: [docs/design.md](../docs/design.md) describes the plugin as it is.
 
 This is a design record for developers. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. When the work is done, set the status to done and add a short description of the result to `docs/design.md`.
 
@@ -208,6 +208,17 @@ Commits `725cc94` to `e240c13`, one per moved function or renderer. After each o
   - Failure shares are still printed with one decimal, so a very small one reads 0.0% (F6, phase 8; section 5's `_pct_text` change is not part of this step).
 - **Unit tests:** `tests/test_rendering.py`. One assertion of `test_report.py` now passes `single_run_summary_text` a `Line`.
 
+## Step 4 as built (2026-12-12)
+
+- **`expected(run)`** is in `tests/expected.py`, not in `simulator.py`: it reads only the simulator's truth and repeats the thresholds instead of importing them. It returns the kind, the capacity figures and, for each of the codes, True, False or None (no agreed answer, or too close to a threshold to tell).
+- **Rules.** `tests/report_rules.py` compares the logged verdict with `expected(run)`, checks `CONFLICTS`, and checks that the report shows each finding where the verdict says (the one exception is the "Reference only" line). The wording-based conclusion rules are gone. The count, label, CPU and advice rules still read the report.
+- **Known faults** are listed as (fault, rule, codes), so a fault hides only its own findings.
+- **Tables.** `CONFLICTS` is in `benchmark_verdict.py`; `tests/test_verdict_rules.py` checks it, that `expected.CODES` is every code the verdict can make, and that `MESSAGES` covers them. `OVERLOADED` is in `CONFLICTS` ahead of step 5.
+- **Percentages** in the report and its test now follow `benchmark_verdict.RECOMMEND_FRACTION`.
+- **Left undefined**, for phase 5 to count and phase 7 to settle: what an unusable run reports besides capacity (F1); a run whose ramp steps are slower than the step length (F12); a closed-loop main run's failures beside a ramp (Python, or Vegeta with one main run): the summary does not mention them.
+- **Checked** over every corpus case (three sampling phases): no unexplained verdict or rendering problem.
+- **Outside the test suite**, two CPU rules fail on the corpus's `short-run` SSH options: the main-run table averages a reading only partly inside the run, under the "fewer than 3 samples" note. Phase 5 settles it.
+
 ## How the tests change
 
 Planned in the [test plan](../tests/TEST_PLAN.md#structured-verdict), which owns the test side.
@@ -221,7 +232,7 @@ Each step is its own commit, with all tests passing and the snapshots unchanged 
 1. **Done 2026-12-12** (see "Step 1 as built"). **Pull out the decisions with no change to the text.** Add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`. `decide()` reproduces today's decisions exactly, faults included. Change `_capacity_lines`, `single_run_lines` and `inconclusive_summary_*` to read `findings`. **The corpus and the snapshots must stay byte-identical**: this is the proof that the move changed nothing.
 2. **Done 2026-12-12** (see "Step 2 as built"). **Move the notes** in `benchmark_report.py`, then the inline notes in `runnable.py`, one function per commit. The corpus and the snapshots stay identical.
 3. **Done 2026-12-12** (see "Step 3 as built"). **Switch to `MESSAGES` and the renderers.** Remove the `.replace()` patches and the HTML inside sentences. Add `data-finding` and the `BENCHMARK VERDICT` log line. The corpus (apart from the new log line) and the snapshots stay identical. If a change in spacing can't be avoided, it is its own commit with the diff read.
-4. **Tests:** `expected(run)`, the verdict rules, the rendering rules, the `CONFLICTS` test, and known faults by code. Then delete the corpus. Phase 5 (generated scenarios, metamorphic relations) builds on these.
+4. **Done 2026-12-12** (see "Step 4 as built"). **Tests:** `expected(run)`, the verdict rules, the rendering rules, the `CONFLICTS` test, and known faults by code. Then delete the corpus. Phase 5 (generated scenarios, metamorphic relations) builds on these.
 5. **Fixes, one commit per fault.** Each is a change to `decide()`, a constant or `SUPPRESSES`, plus its template:
    - F1: `RESULTS_UNUSABLE`
    - F2: busiest node

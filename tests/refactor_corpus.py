@@ -9,7 +9,8 @@ report as normalised text (`as_text` of the snapshots) with the macro log.
     python tests/refactor_corpus.py compare [--dir DIR] [--seeds N]    run again and list every case that differs
 
 `compare` ignores a `BENCHMARK VERDICT` log line (the refactor adds it) and the plugin version. It exits 1 on any
-difference. The corpus lives outside the repository; delete it when step 3 of dev/report-verdict.md is done.
+difference. The corpus lives outside the repository. It proved phase 4's refactor and was deleted when that was done;
+the script stays for the next change that must leave every report as it was: record before the change, compare after.
 
 Needs the test dependencies (requirements-dev.txt): pandas, matplotlib, pytest.
 """
