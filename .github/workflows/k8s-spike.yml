@@ -1,0 +1,177 @@
+name: k8s-spike
+
+# Phase 4 spike for Layer C (tests/TEST_PLAN.md): is metrics-server on a `kind`
+# cluster in GitHub Actions reliable enough to test the real K8sCollector?
+# Starts kind + metrics-server, runs one pod that burns a full core under a
+# 500m CPU limit, and logs every new metrics.k8s.io reading for a few minutes.
+# Manual only; it changes nothing in the plugin.
+
+on:
+  workflow_dispatch:
+    inputs:
+      poll_seconds:
+        description: Seconds to poll metrics.k8s.io after the pod starts
+        default: "300"
+      metrics_server_version:
+        description: metrics-server release
+        default: v0.7.2
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      POLL_SECONDS: ${{ inputs.poll_seconds }}
+      MS_VERSION: ${{ inputs.metrics_server_version }}
+      LIMIT_MILLI: "500"
+    steps:
+      - name: Start kind cluster   # kind and kubectl are preinstalled on the runner image
+        run: |
+          kind version
+          kubectl version --client
+          kind create cluster --name spike --wait 180s
+          kubectl get nodes -o wide
+
+      - name: Install metrics-server (--kubelet-insecure-tls)
+        run: |
+          kubectl apply -f "https://github.com/kubernetes-sigs/metrics-server/releases/download/${MS_VERSION}/components.yaml"
+          kubectl -n kube-system patch deployment metrics-server --type=json \
+            -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+          kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
+          kubectl -n kube-system get deployment metrics-server -o jsonpath='{.spec.template.spec.containers[0].args}'; echo
+          # wait until the metrics API answers at all, so the pod's first reading is measured on its own
+          for i in $(seq 1 60); do
+            kubectl get --raw /apis/metrics.k8s.io/v1beta1/nodes >/dev/null 2>&1 && break
+            sleep 3
+          done
+          kubectl top nodes || true
+
+      - name: Deploy the busy pod
+        run: |
+          cat <<EOF | kubectl apply -f -
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: spike
+            labels: {app: spike}
+          spec:
+            restartPolicy: Never
+            containers:
+              - name: busy
+                image: busybox:1.36
+                command: ["sh", "-c", "while :; do :; done"]
+                resources:
+                  requests: {cpu: ${LIMIT_MILLI}m}
+                  limits: {cpu: ${LIMIT_MILLI}m}
+          EOF
+          kubectl wait --for=condition=Ready pod/spike --timeout=180s
+
+      - name: Poll metrics.k8s.io and summarise
+        run: |
+          cat > "$RUNNER_TEMP/poll.py" <<'PY'
+          import json, os, statistics as st, subprocess, sys, time
+          from datetime import datetime, timezone
+
+          LIMIT = float(os.environ["LIMIT_MILLI"])
+          SECONDS = float(os.environ["POLL_SECONDS"])
+          URL = "/apis/metrics.k8s.io/v1beta1/namespaces/default/pods/spike"
+
+          def parse_t(s):
+              return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+          def parse_dur(s):
+              return float(s.rstrip("s"))
+
+          def parse_cpu(s):  # "123456n", "1500u", "12m", "1"
+              unit = s[-1]
+              if unit == "n": return float(s[:-1]) / 1e6
+              if unit == "u": return float(s[:-1]) / 1e3
+              if unit == "m": return float(s[:-1])
+              return float(s) * 1000
+
+          pod = json.loads(subprocess.check_output(["kubectl", "get", "pod", "spike", "-o", "json"]))
+          started = parse_t(pod["status"]["containerStatuses"][0]["state"]["running"]["startedAt"])
+          t0 = time.time()
+          print(f"container startedAt is {t0 - started:.1f}s before polling begins", flush=True)
+
+          reads, last_ts, errors, polls = [], None, 0, 0
+          while time.time() - t0 < SECONDS:
+              polls += 1
+              now = time.time()
+              r = subprocess.run(["kubectl", "get", "--raw", URL], capture_output=True, text=True)
+              if r.returncode != 0:
+                  errors += 1
+                  if errors <= 3 or polls % 20 == 0:
+                      print(f"[+{now - started:6.1f}s] no reading: {r.stderr.strip()[:120]}", flush=True)
+              else:
+                  m = json.loads(r.stdout)
+                  ts = m["timestamp"]
+                  if ts != last_ts:
+                      last_ts = ts
+                      c = m["containers"][0]
+                      rec = dict(seen=now - started, ts=parse_t(ts) - started,
+                                 window=parse_dur(m["window"]), milli=parse_cpu(c["usage"]["cpu"]))
+                      reads.append(rec)
+                      print(f"[+{rec['seen']:6.1f}s] new reading: stamped +{rec['ts']:.1f}s, "
+                            f"window {rec['window']:.0f}s, cpu {rec['milli']:.0f}m "
+                            f"({rec['milli'] / LIMIT * 100:.0f}% of limit), "
+                            f"readable {rec['seen'] - rec['ts']:.1f}s after its stamp", flush=True)
+              time.sleep(2)
+
+          out = []
+          out.append("## k8s spike: metrics-server on kind")
+          out.append("")
+          out.append(f"{len(reads)} distinct readings in {SECONDS:.0f}s of polling "
+                     f"({polls} polls, {errors} failed); limit {LIMIT:.0f}m, busy loop of one full core, "
+                     f"so the expected reading is about {LIMIT:.0f}m (100% of limit).")
+          res = dict(readings=len(reads), polls=polls, errors=errors)
+          if reads:
+              first = reads[0]
+              res["first_seen_s"] = round(first["seen"], 1)
+              out.append("")
+              out.append(f"- Time from container start to first reading seen: **{first['seen']:.1f}s** "
+                         f"(its own timestamp is +{first['ts']:.1f}s)")
+              gaps = [b["ts"] - a["ts"] for a, b in zip(reads, reads[1:])]
+              lags = [r["seen"] - r["ts"] for r in reads]
+              wins = sorted({round(r["window"]) for r in reads})
+              out.append(f"- Reading windows reported: {wins} s")
+              out.append(f"- Readable {min(lags):.1f} to {max(lags):.1f}s after its stamp (median {st.median(lags):.1f}s)")
+              res.update(window_s=wins, lag_min=round(min(lags), 1), lag_max=round(max(lags), 1))
+              if gaps:
+                  out.append(f"- Interval between new readings: min {min(gaps):.1f}s, median {st.median(gaps):.1f}s, "
+                             f"max {max(gaps):.1f}s")
+                  res.update(gap_min=round(min(gaps), 1), gap_med=round(st.median(gaps), 1), gap_max=round(max(gaps), 1))
+              vals = [r["milli"] for r in reads]
+              steady = vals[2:] if len(vals) > 4 else vals  # skip the first two, the ramp-up
+              pct = [v / LIMIT * 100 for v in steady]
+              out.append(f"- CPU, all readings: {min(vals):.0f}m to {max(vals):.0f}m")
+              out.append(f"- CPU after the first two readings: mean {st.mean(steady):.0f}m "
+                         f"({st.mean(pct):.0f}% of limit), stdev {st.pstdev(steady):.0f}m, "
+                         f"min {min(steady):.0f}m, max {max(steady):.0f}m")
+              out.append(f"- First reading: {first['milli']:.0f}m ({first['milli'] / LIMIT * 100:.0f}% of limit); "
+                         f"second: {reads[1]['milli']:.0f}m" if len(reads) > 1 else
+                         f"- First reading: {first['milli']:.0f}m")
+              res.update(first_milli=round(first["milli"]), steady_mean=round(st.mean(steady)),
+                         steady_stdev=round(st.pstdev(steady)), steady_min=round(min(steady)),
+                         steady_max=round(max(steady)))
+          else:
+              out.append("")
+              out.append("- **No reading at all.**")
+          text = "\n".join(out)
+          print("\n" + text)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(text + "\n")
+          print("\nRESULT " + json.dumps(res), flush=True)
+          sys.exit(0 if reads else 1)
+          PY
+          python3 "$RUNNER_TEMP/poll.py"
+
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl -n kube-system logs deployment/metrics-server --tail=80 || true
+          kubectl describe pod spike || true
