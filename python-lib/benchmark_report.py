@@ -256,6 +256,8 @@ MESSAGES = {
     "PAUSES_LEFT_OUT.first_second": "the first second of the run (its reading mostly shows the time before it)",
     "PAUSES_LEFT_OUT.between_repeats": "the idle pauses between the repeated runs",
     "PAUSES_LEFT_OUT.both": "{first} and {between}",
+    "RAMP_STOPPED": "Ramp stopped at concurrency {c} because {reason}.{stalled}",
+    "RAMP_STOPPED.stalled_not_counted": " Steps marked stalled were not counted towards the knee.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -566,9 +568,8 @@ def ramp_stopped_html(findings):
     d = _shown(findings, "ramp").get("RAMP_STOPPED")
     if not d:
         return ""
-    return "<p>Ramp stopped at concurrency %d because %s.%s</p>" % (
-        d["concurrency"], d["reason"],
-        " Steps marked stalled were not counted towards the knee." if d["stalled_not_counted"] else "")
+    return _p("RAMP_STOPPED", _m("RAMP_STOPPED", c="%d" % d["concurrency"], reason=d["reason"],
+                                 stalled=_m("RAMP_STOPPED.stalled_not_counted") if d["stalled_not_counted"] else ""))
 
 
 def ramp_generator_warning_html(findings):
