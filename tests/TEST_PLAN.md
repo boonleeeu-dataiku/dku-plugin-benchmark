@@ -1,17 +1,23 @@
 # Test plan
 
-Written 2026-12-11 at plugin version 0.7.48; the remaining phases were reordered the same day (see "Why the order changed"). Status: **phases 1 to 3 done. Phases 4 to 8 not started.**
+Written 2026-12-11 at plugin version 0.7.48. The remaining phases were reordered the same day, and again on 2026-12-12 (see "Why the order changed"). Status: **phases 1 to 3 done. Phases 4 to 9 not started.**
 
 ## Pick up here
 
 State on 2026-12-11, at plugin 0.7.50 (commit `4341b56`): CI green, 488 tests and 13 expected failures on Python 3.9 and 3.11.
 
-**Next: phase 4** (known faults hidden per rule and scenario, generated scenarios, metamorphic relations), then the Layer C spike. Both are test-only. Nothing is started. All of F1 to F13 are still in 0.7.50; they are fixed in phases 6 and 7, after the new checks have had a chance to find more.
+**Next: phase 4**, the verdict refactor, with the Layer C spike alongside it. Nothing is started.
 
-- Most likely to mislead a sizing decision, so fix first in phase 6: F1, F2. F8 waits for phase 5 (real vegeta).
+1. **Start the Layer C spike first** (see "Layer C"). It is CI-only and independent of the rest, and it needs several runs on GitHub Actions before its answer is known.
+2. **Record the refactor corpus** (see "Refactor corpus") before touching the plugin.
+3. **Then steps 1 to 4** of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work), one commit per moved function, with the corpus and the snapshots byte-identical after each.
+
+All of F1 to F13 are still in 0.7.50. They are fixed in phases 7 and 8, after the new checks (phases 5 and 6) have had a chance to find more.
+
+- Most likely to mislead a sizing decision, so fix first in phase 7: F1, F2. F8 waits for phase 6 (real vegeta).
 - The choices for F1 and F2 are agreed (see Decisions). For F2, note that 0.7.50 added measured CPU to the no-ramp summary for a single host or pod only.
 - How to fix one is described under "Phase 3 results".
-- Phase 6's plugin design (structured verdict, decide then render) is in [dev/report-verdict.md](../dev/report-verdict.md), with two open questions at its end. The test side is under "Structured verdict" below.
+- The plugin design for the verdict refactor (decide then render) is in [dev/report-verdict.md](../dev/report-verdict.md), with one open question at its end. The test side is under "Structured verdict" below.
 - Releases have also been made from other sessions the same day: fetch and read `git log` before starting, and take the next free version number.
 
 To run the tests on a fresh machine:
@@ -189,7 +195,7 @@ All of F1 to F13 are reproduced by the simulator, F8 and F9 included (found earl
 
 To fix a fault: change the plugin, remove its entry from `KNOWN_FAULT_RULES` in `tests/report_rules.py` and its row in `test_known_faults.py`, then update the snapshots (`UPDATE_SNAPSHOTS=1`) and read the diff. Several snapshots record faulty text on purpose, so each fix shows there.
 
-While a rule is listed as a known fault, the scenario tests ignore it, so a second problem of the same kind would go unnoticed until the fault is fixed. Phase 4 narrows this to the (rule, scenario) pairs where each fault shows.
+While a rule is listed as a known fault, the scenario tests ignore it, so a second problem of the same kind would go unnoticed until the fault is fixed. Phase 5 narrows this to the (finding code, scenario) pairs where each fault shows.
 
 ## Why the order changed
 
@@ -197,17 +203,31 @@ Phases 1 to 3 find faults only inside what someone thought of: hand-picked scena
 
 So the work that finds faults without the user now comes before the fixes: generated scenarios, metamorphic relations, and the real stack in CI (Layer C, which takes in Layer A). Real runs against real API nodes are kept, but only to check that the simulator and Layer C still match reality, not as the way faults are found.
 
-## Generated scenarios
+**Changed again on 2026-12-12: the verdict refactor comes first (phase 4).** The generated scenarios and metamorphic relations would otherwise be written on regular expressions over the report's wording, then rewritten on the verdict when it arrives. On the verdict, each relation is a comparison of data. The refactor fixes nothing and changes no text, so faults are still found before any is fixed: only the fixes wait. Writing every judgement into `decide()` and listing the `CONFLICTS` pairs also makes each rule explicit, which tends to show inconsistencies of the F11 kind. This means phase 4 changes the plugin, although not its behaviour. It needs no release of its own and ships with the first fix release (phase 7).
 
-The rules state general claims, so they can be checked on scenarios nobody wrote:
+## Refactor corpus (phase 4)
 
-- A seeded generator draws server, node, generator and form settings from the scenario axes (including combinations of behaviours), runs the macro in the simulator and applies `report_rules.check`.
+The 20 snapshots are too few to prove that the refactor changed no text: a branch that none of them reaches could change unseen. So before step 1:
+
+- Record a temporary corpus: every scenario in `scenarios.py`, for each generator and test mode it allows, with the ramp on and off, and with a few CPU sampling phases. That is a few hundred reports, normalised the same way as the snapshots (`as_text`), plus each run's macro log.
+- Keep it out of the repository (for example under `/tmp`), with a script in `tests/` that records it and compares against it.
+- After each commit of steps 1 to 3, every report and log must be byte-identical. The only exception is the new `BENCHMARK VERDICT` line, which the comparison ignores.
+- Delete the corpus after step 3. The snapshots and the verdict rules take over.
+
+## Generated scenarios (phase 5)
+
+The rules state general claims, so they can be checked on scenarios nobody wrote. Built on the verdict from phase 4:
+
+- A seeded generator draws server, node, generator and form settings from the scenario axes (including combinations of behaviours), runs the macro in the simulator, and compares its `BENCHMARK VERDICT` with `expected(run)`.
 - About 50 draws on every push; several thousand nightly, with the seed printed so a failure can be repeated. A failing draw is shrunk to the smallest settings that still fail and added to `scenarios.py`.
 - Use `hypothesis` if its shrinking works with the simulator's run time; otherwise a plain seeded generator.
+- **Undefined cases.** Some combinations have no agreed right answer (for example a collapse, a saturated generator and a failed reading together). `expected(run)` returns "undefined" for a finding it has no rule for, and the draw is recorded, not failed. The nightly job reports how many draws were undefined and for which codes, which shows the next rules to write.
+- **Nightly reporting.** A failing nightly run opens a GitHub issue, or comments on the open one, with the seed and the shrunk settings. A red scheduled run on its own is easy to miss.
+- **Mutation testing, once.** When `decide()` exists, run a mutation tool (for example `mutmut`) on `benchmark_verdict.py` and note which changed thresholds or conditions no test catches. Add rules or scenarios for those. Not part of CI.
 
-## Metamorphic relations
+## Metamorphic relations (phase 5)
 
-These need no known right answer, so they still catch faults where the simulator itself is wrong. Each is checked on generated scenarios:
+These need no known right answer, so they still catch faults where the simulator itself is wrong. Each compares the verdicts of two runs and is checked on generated scenarios. Ramp steps are discrete and verdicts have thresholds, so each relation holds only within one ramp step, and only for draws whose figures are away from the thresholds:
 
 - More capacity never lowers the peak or the recommended concurrency.
 - Making every request slower never raises throughput.
@@ -216,7 +236,7 @@ These need no known right answer, so they still catch faults where the simulator
 - The same server through python, vegeta and ab gives the same verdict (in phase 3 for chosen scenarios; extended to generated ones).
 - Moving the CPU sampling phase, or scaling throughput a few percent away from a threshold, does not change the verdict (likewise).
 
-## Layer C: the real stack in CI
+## Layer C: the real stack in CI (phase 6, spike in phase 4)
 
 The collectors do not depend on what the server is, so no DSS API node is needed. This takes in Layer A.
 
@@ -227,18 +247,18 @@ The collectors do not depend on what the server is, so no DSS API node is needed
 - **Checks.** The same `report_rules.check`, with the truth taken from the server log and the CPU model, not from the simulator. Counts exact; requests/s and percentiles within 10 to 20% (delays of 50 ms or more); CPU within a margin set from the first runs (shared runners are noisy). Only verdicts that hold far from their thresholds: CPU-bound, not the limit, requests failed, queue full.
 - **Calibration.** Record the metrics-server reading times and windows seen in `kind`, and check that the simulator's constants (`K8S_SPAN_S`, `K8S_EVERY_S`, `K8S_PUBLISH_DELAY_S`) cover them. Save real ab and vegeta output as fixtures and check that the simulator's fakes produce the same shape.
 - **Where it runs.** A separate workflow on push to `main` and nightly, so pull requests stay fast.
-- **First step: a spike.** Before building the rest, a workflow that only starts `kind` and metrics-server and reads one pod's CPU, run several times on GitHub Actions to see whether it is reliable and how long metrics-server takes to publish a first reading. It cannot be tried locally: Docker is not installed on the development machine. If it is not reliable, Kubernetes mode stays simulated and phase 8 carries that risk.
+- **First step: a spike.** Before building the rest, a workflow that only starts `kind` and metrics-server and reads one pod's CPU, run several times on GitHub Actions to see whether it is reliable and how long metrics-server takes to publish a first reading. It cannot be tried locally: Docker is not installed on the development machine. If it is not reliable, Kubernetes mode stays simulated and phase 9 carries that risk. Run it during phase 4, so its answer is known before phase 6 is planned in detail.
 
 Not covered by Layer C: how the report looks in DSS, the DSS API node's own queueing and threading, and environments unlike anything modelled (proxies, other metrics-server versions).
 
-## Structured verdict (phase 6)
+## Structured verdict
 
-Phase 6 changes how the plugin builds the report text: a new `benchmark_verdict.decide()` works out numbers and finding codes, precedence between findings is one table, and `benchmark_report.py` only renders templates. The plugin design, the order of work and the open questions are in [dev/report-verdict.md](../dev/report-verdict.md). Read it before starting phase 6. This section covers only the test side.
+Phase 4 changes how the plugin builds the report text: a new `benchmark_verdict.decide()` works out numbers and finding codes, precedence between findings is one table, and `benchmark_report.py` only renders templates. The plugin design, the order of work and the open questions are in [dev/report-verdict.md](../dev/report-verdict.md). Read it before starting phase 4. This section covers only the test side.
 
-How phase 6 is checked:
+How it is checked:
 
 - **Steps 1 to 3 change no text.** The snapshots must stay byte-identical; that is the proof that pulling out the decisions changed nothing.
-- **Step 5 fixes one fault per commit.** Each removes its strict xfail and updates the snapshots, with the diff read.
+- **Step 5 (phase 7) fixes one fault per commit.** Each removes its strict xfail and updates the snapshots, with the diff read.
 
 ### How the tests change
 
@@ -248,7 +268,7 @@ How phase 6 is checked:
   - Rendering rules check that the `data-finding` codes in the HTML equal the verdict's findings, in the same places. They also check that each finding's template filled with no `None`, `nan` or "X% to X%", that tags are balanced, and that server error text is escaped.
   - The current regular-expression rules stay until each one has a verdict equivalent, then they are removed.
 - **New tests.** `MESSAGES` covers every code and variant. Rendering each one with sample data gives clean text. No pair in `CONFLICTS` appears in any scenario's verdict.
-- **Known faults** are listed by code, with the (code, scenario) pairs from phase 4. `test_known_faults.py` keeps strict xfails.
+- **Known faults** are listed by code, with the (code, scenario) pairs from phase 5. `test_known_faults.py` keeps strict xfails.
 - **Snapshots** stay as the check on wording. `as_text` already drops the tags, so `data-finding` does not change them.
 
 ## Phases
@@ -258,33 +278,35 @@ How phase 6 is checked:
 | 1 | Setup, CI, form and docs checks | CI green on the current tests (done) |
 | 2 | Simulator, structure matrix, rules, past bugs | The new tests fail on the commit before each fix in the past-bugs table (done) |
 | 3 | Behaviour and node scenarios, snapshots, stability, cross-generator | F1 to F13 each caught by a rule (done) |
-| 4 | Known faults hidden per (rule, scenario), not per rule; generated scenarios; metamorphic relations | Every rule active wherever no known fault applies; nightly sweep running; new faults added to the faults table |
-| 5 | Layer C: spike, then test server, SSH container, `kind` cluster, real generators, calibration | Three generators and both collectors checked against the server log in CI; simulator constants cover what `kind` showed |
-| 6 | Structured verdict, decide then render (steps 1 to 6 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work)); fix what the report concludes (F1, F2, F3, F7, F11, F12); release | Snapshots unchanged through steps 1 to 3; every claim in the report comes from a finding code; rules check the verdict and the `data-finding` codes; no `CONFLICTS` pair in any scenario; those expected failures gone |
-| 7 | Fix the rest (F4 to F6, F8 to F10, F13, and anything phases 4 and 5 found); capture block in the macro log; release | No expected failures left |
-| 8 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | A mismatch is treated as a fault in the simulator or Layer C, and fixed there |
+| 4 | Verdict refactor: Layer C spike alongside; refactor corpus; steps 1 to 4 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work) | Corpus and snapshots byte-identical through steps 1 to 3; every claim in the report comes from a finding code; rules check the verdict and the `data-finding` codes; no `CONFLICTS` pair in any scenario; the spike's answer recorded |
+| 5 | On the verdict: known faults hidden per (code, scenario), not per rule; generated scenarios; metamorphic relations; one mutation-testing pass | Every rule active wherever no known fault applies; nightly sweep running and reporting to an issue; 5 nightly sweeps in a row with no new fault; new faults added to the faults table |
+| 6 | Layer C: test server, SSH container, `kind` cluster (if the spike says it is reliable), real generators, calibration | Three generators and both collectors checked against the server log in CI; simulator constants cover what `kind` showed |
+| 7 | Fix what the report concludes (F1, F2, F3, F7, F11, F12): steps 5 and 6 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work); release | Those expected failures gone |
+| 8 | Fix the rest (F4 to F6, F8 to F10, F13, and anything phases 5 and 6 found); capture block in the macro log; release | No expected failures left |
+| 9 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | A mismatch is a fault in the simulator, Layer C or the plugin: find out which, then fix it there |
 
 Until a fault is fixed, its test is `xfail(strict=True)`, so CI stays green and a fix cannot go unnoticed.
 
-F8 (vegeta drain) is fixed after phase 5, because the fix depends on how real vegeta ends a run. The fixes are split into two releases so that each real-run check covers fewer changes.
+F8 (vegeta drain) is fixed after phase 6, because the fix depends on how real vegeta ends a run. The fixes are split into two releases so that each real-run check covers fewer changes.
 
-The capture block (phase 7) is a bundle change: the macro writes step results, CPU readings and the verdict to its log as one JSON block, which phase 8 compares with the simulator. Remove host names, IPs, pod names and keys before committing a capture: the repository is on GitHub.
+The capture block (phase 8) is a bundle change: the macro writes step results, CPU readings and the verdict to its log as one JSON block, which phase 9 compares with the simulator. Remove host names, IPs, pod names and keys before committing a capture: the repository is on GitHub.
 
 ## What stays manual
 
 - How the form and report look in DSS.
 - How the DSS API node itself behaves under load (its queue and threads): Layer C uses a test server.
-- Environments unlike anything modelled. A real run per release, and when DSS, metrics-server or a generator version changes (phase 8).
+- Environments unlike anything modelled. A real run per release, and when DSS, metrics-server or a generator version changes (phase 9).
 
-## Decisions (agreed 2026-12-11)
+## Decisions (agreed 2026-12-11 and 2026-12-12)
 
 | Question | Decision |
 |---|---|
-| Fix the faults found within this work? | Yes, phases 6 and 7, as their own releases |
-| Order of the remaining work | Checks that find faults without a real API node (phases 4 and 5) come before the fixes; real runs only calibrate |
+| Fix the faults found within this work? | Yes, phases 7 and 8, as their own releases |
+| Order of the remaining work | Checks that find faults without a real API node (phases 5 and 6) come before the fixes; real runs only calibrate |
+| Order, changed 2026-12-12 | The verdict refactor, with no change to the text, comes first (phase 4), so phase 5's checks are written on the verdict. The Layer C spike runs alongside it |
 | What the report says when requests fail (F1) | When no ramp step has at least 99% successful requests: no peak or recommendation, only a "results not usable" box with the error kinds. The same box for a single run with over 1% failures in closed loop |
 | Several nodes (F2) | Judge saturation by the busiest node, as ramp steps already do |
-| Add the capture block to the bundle (phase 7)? | Yes |
+| Add the capture block to the bundle (phase 8)? | Yes |
 | How report text is built (2026-12-12) | Decide, then render: `benchmark_verdict.decide()` returns numbers and finding codes, precedence is one table, `benchmark_report.py` only renders templates. Details in [dev/report-verdict.md](../dev/report-verdict.md) |
 
 ## Working rules

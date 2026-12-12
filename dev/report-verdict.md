@@ -1,6 +1,6 @@
 # Report verdict: decide, then render
 
-Status: **proposed**, agreed 2026-12-12; to be built in phase 6 of the [test plan](../tests/TEST_PLAN.md#structured-verdict-phase-6). Not built yet: [docs/design.md](../docs/design.md) describes the plugin as it is.
+Status: **proposed**, agreed 2026-12-12; to be built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not built yet: [docs/design.md](../docs/design.md) describes the plugin as it is.
 
 This is a design record for developers. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. When the work is done, set the status to done and add a short description of the result to `docs/design.md`.
 
@@ -37,7 +37,7 @@ It has no I/O, no HTML and no wording.
   - generator CPU and keep-alive results
   - the form settings that affect advice (step length, run length, latency target, open loop, rate, repeats)
 
-  The reading-selection code (the pauses, the Kubernetes start-of-run skip, `readings_in_run`) moves from `run()` and `_utilization_html` into this one step. Steps 1 to 3 keep the table's selection and the log's selection separate, exactly as they are. Making both use one selection is the F9 fix, in phase 7.
+  The reading-selection code (the pauses, the Kubernetes start-of-run skip, `readings_in_run`) moves from `run()` and `_utilization_html` into this one step. Steps 1 to 3 keep the table's selection and the log's selection separate, exactly as they are. Making both use one selection is the F9 fix, in phase 8.
 - `decide(evidence) -> dict` returns:
   - `schema`: an integer, starting at 1. Raise it on any change to the fields or the codes.
   - `kind`: one of `unusable`, `inconclusive`, `capacity`, `single_run`. This replaces the three-way branch in `run()`. `inconclusive_verdict` is folded in.
@@ -95,7 +95,7 @@ After all findings are collected, a `SUPPRESSES` table removes findings, and the
 - A note about idle or earlier-load readings only when such readings were used (0.7.46, 0.7.48).
 - Findings about the ramp only when the ramp ran. `NO_PEAK_SINGLE_RUN` only when it did not (F12).
 
-A second table, `CONFLICTS`, lists pairs that must never appear in the same verdict. A test checks every scenario's verdict against it, including the phase 4 generated draws.
+A second table, `CONFLICTS`, lists pairs that must never appear in the same verdict. A test checks every scenario's verdict against it, including the phase 5 generated draws.
 
 ### 5. Rendering: `benchmark_report.py` becomes renderers only
 
@@ -107,20 +107,22 @@ A second table, `CONFLICTS`, lists pairs that must never appear in the same verd
 
 ### 6. Macro log
 
-After the summary, write one line `BENCHMARK VERDICT {json}` containing the whole `decide()` output. Keep the existing `BENCHMARK SUMMARY` lines unchanged, because users may search for them. The phase 7 capture block embeds this verdict, and phase 8 compares it with the simulator.
+After the summary, write one line `BENCHMARK VERDICT {json}` containing the whole `decide()` output. Keep the existing `BENCHMARK SUMMARY` lines unchanged, because users may search for them. The phase 8 capture block embeds this verdict, and phase 9 compares it with the simulator.
 
 ## How the tests change
 
-Planned in the [test plan](../tests/TEST_PLAN.md#structured-verdict-phase-6), which owns the test side.
+Planned in the [test plan](../tests/TEST_PLAN.md#structured-verdict), which owns the test side.
 
 ## Order of work
 
-Each step is its own commit, with all tests passing and the snapshots unchanged unless the step says otherwise.
+Each step is its own commit, with all tests passing and the snapshots unchanged unless the step says otherwise. Steps 1 to 4 are the test plan's phase 4; steps 5 and 6 are its phase 7.
 
-1. **Pull out the decisions with no change to the text.** Add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`. `decide()` reproduces today's decisions exactly, faults included. Change `_capacity_lines`, `single_run_lines` and `inconclusive_summary_*` to read `findings`. **The snapshots must stay byte-identical**: this is the proof that the move changed nothing.
-2. **Move the notes** in `benchmark_report.py`, then the inline notes in `runnable.py`, one function per commit. The snapshots stay identical.
-3. **Switch to `MESSAGES` and the renderers.** Remove the `.replace()` patches and the HTML inside sentences. Add `data-finding` and the `BENCHMARK VERDICT` log line. The snapshots stay identical. If a change in spacing can't be avoided, it is its own commit with the diff read.
-4. **Tests:** `expected(run)`, the verdict rules, the rendering rules, the `CONFLICTS` test, and known faults by code. The phase 4 generated scenarios and metamorphic relations, if already built, move to the verdict.
+0. **Record the refactor corpus** (test plan, "Refactor corpus"): a few hundred reports and logs from the simulator. Through steps 1 to 3 they must stay byte-identical, as well as the snapshots.
+
+1. **Pull out the decisions with no change to the text.** Add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`. `decide()` reproduces today's decisions exactly, faults included. Change `_capacity_lines`, `single_run_lines` and `inconclusive_summary_*` to read `findings`. **The corpus and the snapshots must stay byte-identical**: this is the proof that the move changed nothing.
+2. **Move the notes** in `benchmark_report.py`, then the inline notes in `runnable.py`, one function per commit. The corpus and the snapshots stay identical.
+3. **Switch to `MESSAGES` and the renderers.** Remove the `.replace()` patches and the HTML inside sentences. Add `data-finding` and the `BENCHMARK VERDICT` log line. The corpus (apart from the new log line) and the snapshots stay identical. If a change in spacing can't be avoided, it is its own commit with the diff read.
+4. **Tests:** `expected(run)`, the verdict rules, the rendering rules, the `CONFLICTS` test, and known faults by code. Then delete the corpus. Phase 5 (generated scenarios, metamorphic relations) builds on these.
 5. **Fixes, one commit per fault.** Each is a change to `decide()`, a constant or `SUPPRESSES`, plus its template:
    - F1: `RESULTS_UNUSABLE`
    - F2: busiest node
@@ -129,9 +131,8 @@ Each step is its own commit, with all tests passing and the snapshots unchanged 
    - F12: `SLOWER_THAN_STEP` replaces "tick the ramp" and "about 0 requests/s"
 
    For each: remove the xfail, update the snapshots, and read the diff.
-6. **Release:** bump `plugin.json` and add a changelog entry. Steps 1 to 4 change the bundle but not the report, so they ship with this release, not on their own.
+6. **Release:** bump `plugin.json` and add a changelog entry. Steps 1 to 4 change the bundle but not the report, so they ship with this release, not on their own. Then update this page's status to done and add a short "How the report text is built" section to `docs/design.md`.
 
-## Open questions (decide before the step named)
+## Open question (decide before the step named)
 
 - **`OVERLOAD_CPU_PCT`** (before step 5): 85, as the rules use now, or the same as `SATURATED_CPU_PCT` (90)?
-- **Steps 1 to 4 do not depend on phases 4 and 5** (before phase 4): they could start now. Then the phase 4 checks would be written on the verdict rather than on wording, which would avoid writing them twice.
