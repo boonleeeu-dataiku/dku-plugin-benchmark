@@ -320,6 +320,14 @@ MESSAGES = {
     "MAIN_ABOVE_SAFE.cpu_measured": "Its numbers describe an overloaded node",
     "MAIN_ABOVE_SAFE.no_cpu": "Throughput fell above that level, but without node CPU readings the cause cannot be told (CPU "
                               "overload, or a connection or queue limit), so its numbers describe a node past its safe level",
+    "OPEN_LOOP_ABOVE_PEAK": "**Note:** this main run sent a fixed {rate} requests/s, above the peak of about {peak_rps} "
+                            "requests/s found by the ramp, so the node was overloaded. Use the Capacity summary at the top "
+                            "for sizing.",
+    "TEXT.rate_below_peak": "**Note:** this main run sent a fixed {rate} requests/s, below the peak of about {peak_rps} "
+                            "requests/s found by the ramp.",
+    "OPEN_LOOP_BELOW_PEAK_FAILURES": " Even so, {failed} requests failed. Errors at a rate well below the peak point to "
+                                     "short stalls or queue limits on the node, not a steady overload; look at the error "
+                                     "details above.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -1016,17 +1024,14 @@ def main_rate_note_html(cap, rate, failed=None, findings=None):
         d = shown.get("OPEN_LOOP_ABOVE_PEAK")
         if not d:
             return ""
-        return ("<p><b>Note:</b> this main run sent a fixed %.0f requests/s, above the peak of about %.0f requests/s found by "
-                "the ramp, so the node was overloaded. Use the Capacity summary at the top for sizing.</p>"
-                % (d["rate"], d["peak_rps"]))
+        return _p("OPEN_LOOP_ABOVE_PEAK", _m("OPEN_LOOP_ABOVE_PEAK", rate="%.0f" % d["rate"],
+                                             peak_rps="%.0f" % d["peak_rps"]))
     # Below the peak: the first sentence only describes the run, so it is no finding
-    text = ("<p><b>Note:</b> this main run sent a fixed %.0f requests/s, below the peak of about %.0f requests/s found by "
-            "the ramp." % (rate, peak_rps))
+    msgs = [_m("TEXT.rate_below_peak", rate="%.0f" % rate, peak_rps="%.0f" % peak_rps)]
     d = shown.get("OPEN_LOOP_BELOW_PEAK_FAILURES")
     if d:
-        text += (" Even so, %s requests failed. Errors at a rate well below the peak point to short stalls or queue limits on "
-                 "the node, not a steady overload; look at the error details above." % d["failed"])
-    return text + "</p>"
+        msgs.append(_m("OPEN_LOOP_BELOW_PEAK_FAILURES", failed=d["failed"]))
+    return _p("OPEN_LOOP_BELOW_PEAK_FAILURES" if d else None, *msgs)
 
 
 # ---------------------------------------------------------------------------
