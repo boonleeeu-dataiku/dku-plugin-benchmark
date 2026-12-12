@@ -1,12 +1,12 @@
 # Report verdict: decide, then render
 
-Status: **steps 1 and 2 done** (2026-12-12; see "Step 1 as built" and "Step 2 as built"), steps 3 to 6 to do. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not released: [docs/design.md](../docs/design.md) describes the plugin as it is.
+Status: **steps 1 to 3 done** (2026-12-12; see "Step 1 as built", "Step 2 as built" and "Step 3 as built"), steps 4 to 6 to do. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not released: [docs/design.md](../docs/design.md) describes the plugin as it is.
 
 This is a design record for developers. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. When the work is done, set the status to done and add a short description of the result to `docs/design.md`.
 
 A new thread should be able to build this from this page alone. Read all of it before starting.
 
-## How the report text is written now (0.7.50)
+## How the report text was written before the refactor (0.7.50)
 
 All text is fixed Python templates filled with `%` formatting. Deciding what is true, choosing what to say, and formatting it are mixed together:
 
@@ -192,6 +192,22 @@ Commits `f976ae5` to `0770d3f`, one per moved function. After each one the refac
 - **Kept fault.** With Kubernetes, if the table has two or more readings per pod and all of them began before the run, `steady_readings()` raises `ValueError`, as the pandas code did. A main run of 60 s or more has later readings, so the form's minimum keeps it out of reach.
 - **For step 3:** `RAMP_STEP_FAILED`, `NO_UTILIZATION` and `COLLECTOR_WARNINGS` carry lists, and several findings carry unrounded figures that the renderer formats.
 
+## Step 3 as built (2026-12-12)
+
+Commits `725cc94` to `e240c13`, one per moved function or renderer. After each one the refactor corpus was identical, the tests passed with the snapshots unchanged, and the raw report HTML of all 1,720 cases was the same as before step 3 apart from the `data-finding` attributes (the corpus keeps text only). The old renderers and the new ones were also compared on made-up inputs (449,430 comparisons), which rendered every template; this found no difference. No spacing changed.
+
+- **The catalogue** is `MESSAGES` in `benchmark_report.py`. A key is a finding code, `CODE.part` when the code has more than one sentence or variant, or `TEXT.*` for descriptive wording that sits inside a finding's line. Templates have named fields already formatted as strings, no conditions and no HTML; the renderers choose the key. `_m(key, **fields)` names a template, and a field can be another `_m()`. `render_html` turns `**…**` and `` `…` `` into tags and escapes the fields wrapped in `_Data` (text from the node or generator); `render_text` drops the marks.
+- **Summary lines** are `Line` tuples `(kind, html)` with `.code` and `.plain`, the log form, so no tags are stripped any more. In the log, `<`, `>` and quotes in an error name stay written as HTML entities, as in 0.7.50.
+- **`data-finding`** is on every element that shows a finding: summary lines, section notes, the parts of the too-short-run note, the paragraphs of the CPU estimate, the inconclusive box's foot and the "Reference only" line. Descriptive text has none, and neither do table cells (the conditions table and the ramp table's notes). Over the corpus, the codes in each report are the codes of its logged verdict.
+- **`BENCHMARK VERDICT {json}`** is logged once per run, after the summary (the longest in the corpus is 4.4 KB). It includes what the findings include, so also the first error response body of a failed ramp step and the collector's warnings.
+- **Ramp table notes.** `analyze_capacity` returns tags (`peak`, `recommended`, `degraded`, `failed`, `stalled`, `highest_usable`); the renderer words them (`TEXT.row.*`) and adds `delayed`. Four assertions in the collector and report tests were changed to the tags.
+- **Conditions table.** The Connections and Load generator usage cells follow `AB_NO_KEEPALIVE`, `AB_GENERATOR_BOUND` and `MAIN_GENERATOR_BOUND`. Their wording stays in `runnable.py`, as descriptive cells.
+- **Still HTML in the renderers:** headings, captions, table headers, the legend and `measured_cpu_details_html`, all descriptive.
+- **Kept faults**, for step 5 or later:
+  - The capacity summary writes "request" after any number ending in 1, so "11 concurrent request" (the old `.replace()` did this; reachable with a ramp maximum such as 11). The rule is in `_concurrent()`.
+  - Failure shares are still printed with one decimal, so a very small one reads 0.0% (F6, phase 8; section 5's `_pct_text` change is not part of this step).
+- **Unit tests:** `tests/test_rendering.py`. One assertion of `test_report.py` now passes `single_run_summary_text` a `Line`.
+
 ## How the tests change
 
 Planned in the [test plan](../tests/TEST_PLAN.md#structured-verdict), which owns the test side.
@@ -204,7 +220,7 @@ Each step is its own commit, with all tests passing and the snapshots unchanged 
 
 1. **Done 2026-12-12** (see "Step 1 as built"). **Pull out the decisions with no change to the text.** Add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`. `decide()` reproduces today's decisions exactly, faults included. Change `_capacity_lines`, `single_run_lines` and `inconclusive_summary_*` to read `findings`. **The corpus and the snapshots must stay byte-identical**: this is the proof that the move changed nothing.
 2. **Done 2026-12-12** (see "Step 2 as built"). **Move the notes** in `benchmark_report.py`, then the inline notes in `runnable.py`, one function per commit. The corpus and the snapshots stay identical.
-3. **Switch to `MESSAGES` and the renderers.** Remove the `.replace()` patches and the HTML inside sentences. Add `data-finding` and the `BENCHMARK VERDICT` log line. The corpus (apart from the new log line) and the snapshots stay identical. If a change in spacing can't be avoided, it is its own commit with the diff read.
+3. **Done 2026-12-12** (see "Step 3 as built"). **Switch to `MESSAGES` and the renderers.** Remove the `.replace()` patches and the HTML inside sentences. Add `data-finding` and the `BENCHMARK VERDICT` log line. The corpus (apart from the new log line) and the snapshots stay identical. If a change in spacing can't be avoided, it is its own commit with the diff read.
 4. **Tests:** `expected(run)`, the verdict rules, the rendering rules, the `CONFLICTS` test, and known faults by code. Then delete the corpus. Phase 5 (generated scenarios, metamorphic relations) builds on these.
 5. **Fixes, one commit per fault.** Each is a change to `decide()`, a constant or `SUPPRESSES`, plus its template:
    - F1: `RESULTS_UNUSABLE`
