@@ -456,7 +456,7 @@ class MyRunnable(Runnable):
             ("Load generator", {"python": "Python (asyncio)", "vegeta": "vegeta", "ab": "Apache Bench"}.get(generator, generator)),
             ("Load generator host", "%s (%s CPU cores)" % (platform.node(), os.cpu_count())),
             ("Load generator usage (main run)", self._generator_usage_text(
-                py_result or (dict(ab_gen, generator='ab') if ab_gen else None))),
+                py_result or (dict(ab_gen, generator='ab') if ab_gen else None), decision['findings'])),
             ("Connections", self._connections_text(keep_alive, decision['findings'])),
             ("SSL certificate", None if not is_https else (
                 "not checked by Apache Bench (ab never verifies it)" if generator == 'ab' else
@@ -608,7 +608,7 @@ class MyRunnable(Runnable):
         return "; ".join(parts)
 
     @staticmethod
-    def _generator_usage_text(r):
+    def _generator_usage_text(r, findings):
         """How busy the load generator was during the main run (shown in the test conditions)."""
         import os
         if not r or r.get('generator_cpu_pct') is None:
@@ -617,7 +617,8 @@ class MyRunnable(Runnable):
         text = "CPU %.0f%% %s" % (r['generator_cpu_pct'], unit)
         if r.get('loop_lag_p99_ms') is not None:
             text += "; event-loop lag p99 %.1f ms" % r['loop_lag_p99_ms']
-        return text + (" (saturated, see warning)" if r.get('generator_bound') else " (not a limiting factor)")
+        saturated = any(f["code"] in ("MAIN_GENERATOR_BOUND", "AB_GENERATOR_BOUND") for f in findings)
+        return text + (" (saturated, see warning)" if saturated else " (not a limiting factor)")
 
     def _python_report_html(self, r, call_desc, findings=None):
         import base64
