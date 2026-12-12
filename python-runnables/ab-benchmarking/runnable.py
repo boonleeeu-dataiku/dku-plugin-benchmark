@@ -440,13 +440,13 @@ class MyRunnable(Runnable):
         decision = bv.decide(ev)
         inconclusive = decision['kind'] == 'inconclusive'
         if inconclusive:
-            logger.info(br.inconclusive_summary_text(decision['numbers']['delays']))
+            logger.info(br.inconclusive_summary_text(decision))
         inferred = decision['numbers']['inferred']
         if inferred:
             logger.info(self._inference_summary_text(inferred, ev['main_cpu_in_window']))
         summary_html = ""
         if inconclusive:
-            summary_html = br.inconclusive_summary_html(decision['numbers']['delays'])
+            summary_html = br.inconclusive_summary_html(decision)
         elif cap:
             ctx = ev['ctx']
             summary_html = br.capacity_summary_html(cap, inferred, ctx)
