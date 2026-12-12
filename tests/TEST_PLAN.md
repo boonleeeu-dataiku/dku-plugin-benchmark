@@ -1,18 +1,19 @@
 # Test plan
 
-Status on 2026-12-12: **phases 1 to 3 done. Phase 4: prep and Layer C spike done; refactor steps 1 to 4 not started. Phases 5 to 9 not started.**
+Status on 2026-12-12: **phases 1 to 3 done. Phase 4: prep, Layer C spike and refactor step 1 done; steps 2 to 4 not started. Phases 5 to 9 not started.**
 
 ## Pick up here
 
-**State.** Plugin 0.7.50, no plugin change since commit `4341b56`. CI green: 490 tests and 13 expected failures on Python 3.9 and 3.11. Everything is committed and pushed.
+**State.** Plugin 0.7.50; the only plugin changes since tag `v0.7.50-pre-refactor` are step 1's, which change no report output. 496 tests pass and 13 expected failures on Python 3.9 and 3.11. Everything is committed and pushed.
 
 **Done in phase 4 so far:**
 
 - **Findings list checked.** Every claim in `benchmark_report.py` and `runnable.py` maps to a code in [dev/report-verdict.md](../dev/report-verdict.md#3-findings) (mapping in "Where each code comes from"). Three places show one code twice ("What the check found" there): decide them at step 1.
 - **Refactor corpus recorded**: see [Refactor corpus](#refactor-corpus-phase-4).
 - **Layer C spike: reliable**, so phase 6 builds the Kubernetes part. It also found suspected fault F14. See [Layer C](#layer-c-phase-6).
+- **Step 1 of the verdict refactor.** `python-lib/benchmark_verdict.py` has the named thresholds, `evidence()`, `decide()` and `SUPPRESSES`. `_capacity_lines`, `_tail_lines`, `single_run_lines` and `inconclusive_summary_*` render `decide()`'s findings. Each commit left the corpus identical and the snapshots unchanged; `tests/test_verdict.py` adds 6 tests. What steps 2 and 3 must keep (one finding per code, `where` as a list, the `SUPPRESSES` rows) is in [dev/report-verdict.md](../dev/report-verdict.md#step-1-as-built-2026-12-12).
 
-**Next: step 1 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work).** Add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`, reproducing today's decisions, faults included. Then steps 2 and 3, one commit per moved function. After each commit, `python tests/refactor_corpus.py compare` says identical and the full tests pass with the snapshots unchanged. The design, with one open question at its end, is in that file: read it first.
+**Next: step 2 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work).** Move the notes in `benchmark_report.py` to findings, then the inline notes in `runnable.py`, one function per commit. Moving `ramp_failures_html`, `_utilization_html`'s ramp warning and the ab block in `run()` adds the `ramp` and `main` places to `QUEUE_FULL`, `GENERATOR_NEAR_SATURATION`, `RAMP_STEP_FAILED` and `MAIN_FAILURES`, and takes the last three out of the `CONNECTION_DELAYS` row. After each commit, `python tests/refactor_corpus.py compare` says identical and the full tests pass with the snapshots unchanged. Keep using the corpus recorded before step 1: never record it again after a plugin change.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
