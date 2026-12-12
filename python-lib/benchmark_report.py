@@ -183,6 +183,24 @@ MESSAGES = {
                          "concurrency will not raise throughput.{stop}",
     "NO_SLOWDOWN": "No slowdown was seen up to {at}, so the real limit may be higher.{stop}",
     "TEXT.ramp_stop_reason": " The ramp stopped because {reason}.",
+    "TEXT.target_label": "p{percentile} response time of {ms}",
+    "TARGET_UNAVAILABLE": "Latency target ({label}): not available for this load generator.",
+    "TARGET_NONE": "**Latency target ({label}): not met at any tested concurrency**, not even with one request at a time.",
+    "TARGET_BEST_LEVEL": "**Latency target ({label}): best tested level is {at}, about {rps} requests/s** (p{percentile} "
+                         "{value} there).",
+    "TARGET_BEST_LEVEL.exceeded": " The target was exceeded from {at} upward.",
+    "TARGET_ALL": " The target was met at every tested level, so latency did not limit the result.",
+    "IDLE_LATENCY": "One request on its own typically (median) takes about {ms}.",
+    "MAIN_FAILURES.ab_non_2xx": "**{failed} requests in the main run failed or returned an HTTP error** ({non_2xx} "
+                                "non-2xx). Apache Bench does not say which status codes; throughput and latency of that "
+                                "run include them.",
+    "ERRATIC_PAST_PEAK": "Throughput past the peak was not monotonic (a slow step was followed by a faster one), so do not "
+                         "size from results above the peak. If the same dip shows up in repeated runs it is real node "
+                         "behaviour (for example connection or queue limits), not noise; testing levels between the peak "
+                         "and the dip would locate the knee.",
+    "GENERATOR_NEAR_SATURATION": "The load generator itself was close to saturation in some steps, so those results may "
+                                 "understate what the node can do.",
+    "RAMP_STEP_FAILED": "Some requests failed during the ramp, so it stopped early. See the failed column below.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -628,60 +646,41 @@ def _render_capacity(f):
 
 
 def _target_label(d):
-    return "p%d response time of %s" % (d["percentile"], _ms(d["ms"]))
-
-
-def _target_best_text(d):
-    b = d["best"]
-    return ("<b>Latency target (%s): best tested level is %d concurrent requests, about %s requests/s</b> (p%d %s there)."
-            % (_target_label(d), b["concurrency"], _rps(b["rps"]), d["percentile"], _ms(b["value"])))
+    return _m("TEXT.target_label", percentile="%d" % d["percentile"], ms=_ms(d["ms"]))
 
 
 def _render_tail(f):
     """The lines of one finding of the capacity summary's tail."""
     d = f["data"]
     code, sev = f["code"], f["severity"]
+
+    def best():
+        b = d["best"]
+        return _m("TARGET_BEST_LEVEL", label=_target_label(d), at=_concurrent("%d" % b["concurrency"]),
+                  rps=_rps(b["rps"]), percentile="%d" % d["percentile"], value=_ms(b["value"]))
+
     if code in ("OPEN_LOOP_RATE", "REPEATS_SPREAD"):
         if "repeat" in d:
             return [repeat_line(d["repeat"], f, trim=True)]
         return [open_loop_line(d["open_loop"], d["peak_rps"], f)]
-    if code == "TARGET_UNAVAILABLE":
-        return [(sev, "Latency target (%s): not available for this load generator." % _target_label(d))]
-    if code == "TARGET_NONE":
-        return [(sev, "<b>Latency target (%s): not met at any tested concurrency</b>, not even with one request at a time."
-                 % _target_label(d))]
-    if code == "TARGET_ALL":
-        return [(sev, _target_best_text(d) + " The target was met at every tested level, so latency did not limit the "
-                                             "result.")]
-    if code == "TARGET_BEST_LEVEL":
-        text = _target_best_text(d)
+    if code in ("TARGET_UNAVAILABLE", "TARGET_NONE"):
+        msgs = [_m(code, label=_target_label(d))]
+    elif code == "TARGET_ALL":
+        msgs = [best(), _m(code)]
+    elif code == "TARGET_BEST_LEVEL":
+        msgs = [best()]
         if d["first_exceeding"]:
-            text += " The target was exceeded from %d concurrent requests upward." % d["first_exceeding"]
-        return [(sev, text)]
-    if code == "IDLE_LATENCY":
+            msgs.append(_m("TARGET_BEST_LEVEL.exceeded", at=_concurrent("%d" % d["first_exceeding"])))
+    elif code == "IDLE_LATENCY":
         idle = d["idle"]
-        return [(sev, "One request on its own typically (median) takes about %s." % (
-            _pms(idle, "p50") if idle.get("p50") is not None else _ms(idle.get("latency_ms"))))]
-    if code == "MAIN_FAILURES":   # variant ab_non_2xx
-        return [(sev, "<b>%d requests in the main run failed or returned an HTTP error</b> (%d non-2xx). Apache Bench does "
-                      "not say which status codes; throughput and latency of that run include them."
-                 % (d["failed"], d["non_2xx"]))]
-    if code == "ERRATIC_PAST_PEAK":
-        return [(sev, "Throughput past the peak was not monotonic (a slow step was followed by a faster one), so do not "
-                      "size from results above the peak. If the same dip shows up in repeated runs it is real node "
-                      "behaviour (for example connection or queue limits), not noise; testing levels between the peak and "
-                      "the dip would locate the knee.")]
-    if code == "GENERATOR_NEAR_SATURATION":
-        return [(sev, "The load generator itself was close to saturation in some steps, so those results may understate "
-                      "what the node can do.")]
-    if code == "RAMP_STEP_FAILED":
-        return [(sev, "Some requests failed during the ramp, so it stopped early. See the failed column below.")]
-    raise ValueError("no summary line for finding %s" % code)
-
-
-def _tail_lines(findings):
-    """Latency target, single-request time and warnings (shown for every outcome)."""
-    return [line for f in findings for line in _render_tail(f)]
+        msgs = [_m(code, ms=_pms(idle, "p50") if idle.get("p50") is not None else _ms(idle.get("latency_ms")))]
+    elif code == "MAIN_FAILURES":   # variant ab_non_2xx
+        msgs = [_m("MAIN_FAILURES.ab_non_2xx", failed="%d" % d["failed"], non_2xx="%d" % d["non_2xx"])]
+    elif code in ("ERRATIC_PAST_PEAK", "GENERATOR_NEAR_SATURATION", "RAMP_STEP_FAILED"):
+        msgs = [_m(code)]
+    else:
+        raise ValueError("no summary line for finding %s" % code)
+    return [Line(sev, code, *msgs)]
 
 
 def capacity_summary_html(cap, inf=None, ctx=None, findings=None):
