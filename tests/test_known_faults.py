@@ -1,5 +1,5 @@
 """One expected failure per fault still in the plugin (TEST_PLAN.md). When a fault is fixed its test starts passing,
-which strict xfail reports as a failure: remove the marker and the rule from report_rules.KNOWN_FAULT_RULES."""
+which strict xfail reports as a failure: remove the row and its entry in report_rules.KNOWN_FAULTS."""
 import pytest
 
 pytest.importorskip("pandas")
@@ -38,7 +38,7 @@ FAULTS = [
 
 
 def test_every_ignored_rule_has_a_fault():
-    assert sorted(set(report_rules.KNOWN_FAULT_RULES)) == sorted({rule for _, rule, _, _ in FAULTS})
+    assert sorted({(f, rule) for f, rule, _ in report_rules.KNOWN_FAULTS}) == sorted((f, rule) for f, rule, _, _ in FAULTS)
 
 
 @pytest.mark.parametrize("rule,case", [
@@ -47,4 +47,4 @@ def test_every_ignored_rule_has_a_fault():
 def test_fault(macro, rule, case):
     cfg, server = case
     for seed in range(4):   # CPU faults depend on when the readings land
-        assert [p for p in report_rules.check(macro(cfg, server, seed)) if p.startswith(rule)] == []
+        assert [p for p in report_rules.check(macro(cfg, server, seed)) if p.rule == rule] == []
