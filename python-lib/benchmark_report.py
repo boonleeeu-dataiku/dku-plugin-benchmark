@@ -131,6 +131,58 @@ MESSAGES = {
     "TEXT.range": "{low} to {high}",
     "TEXT.concurrent_request": "{n} concurrent request",
     "TEXT.concurrent_requests": "{n} concurrent requests",
+    "GENERATOR_LIMITED": "**This result is limited by the load generator, not the node.** With {at} the node answered at "
+                         "least {rps} requests/s (response {pcts}) while the generator was close to saturation, so the "
+                         "node's true capacity is higher. Run the test from a stronger machine, or use vegeta.",
+    "STALLED_STEPS": "**Some ramp steps stalled, so no peak, recommendation or safe ceiling is given.** At {levels}, "
+                     "throughput collapsed ({rates}) while the node's CPU was only {cpus}, so the node was not busy: the "
+                     "requests were not reaching it (connection setup, the network or the load generator) or the service "
+                     "has a limit that is not CPU. This is not node overload. Repeat the ramp, or run it again with Reuse "
+                     "connections, before trusting this ramp.",
+    "STALLED_STEPS.highest": "**Highest throughput in the usable steps: about {rps} requests/s** with {at} (typical "
+                             "response {pcts}). That is not the node's peak: the ramp did not reach it.",
+    "STALLED_STEPS.cpu": " Node CPU there: about {avg}% on average, peak {peak}%.",
+    "PEAK": "**Peak throughput: about {rps} requests/s**, reached with {at} (typical response {pcts}).",
+    "FAILED_PEAK": "**The highest throughput had failed requests.** {rps} requests/s at {at} had {failed} failed requests, "
+                   "so that level is not used for the peak or the recommendation (see the failed column).",
+    "RECOMMENDED.below_peak": "**Recommended concurrency: {c}.** It is the lowest level that reaches {share} of the peak "
+                              "throughput ({rps} requests/s there, response {pcts}); going higher adds latency for little "
+                              "gain.",
+    "RECOMMENDED": "**Recommended concurrency: {c}.** It is the lowest level that reaches {share} of the peak throughput; "
+                   "{tail}.",
+    "RECOMMENDED.degraded": "throughput fell at higher concurrency, see the safe ceiling below",
+    "RECOMMENDED.flat": "going higher only adds waiting",
+    "RECOMMENDED.highest_tested": "it is the highest level tested, so higher levels were not tried",
+    "CPU_UNSETTLED": "**No reliable API node CPU figure for {at}.** The ramp steps are shorter than the time one Kubernetes "
+                     "reading averages (about 15 s), so its reading includes lighter load from before the step. Set **Ramp "
+                     "step duration** to 60 s to measure it.",
+    "CPU_AT_RECOMMENDED": "API node CPU at {at} (measured): about **{avg}%** on average, peak {peak}%.",
+    "LOW_HEADROOM": "**Little CPU headroom at the recommended level.** The node is already using most of its CPU there, so "
+                    "more capacity needs more CPU cores or a faster CPU, not more concurrency.",
+    "POD_AT_CPU_LIMIT": "**The pod is at its CPU limit** (about {avg}% of it at {at}). Kubernetes enforces a CPU limit by "
+                        "pausing the container's threads for the rest of each 100 ms period once its quota is used "
+                        "(throttling), which adds delays of up to about 100 ms to some requests: expect a group of slow "
+                        "requests at p90 and above. Raise the pod's CPU limit, or keep concurrency lower. To confirm, read "
+                        "`nr_throttled` and `throttled_usec` in `/sys/fs/cgroup/cpu.stat` inside the pod during the run.",
+    "NODE_NOT_LIMIT": "**The node was not the limit.** At the peak ({at}) the node used only about {avg}% of its CPU, so "
+                      "the peak reflects something else: connection setup, a load balancer or the network, the load "
+                      "generator, or a request queue in the service. It is not the node's CPU capacity.{advice}",
+    "NODE_NOT_LIMIT.keep_alive": " With Kubernetes, run again with **Reuse connections** to measure the pod itself.",
+    "SAFE_CEILING": "**Safe ceiling (tested): {safe}.** At {c} concurrent, throughput fell to about {rps} requests/s "
+                    "({drop}% below the peak) and response time rose to {pcts}. Keep real traffic {keep}.",
+    "SAFE_CEILING.at_or_below": "at or below {at}",
+    "SAFE_CEILING.below": "below {at}",
+    "TEXT.less_than": "less than {n}",
+    "CPU_HIGH_DURING_COLLAPSE": "**The node's CPU stayed high while throughput collapsed.** At {at} the CPU averaged "
+                                "{avg}%, yet each request cost about {cost} ms of CPU against {peak_cost} ms at {peak_c} "
+                                "concurrent. That points to overload overhead on the node, not just requests waiting in "
+                                "line.",
+    "FLATTENED": "**Throughput flattened** at about {rps} requests/s: more than {knee} only adds waiting. No collapse was "
+                 "seen up to {highest}.",
+    "NODE_AT_CPU_LIMIT": "The node's CPU was already at about {avg}% at {at}, so the node is at its CPU limit: more "
+                         "concurrency will not raise throughput.{stop}",
+    "NO_SLOWDOWN": "No slowdown was seen up to {at}, so the real limit may be higher.{stop}",
+    "TEXT.ramp_stop_reason": " The ramp stopped because {reason}.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -488,21 +540,16 @@ def reference_only_open_html():
 def _stalled_lines(f):
     """STALLED_STEPS: ramp steps stalled (throughput collapsed while the node was not busy), so there is no peak or
     recommendation, because the steps that would define them say nothing about the node."""
-    d = f["data"]
+    d, code = f["data"], f["code"]
     peak = d["highest"]
-    lines = [(f["severity"], "<b>Some ramp steps stalled, so no peak, recommendation or safe ceiling is given.</b> At %s, "
-                             "throughput collapsed (%s) while the node's CPU was only %s, so the node was not busy: the "
-                             "requests were not reaching it (connection setup, the network or the load generator) or the "
-                             "service has a limit that is not CPU. This is not node overload. Repeat the ramp, or run it "
-                             "again with Reuse connections, before trusting this ramp." % (
-                                 ", ".join("%d concurrent requests" % st["concurrency"] for st in d["stalled"]),
-                                 ", ".join("%s requests/s" % _rps(st["rps"]) for st in d["stalled"]),
-                                 ", ".join("%.0f%%" % st["cpu"] for st in d["stalled"])))]
-    text = ("<b>Highest throughput in the usable steps: about %s requests/s</b> with %d concurrent requests (typical response "
-            "%s). That is not the node's peak: the ramp did not reach it." % (_rps(peak["rps"]), peak["concurrency"], _pcts(peak)))
+    lines = [Line(f["severity"], code, _m(
+        code, levels=", ".join(render_text(_concurrent("%d" % st["concurrency"])) for st in d["stalled"]),
+        rates=", ".join("%s requests/s" % _rps(st["rps"]) for st in d["stalled"]),
+        cpus=", ".join("%.0f%%" % st["cpu"] for st in d["stalled"])))]
+    msgs = [_m("STALLED_STEPS.highest", rps=_rps(peak["rps"]), at=_concurrent("%d" % peak["concurrency"]), pcts=_pcts(peak))]
     if d["cpu"]:
-        text += " Node CPU there: about %.0f%% on average, peak %.0f%%." % (d["cpu"]["avg"], d["cpu"]["peak"])
-    lines.append(("info", text))
+        msgs.append(_m("STALLED_STEPS.cpu", avg="%.0f" % d["cpu"]["avg"], peak="%.0f" % d["cpu"]["peak"]))
+    lines.append(Line("info", code, *msgs))
     return lines
 
 
@@ -520,91 +567,63 @@ def _capacity_lines(findings):
 
 
 def _ramp_stop_reason(d):
-    return " The ramp stopped because %s." % d["ramp_stop_text"] if d["ramp_stop_text"] else ""
+    return _m("TEXT.ramp_stop_reason", reason=d["ramp_stop_text"]) if d["ramp_stop_text"] else ""
 
 
 def _render_capacity(f):
     """The lines of one finding of the capacity summary."""
     d = f["data"]
     code, sev = f["code"], f["severity"]
+
+    def line(key=code, **fields):
+        return [Line(sev, code, _m(key, **fields))]
+
+    def at(level):
+        return _concurrent("%d" % level)
+
     if code == "GENERATOR_LIMITED":
         peak = d["peak"]
-        return [(sev, "<b>This result is limited by the load generator, not the node.</b> With %d concurrent requests the "
-                      "node answered at least %s requests/s (response %s) while the generator was close to saturation, so "
-                      "the node's true capacity is higher. Run the test from a stronger machine, or use vegeta."
-                 % (peak["concurrency"], _rps(peak["rps"]), _pcts(peak)))]
+        return line(at=at(peak["concurrency"]), rps=_rps(peak["rps"]), pcts=_pcts(peak))
     if code == "STALLED_STEPS":
         return _stalled_lines(f)
     if code == "PEAK":
         peak = d["peak"]
-        return [(sev, "<b>Peak throughput: about %s requests/s</b>, reached with %d concurrent requests (typical response "
-                      "%s)." % (_rps(peak["rps"]), peak["concurrency"], _pcts(peak)))]
+        return line(rps=_rps(peak["rps"]), at=at(peak["concurrency"]), pcts=_pcts(peak))
     if code == "FAILED_PEAK":
         fp = d["level"]
-        return [(sev, "<b>The highest throughput had failed requests.</b> %s requests/s at %d concurrent requests had %d "
-                      "failed requests, so that level is not used for the peak or the recommendation (see the failed "
-                      "column)." % (_rps(fp["rps"]), fp["concurrency"], d["failed"]))]
+        return line(rps=_rps(fp["rps"]), at=at(fp["concurrency"]), failed="%d" % d["failed"])
     if code == "RECOMMENDED":
         rec = d["recommended"]
+        c, share = "%d" % rec["concurrency"], _pct_text(RECOMMEND_FRACTION)
         if d["variant"] == "below_peak":
-            return [(sev, "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches %s of the peak "
-                          "throughput (%s requests/s there, response %s); going higher adds latency for little gain."
-                     % (rec["concurrency"], _pct_text(RECOMMEND_FRACTION), _rps(rec["rps"]), _pcts(rec)))]
-        tail = {"degraded": "throughput fell at higher concurrency, see the safe ceiling below",
-                "flat": "going higher only adds waiting",
-                "highest_tested": "it is the highest level tested, so higher levels were not tried"}[d["variant"]]
-        return [(sev, "<b>Recommended concurrency: %d.</b> It is the lowest level that reaches %s of the peak throughput; "
-                      "%s." % (rec["concurrency"], _pct_text(RECOMMEND_FRACTION), tail))]
+            return line("RECOMMENDED.below_peak", c=c, share=share, rps=_rps(rec["rps"]), pcts=_pcts(rec))
+        return line(c=c, share=share, tail=_m("RECOMMENDED." + d["variant"]))
     if code == "CPU_UNSETTLED":
-        return [(sev, "<b>No reliable API node CPU figure for %d concurrent requests.</b> The ramp steps are shorter than "
-                      "the time one Kubernetes reading averages (about 15 s), so its reading includes lighter load from "
-                      "before the step. Set <b>Ramp step duration</b> to 60 s to measure it." % d["concurrency"])]
+        return line(at=at(d["concurrency"]))
     if code == "CPU_AT_RECOMMENDED":
-        return [(sev, "API node CPU at %d concurrent requests (measured): about <b>%.0f%%</b> on average, peak %.0f%%."
-                 % (d["concurrency"], d["avg"], d["peak"]))]
+        return line(at=at(d["concurrency"]), avg="%.0f" % d["avg"], peak="%.0f" % d["peak"])
     if code == "LOW_HEADROOM":
-        return [(sev, "<b>Little CPU headroom at the recommended level.</b> The node is already using most of its CPU "
-                      "there, so more capacity needs more CPU cores or a faster CPU, not more concurrency.")]
+        return line()
     if code == "POD_AT_CPU_LIMIT":
-        return [(sev, "<b>The pod is at its CPU limit</b> (about %.0f%% of it at %s concurrent requests). Kubernetes "
-                      "enforces a CPU limit by pausing the container's threads for the rest of each 100 ms period once its "
-                      "quota is used (throttling), which adds delays of up to about 100 ms to some requests: expect a group "
-                      "of slow requests at p90 and above. Raise the pod's CPU limit, or keep concurrency lower. To confirm, "
-                      "read <code>nr_throttled</code> and <code>throttled_usec</code> in "
-                      "<code>/sys/fs/cgroup/cpu.stat</code> inside the pod during the run."
-                 % (d["avg"], ", ".join(str(c) for c in d["levels"])))]
+        return line(avg="%.0f" % d["avg"], at=_concurrent(", ".join(str(c) for c in d["levels"])))
     if code == "NODE_NOT_LIMIT":
-        return [(sev, "<b>The node was not the limit.</b> At the peak (%d concurrent requests) the node used only about "
-                      "%.0f%% of its CPU, so the peak reflects something else: connection setup, a load balancer or the "
-                      "network, the load generator, or a request queue in the service. It is not the node's CPU "
-                      "capacity.%s" % (d["concurrency"], d["avg"],
-                                       " With Kubernetes, run again with <b>Reuse connections</b> to measure the pod "
-                                       "itself." if d["advise_keep_alive"] else ""))]
+        return line(at=at(d["concurrency"]), avg="%.0f" % d["avg"],
+                    advice=_m("NODE_NOT_LIMIT.keep_alive") if d["advise_keep_alive"] else "")
     if code == "SAFE_CEILING":
         deg, safe = d["degraded"], d["safe"]
-        return [(sev, "<b>Safe ceiling (tested): %s concurrent requests.</b> At %d concurrent, throughput fell to about %s "
-                      "requests/s (%.0f%% below the peak) and response time rose to %s. Keep real traffic %s." % (
-                          safe if safe else "less than %d" % deg["concurrency"],
-                          deg["concurrency"], _rps(deg["rps"]), d["drop_pct"], _pcts(deg),
-                          ("at or below %d concurrent requests" % safe) if safe
-                          else ("below %d concurrent requests" % deg["concurrency"])))]
+        return line(safe=_concurrent(safe if safe else render_text(_m("TEXT.less_than", n="%d" % deg["concurrency"]))),
+                    c="%d" % deg["concurrency"], rps=_rps(deg["rps"]), drop="%.0f" % d["drop_pct"], pcts=_pcts(deg),
+                    keep=_m("SAFE_CEILING.at_or_below", at=at(safe)) if safe
+                    else _m("SAFE_CEILING.below", at=at(deg["concurrency"])))
     if code == "CPU_HIGH_DURING_COLLAPSE":
-        return [(sev, "<b>The node's CPU stayed high while throughput collapsed.</b> At %d concurrent requests the CPU "
-                      "averaged %.0f%%, yet each request cost about %.1f ms of CPU against %.1f ms at %d concurrent. That "
-                      "points to overload overhead on the node, not just requests waiting in line."
-                 % (d["concurrency"], d["avg"], d["cpu_ms_per_request"], d["peak_cpu_ms_per_request"],
-                    d["peak_concurrency"]))]
+        return line(at=at(d["concurrency"]), avg="%.0f" % d["avg"], cost="%.1f" % d["cpu_ms_per_request"],
+                    peak_cost="%.1f" % d["peak_cpu_ms_per_request"], peak_c="%d" % d["peak_concurrency"])
     if code == "FLATTENED":
-        return [(sev, "<b>Throughput flattened</b> at about %s requests/s: more than %d concurrent requests only adds "
-                      "waiting. No collapse was seen up to %d concurrent requests."
-                 % (_rps(d["rps"]), d["knee"], d["highest_tested"]))]
+        return line(rps=_rps(d["rps"]), knee=at(d["knee"]), highest=at(d["highest_tested"]))
     if code == "NODE_AT_CPU_LIMIT":
-        return [(sev, "The node's CPU was already at about %.0f%% at %d concurrent requests, so the node is at its CPU "
-                      "limit: more concurrency will not raise throughput.%s"
-                 % (d["avg"], d["concurrency"], _ramp_stop_reason(d)))]
+        return line(avg="%.0f" % d["avg"], at=at(d["concurrency"]), stop=_ramp_stop_reason(d))
     if code == "NO_SLOWDOWN":
-        return [(sev, "No slowdown was seen up to %d concurrent requests, so the real limit may be higher.%s"
-                 % (d["highest_tested"], _ramp_stop_reason(d)))]
+        return line(at=at(d["highest_tested"]), stop=_ramp_stop_reason(d))
     return _render_tail(f)
 
 
