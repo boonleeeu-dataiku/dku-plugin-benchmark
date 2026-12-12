@@ -285,6 +285,74 @@ def ab_warnings_html(findings):
     return html
 
 
+def utilization_notes_html(findings):
+    """The notes under the utilization table."""
+    shown = _shown(findings, "main")
+    notes = []
+    if "FEW_SAMPLES" in shown:
+        notes.append("Some rows rest on fewer than 3 samples, so average and peak are not meaningful (a Kubernetes "
+                     "sample appears only about every 15 s). Use a longer run.")
+    d = shown.get("CPU_SCALE")
+    if d:
+        notes.append("CPU is a share of the pod's CPU limit (or request): 100%% = %g core%s."
+                     % (d["cores"], "" if d["cores"] == 1 else "s")
+                     if d["variant"] == "limit" else
+                     "The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
+                     "not a share of a limit.")
+    d = shown.get("START_READINGS_LEFT_OUT")
+    if d:
+        notes.append("Average and peak leave out %s of the run: each reading averages usage over "
+                     "metrics-server's window (about 15 s), so one near the start also covers %s."
+                     % ("the first reading" if d["skipped"] == 1 else "the first %d readings" % d["skipped"],
+                        "the end of the ramp" if d["ramp"] else "idle time before the load"))
+    d = shown.get("EARLY_READINGS_KEPT")
+    if d:
+        early, readings, ramp = d["early"], d["readings"], d["ramp"]
+        notes.append("<b>%d of the %d reading%s per pod cover%s time before the main run began</b> (%s), and "
+                     "%s kept because too few readings would remain without %s. So the average %s; the peak is "
+                     "the better figure. A main run of at least 60 s avoids this." % (
+                         early, readings, "" if readings == 1 else "s", "s" if early == 1 else "",
+                         "the end of the ramp" if ramp else "idle time",
+                         "is" if early == 1 else "are", "it" if early == 1 else "them",
+                         "may not reflect the main run" if ramp else "is understated"))
+    if "READINGS_IN_WINDOW" in shown:
+        notes.append("Each reading averages pod usage over about the previous 15 s (metrics-server's window); "
+                     "all those used here were taken at least that long after the main run began.")
+    d = shown.get("PAUSES_LEFT_OUT")
+    if d:
+        left_out = []
+        if d["variant"] in ("first_second", "both"):
+            left_out.append("the first second of the run (its reading mostly shows the time before it)")
+        if d["variant"] in ("between_repeats", "both"):
+            left_out.append("the idle pauses between the repeated runs")
+        notes.append("Average, peak and Samples leave out %s." % " and ".join(left_out))
+    return "".join("<p><i>%s</i></p>" % n for n in notes)
+
+
+def ramp_stopped_html(findings):
+    """Under the ramp table: why the ramp stopped."""
+    d = _shown(findings, "ramp").get("RAMP_STOPPED")
+    if not d:
+        return ""
+    return "<p>Ramp stopped at concurrency %d because %s.%s</p>" % (
+        d["concurrency"], d["reason"],
+        " Steps marked stalled were not counted towards the knee." if d["stalled_not_counted"] else "")
+
+
+def ramp_generator_warning_html(findings):
+    """Under the ramp table: the load generator was close to saturation in some steps."""
+    if "GENERATOR_NEAR_SATURATION" not in _shown(findings, "ramp"):
+        return ""
+    return ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see the load generator "
+            "CPU column), so those results may reflect the generator, not the node.</p>")
+
+
+def collector_warnings_html(findings):
+    """What the node collectors reported, as it came."""
+    d = _shown(findings, "warnings").get("COLLECTOR_WARNINGS")
+    return "<h3>Collector warnings</h3><pre>" + "\n".join(d["errors"]) + "</pre>" if d else ""
+
+
 def section_html(title, body):
     """One labelled block of the report (ramp, main run, node usage over time). Empty body: nothing is drawn."""
     if not body:

@@ -415,7 +415,8 @@ class MyRunnable(Runnable):
             concurrency=concurrency, target_rate=target_rate, repeat=repeat, target_ms=target_ms, target_pct=target_pct,
             retrans=retrans, main_rps=main_rps, has_collectors=bool(collectors),
             collector_errors=[e for col in collectors for e in col.errors], by_requests=by_requests, main_p50=main_p50,
-            main_gen_cpu=main_gen_cpu, new_conn=new_conn, ab_gen=ab_gen)
+            main_gen_cpu=main_gen_cpu, new_conn=new_conn, ab_gen=ab_gen,
+            collector_cores=next((col.cores for col in collectors if getattr(col, 'cores', None)), None))
         pauses, pause_lag = ev['pauses'], ev['pause_lag']
         # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
         open_loop, main_c = ev['open_loop'], ev['main_c']
@@ -702,14 +703,21 @@ class MyRunnable(Runnable):
         import base64
         import pandas as pd
         import matplotlib.pyplot as plt
+        import benchmark_report as br
         import benchmark_verdict as bv
 
         html = ""
         cut_t0 = cut_t1 = None   # where the whole-test CPU/memory chart starts and ends in html
         errors = [e for col in collectors for e in col.errors]
         samples = [s for col in collectors for s in col.samples]
+        # the notes written below, from the verdict (or made here, for a caller without one)
+        own = findings
+        if own is None:
+            own = bv.utilization_findings(
+                self.config.get('collector'), samples, errors,
+                next((col.cores for col in collectors if getattr(col, 'cores', None)), None), ab_start, ab_end, pauses,
+                pause_lag_s, ramp, ramp_stop, cap)
         if collectors and not errors and not samples:
-            import benchmark_report as br
             html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests, main_p50, main_gen_cpu,
                                                 0, new_conn, ramp, findings)
         if samples:
@@ -718,16 +726,12 @@ class MyRunnable(Runnable):
             window, readings = df.iloc[table['kept']], table['readings']
             in_run = readings >= bv.MIN_RUN_READINGS   # one reading averages a window longer than a short run: not usable
             if not in_run:
-                import benchmark_report as br
                 html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests,
                                                     main_p50, main_gen_cpu, readings, new_conn, ramp, findings)
             if in_run:
                 kube = self.config.get('collector') == 'kubernetes'
-                skipped = 0
                 if kube:   # leave out readings whose window began before the run, if enough readings remain
-                    steady = window[window.t >= ab_start + bc.K8S_METRICS_WINDOW_S]
-                    if len(steady) < len(window) and int(steady.groupby('node').size().max() or 0) >= 2:
-                        skipped, window = len(window) - len(steady), steady
+                    window = df.iloc[bv.steady_readings(samples, table['kept'], ab_start)[0]]
                 summary = window.groupby('node').agg(avg_cpu=('cpu_pct', 'mean'), peak_cpu=('cpu_pct', 'max'),
                                                      avg_mem_mb=('mem_used_mb', 'mean'), peak_mem_mb=('mem_used_mb', 'max'),
                                                      samples=('t', 'count')).round(1)
@@ -735,42 +739,7 @@ class MyRunnable(Runnable):
                 summary.index.name = "Pod" if kube else "Host"
                 html += "<h3>API node utilization during the main run (measured: %s)</h3>" % self.config.get('collector')
                 html += summary.to_html()
-                notes = []
-                if int(summary["Samples"].min()) < 3:
-                    notes.append("Some rows rest on fewer than 3 samples, so average and peak are not meaningful (a Kubernetes "
-                                 "sample appears only about every 15 s). Use a longer run.")
-                if kube:
-                    cores_k = next((col.cores for col in collectors if getattr(col, 'cores', None)), None)
-                    notes.append("CPU is a share of the pod's CPU limit (or request): 100%% = %g core%s." % (cores_k, "" if cores_k == 1 else "s")
-                                 if cores_k else
-                                 "The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
-                                 "not a share of a limit.")
-                    if skipped:
-                        notes.append("Average and peak leave out %s of the run: each reading averages usage over "
-                                     "metrics-server's window (about 15 s), so one near the start also covers %s."
-                                     % ("the first reading" if skipped == 1 else "the first %d readings" % skipped,
-                                        "the end of the ramp" if ramp else "idle time before the load"))
-                    elif int((window.t < ab_start + bc.K8S_METRICS_WINDOW_S).sum()):
-                        early = int(window[window.t < ab_start + bc.K8S_METRICS_WINDOW_S].groupby('node').size().max())
-                        notes.append("<b>%d of the %d reading%s per pod cover%s time before the main run began</b> (%s), and "
-                                     "%s kept because too few readings would remain without %s. So the average %s; the peak is "
-                                     "the better figure. A main run of at least 60 s avoids this." % (
-                                         early, readings, "" if readings == 1 else "s", "s" if early == 1 else "",
-                                         "the end of the ramp" if ramp else "idle time",
-                                         "is" if early == 1 else "are", "it" if early == 1 else "them",
-                                         "may not reflect the main run" if ramp else "is understated"))
-                    else:   # no reading's window reaches back before the run
-                        notes.append("Each reading averages pod usage over about the previous 15 s (metrics-server's window); "
-                                     "all those used here were taken at least that long after the main run began.")
-                left_out = []
-                if any(start < ab_start for start, _ in pauses):
-                    left_out.append("the first second of the run (its reading mostly shows the time before it)")
-                if any(start >= ab_start for start, _ in pauses):
-                    left_out.append("the idle pauses between the repeated runs")
-                if left_out:
-                    notes.append("Average, peak and Samples leave out %s." % " and ".join(left_out))
-                for n in notes:
-                    html += "<p><i>%s</i></p>" % n
+                html += br.utilization_notes_html(own)
             if in_run or ramp:   # a chart with no reading in the run (and no ramp steps) would be empty
                 cut_t0 = len(html)
                 fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(8, 6))
@@ -812,7 +781,6 @@ class MyRunnable(Runnable):
 
         cut_r0 = len(html)
         if ramp:
-            import benchmark_report as br
             t = (cap or {}).get('target')
             chart = br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
             if chart:
@@ -824,13 +792,8 @@ class MyRunnable(Runnable):
                 html += br.ramp_cpu_lag_note_html(ramp, ramp_step_seconds(self.config), findings=findings)
                 html += br.ramp_no_cpu_note_html([st['concurrency'] for st in ramp if st.get('node_cpu_avg') is None],
                                                  ramp_step_seconds(self.config), findings)
-            if ramp_stop:
-                html += "<p>Ramp stopped at concurrency %d because %s.%s</p>" % (
-                    ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop],
-                    " Steps marked stalled were not counted towards the knee." if cap and any(st.get('stalled') for st in ramp) else "")
-            if any(step.get('gen_bound') for step in ramp):
-                html += ("<p><b>Warning:</b> the load generator was near saturation in some ramp steps (see the load generator "
-                         "CPU column), so those results may reflect the generator, not the node.</p>")
+            html += br.ramp_stopped_html(own)
+            html += br.ramp_generator_warning_html(own)
             if samples:   # measured CPU replaces the timing-based estimate, which can contradict it
                 if self.config.get('collector') == 'ssh':
                     html += br.measured_cpu_details_html(ramp, cores)
@@ -838,8 +801,7 @@ class MyRunnable(Runnable):
                 html += br.cpu_details_html(inferred, cores, main_c, findings)
 
         cut_r1 = len(html)
-        if errors:
-            html += "<h3>Collector warnings</h3><pre>" + "\n".join(errors) + "</pre>"
+        html += br.collector_warnings_html(own)
         if cut_t0 is None:
             cut_t0 = cut_t1 = cut_r0
         if not parts:

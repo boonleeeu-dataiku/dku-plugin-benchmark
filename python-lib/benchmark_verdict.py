@@ -40,14 +40,15 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
              step_seconds=None, cores=None, pod_cpu_limit=False, keep_alive=False, generator="python", py_result=None,
              ab_text=None, concurrency=None, target_rate=None, repeat=None, target_ms=None, target_pct=95, retrans=None,
              main_rps=None, has_collectors=False, collector_errors=(), by_requests=True, main_p50=None, main_gen_cpu=None,
-             new_conn=False, ab_gen=None):
+             new_conn=False, ab_gen=None, collector_cores=None):
     """Everything the verdict is decided from, in one dict.
 
     samples: every collector reading of the run; ab_start/ab_end: the main run on the readings' clock; pauses: the idle
     gaps between repeated main runs. py_result: the worst main run of the Python or vegeta generator; ab_text: Apache
     Bench's output (one of the two); ab_gen: the CPU Apache Bench itself used. The other arguments are what run() measured or was set to.
 
-    has_collectors, collector_errors: whether node collectors ran, and what they reported. by_requests, main_p50,
+    has_collectors, collector_errors: whether node collectors ran, and what they reported; collector_cores: the cores a
+    collector detected (cores also falls back to the number entered in the form). by_requests, main_p50,
     main_gen_cpu, new_conn: what the advice on a too-short run is worked out from.
 
     This is the log's and the summary's reading selection. The utilization table makes its own (table_readings; F9,
@@ -116,7 +117,7 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "main": main, "py_result": py_result if use_python else None, "ab_main": ab_main, "ab_gen": ab_gen,
         "ab_keep_alive": bc.parse_ab_keepalive(ab_text) if ab_main is not None and keep_alive else None, "main_stats": main_stats, "main_rps": main_rps, "retrans": retrans,
         "has_samples": bool(samples), "samples": samples, "has_collectors": has_collectors,
-        "collector_errors": list(collector_errors), "ab_start": ab_start, "ab_end": ab_end,
+        "collector_errors": list(collector_errors), "collector_cores": collector_cores, "ab_start": ab_start, "ab_end": ab_end,
         "by_requests": by_requests, "main_p50": main_p50, "main_gen_cpu": main_gen_cpu, "new_conn": new_conn,
         # node CPU readings of the main run: the pauses left out (and how long after each), the readings kept
         "pauses": pauses, "pause_lag": pause_lag, "main_samples": main_samples, "main_cpu": main_cpu,
@@ -142,7 +143,7 @@ CAPACITY_TAIL_CODES = ("OPEN_LOOP_RATE", "REPEATS_SPREAD", "TARGET_UNAVAILABLE",
                        "TARGET_BEST_LEVEL", "IDLE_LATENCY", "MAIN_FAILURES", "ERRATIC_PAST_PEAK",
                        "GENERATOR_NEAR_SATURATION", "RAMP_STEP_FAILED")
 # Of those, the ones a report section shows as well: kept when the run is inconclusive
-SECTION_KEPT_CODES = ("MAIN_FAILURES", "RAMP_STEP_FAILED",)
+SECTION_KEPT_CODES = ("GENERATOR_NEAR_SATURATION", "MAIN_FAILURES", "RAMP_STEP_FAILED",)
 
 # Precedence, in order: each finding present removes the codes listed with it (one that was removed itself removes
 # nothing). The removed findings go to the verdict's `suppressed`, each with the code that removed it.
@@ -372,6 +373,16 @@ def _per_node(samples, kept):
     return Counter(samples[i]["node"] for i in kept).values()
 
 
+def steady_readings(samples, kept, ab_start):
+    """Kubernetes: leave out the readings whose window began before the run, if enough readings remain.
+    Returns (kept, how many were left out)."""
+    steady = [i for i in kept if samples[i]["t"] >= ab_start + bc.K8S_METRICS_WINDOW_S]
+    # default nan, not 0: with no reading left, int() raises as the pandas code did (a run of 60 s or more has some)
+    if len(steady) < len(kept) and int(max(_per_node(samples, steady), default=float("nan")) or 0) >= MIN_RUN_READINGS:
+        return steady, len(kept) - len(steady)
+    return kept, 0
+
+
 def requests_for_run(rps, seconds):
     """Requests to send to keep the run going for `seconds` at an estimated rps, rounded up."""
     n = rps * seconds
@@ -562,6 +573,52 @@ def ab_findings(ab_main, keep_alive_counts=None, ab_gen=None):
     return out
 
 
+def table_findings(samples, table, ab_start, pauses, kube, cores, with_ramp):
+    """The notes under the utilization table. table: table_readings(), with enough readings to show it; cores: the pod's
+    CPU limit or request a collector detected."""
+    kept, skipped = steady_readings(samples, table["kept"], ab_start) if kube else (table["kept"], 0)
+    out = []
+    if min(_per_node(samples, kept)) < FEW_SAMPLES:
+        out.append(_finding("FEW_SAMPLES", "warn", "main"))
+    if kube:
+        out.append(_finding("CPU_SCALE", "info", "main", variant="limit" if cores else "no_limit", cores=cores))
+        early = [i for i in kept if samples[i]["t"] < ab_start + bc.K8S_METRICS_WINDOW_S]
+        if skipped:
+            out.append(_finding("START_READINGS_LEFT_OUT", "info", "main", skipped=skipped, ramp=with_ramp))
+        elif early:
+            out.append(_finding("EARLY_READINGS_KEPT", "warn", "main", early=max(_per_node(samples, early)),
+                                readings=table["readings"], ramp=with_ramp))
+        else:   # no reading's window reaches back before the run
+            out.append(_finding("READINGS_IN_WINDOW", "info", "main"))
+    first_second = any(start < ab_start for start, _ in pauses)
+    between = any(start >= ab_start for start, _ in pauses)
+    if first_second or between:
+        variant = "both" if first_second and between else "first_second" if first_second else "between_repeats"
+        out.append(_finding("PAUSES_LEFT_OUT", "info", "main", variant=variant))
+    return out
+
+
+def utilization_findings(collector, samples, errors, cores, ab_start, ab_end, pauses=(), pause_lag_s=0.0, ramp=(),
+                         ramp_stop=None, cap=None):
+    """The notes runnable._utilization_html writes itself: under the utilization table, under the ramp table, and the
+    collectors' own warnings. cores: detected by a collector; cap: None for an inconclusive run."""
+    out = []
+    if samples:
+        table = table_readings(samples, ab_start, ab_end, pauses, pause_lag_s)
+        if table["readings"] >= MIN_RUN_READINGS:
+            out += table_findings(samples, table, ab_start, pauses, collector == "kubernetes", cores, bool(ramp))
+    if ramp:
+        if ramp_stop:
+            out.append(_finding("RAMP_STOPPED", "info", "ramp", concurrency=ramp[-1]["concurrency"],
+                                reason=bc.RAMP_STOP_TEXT[ramp_stop],
+                                stalled_not_counted=bool(cap and any(st.get("stalled") for st in ramp))))
+        if any(step.get("gen_bound") for step in ramp):
+            out.append(_finding("GENERATOR_NEAR_SATURATION", "warn", "ramp"))
+    if errors:
+        out.append(_finding("COLLECTOR_WARNINGS", "warn", "warnings", errors=list(errors)))
+    return out
+
+
 def section_findings(ev, kind, inferred):
     """What the report's sections claim, for a run of this kind."""
     out = []
@@ -581,6 +638,9 @@ def section_findings(ev, kind, inferred):
         out += no_utilization_findings(ev["collector"], ev["ab_end"] - ev["ab_start"], ev["main_rps"], ev["main_c"],
                                        ev["by_requests"], ev["main_p50"], ev["main_gen_cpu"], readings, ev["new_conn"],
                                        ev["ramp"])
+    out += utilization_findings(ev["collector"], samples, ev["collector_errors"], ev["collector_cores"], ev["ab_start"],
+                                ev["ab_end"], ev["pauses"], ev["pause_lag"], ev["ramp"], ev["ramp_stop"],
+                                None if kind == "inconclusive" else ev["cap"])
     if ev["ramp"]:
         out += ramp_failure_findings(ev["ramp"])
         if ev["collector"] == "kubernetes":
