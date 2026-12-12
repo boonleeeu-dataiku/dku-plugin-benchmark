@@ -287,6 +287,14 @@ MESSAGES = {
                             "check, run `ss -s` on the generator host during or just after a run: a `timewait` count close "
                             "to the number of requests sent means the generator holds the ports; a low count means the "
                             "server closes first. Tick **Reuse connections (keep-alive)** to avoid the risk.",
+    "RAMP_CPU_LAG": "Each Kubernetes CPU reading averages pod usage over the previous 15 s or so.",
+    "RAMP_CPU_LAG.settled": " The figures use only readings taken at least that long after their step began.",
+    "RAMP_CPU_LAG.lagging": " Figures marked **lagging** have no reading taken that long after their step began, so they "
+                            "include the load before it: do not read them as the CPU at that concurrency. The other figures "
+                            "use only readings from within their own step.",
+    "RAMP_CPU_LAG.few": " Fewer than {min} readings in the {steps} at concurrency {levels}, so treat {them} as "
+                        "approximate{longer}.",
+    "RAMP_CPU_LAG.longer": "; a **Ramp step duration** of {s} s gives more",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -895,22 +903,13 @@ def ramp_cpu_lag_note_html(ramp, step_seconds=None, min_readings=3, findings=Non
     d = _shown(findings, "ramp").get("RAMP_CPU_LAG")
     if not d:
         return ""
-    text = "<p><i>Each Kubernetes CPU reading averages pod usage over the previous 15 s or so."
-    if d["variant"] == "settled":
-        text += " The figures use only readings taken at least that long after their step began."
-    else:
-        text += (" Figures marked <b>lagging</b> have no reading taken that long after their step began, so they include "
-                 "the load before it: do not read them as the CPU at that concurrency. The other figures use only readings "
-                 "from within their own step.")
+    msgs = [_m("RAMP_CPU_LAG"), _m("RAMP_CPU_LAG." + d["variant"])]
     few = d["few"]
     if few:
-        text += " Fewer than %d readings in the step%s at concurrency %s, so treat %s as approximate" % (
-            d["min_readings"], "" if len(few) == 1 else "s", ", ".join(str(c) for c in few),
-            "it" if len(few) == 1 else "them")
-        if d["longer_step_s"]:
-            text += "; a <b>Ramp step duration</b> of %d s gives more" % d["longer_step_s"]
-        text += "."
-    return text + "</i></p>"
+        msgs.append(_m("RAMP_CPU_LAG.few", min="%d" % d["min_readings"], steps=_plural(len(few), "step", "steps"),
+                       levels=", ".join(str(c) for c in few), them=_plural(len(few), "it", "them"),
+                       longer=_m("RAMP_CPU_LAG.longer", s="%d" % d["longer_step_s"]) if d["longer_step_s"] else ""))
+    return "<p%s><i>%s</i></p>" % (_attr("RAMP_CPU_LAG"), render_html(*msgs))
 
 
 def ramp_failures_html(ramp, findings=None):
