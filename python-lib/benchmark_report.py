@@ -50,14 +50,83 @@ def _strip_tags(text):
     return re.sub(r"<[^>]+>", "", text).replace("&amp;", "&")
 
 
+def _plain(line):
+    """The log form of a summary line; lines not yet in the catalogue have their tags stripped."""
+    return line.plain if isinstance(line, Line) else _strip_tags(line[1])
+
+
+# ---------------------------------------------------------------------------
+# Wording: the catalogue and its renderers
+# ---------------------------------------------------------------------------
+
+# One template per finding, with named {fields}: no conditions and no HTML (**bold** and `code` are marked). A key is a
+# finding code, or CODE.part where the code has more than one sentence or variant; TEXT.* makes no claim of its own.
+MESSAGES = {
+}   # end of MESSAGES
+
+_BOLD = re.compile(r"\*\*(.+?)\*\*")
+_CODE = re.compile(r"`(.+?)`")
+# As html.escape, except that '&' stays: how error names have always appeared in the log
+_LOG_ESCAPES = str.maketrans({"<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;"})
+
+
+class _Data(str):
+    """A field holding text from the node or the load generator: escaped when rendered."""
+
+
+class _Msg:
+    def __init__(self, key, fields):
+        self.key, self.fields = key, fields
+
+
+def _m(key, **fields):
+    """A template of MESSAGES with its fields, ready to render. A field may itself be an _m()."""
+    return _Msg(key, fields)
+
+
+def _render(msg, mark, data):
+    fields = {k: _render(v, mark, data) if isinstance(v, _Msg) else data(v) if isinstance(v, _Data) else v
+              for k, v in msg.fields.items()}
+    return mark(MESSAGES[msg.key]).format(**fields)
+
+
+def render_html(*msgs):
+    """The sentences for the report."""
+    def mark(template):
+        return _CODE.sub(r"<code>\1</code>", _BOLD.sub(r"<b>\1</b>", template))
+    return "".join(_render(m, mark, escape) for m in msgs)
+
+
+def render_text(*msgs):
+    """The same sentences for the macro log, without markup."""
+    def mark(template):
+        return _CODE.sub(r"\1", _BOLD.sub(r"\1", template))
+    return "".join(_render(m, mark, lambda s: s.translate(_LOG_ESCAPES)) for m in msgs)
+
+
+class Line(tuple):
+    """(kind, html) of one summary line, with the finding it says (code; None for descriptive text) and the same
+    sentence for the log (plain)."""
+
+    def __new__(cls, kind, code, *msgs):
+        self = tuple.__new__(cls, (kind, render_html(*msgs)))
+        self.code, self.plain = code, render_text(*msgs)
+        return self
+
+
+def _attr(code):
+    """The attribute naming the finding an element shows (DSS ignores it; tests read it instead of the wording)."""
+    return ' data-finding="%s"' % code if code else ""
+
+
 _KIND_COLORS = {"ok": GREEN, "warn": VERMILLION, "info": GREY}
 
 
-def _summary_box(title, lines, foot=""):
+def _summary_box(title, lines, foot="", foot_code=None):
     """The boxed list of (kind, text) lines shown at the top of the report."""
-    items = "".join('<li style="margin:6px 0;border-left:4px solid %s;padding-left:8px;list-style:none">%s</li>'
-                    % (_KIND_COLORS[k], t) for k, t in lines)
-    foot = ('<p style="font-size:90%%;margin:8px 0 2px 0;opacity:.8">%s</p>' % foot) if foot else ""
+    items = "".join('<li%s style="margin:6px 0;border-left:4px solid %s;padding-left:8px;list-style:none">%s</li>'
+                    % (_attr(getattr(line, "code", None)), _KIND_COLORS[line[0]], line[1]) for line in lines)
+    foot = ('<p%s style="font-size:90%%;margin:8px 0 2px 0;opacity:.8">%s</p>' % (_attr(foot_code), foot)) if foot else ""
     return ('<div style="border:2px solid %s;border-radius:8px;padding:10px 16px;margin:8px 0">'
             '<h2 style="margin:4px 0 8px 0">%s</h2><ul style="padding-left:0;margin:0">%s</ul>%s</div>'
             % (BLUE, title, items, foot))
@@ -396,8 +465,8 @@ def capacity_lines(cap, inf=None, ctx=None, findings=None):
     findings: the verdict's (benchmark_verdict.decide); made from cap, inf and ctx when not given."""
     if findings is None:
         findings = bv.apply_suppresses(bv.capacity_findings(cap, inf, ctx))[0]
-    return [(k, t.replace("1 concurrent requests", "1 concurrent request"))
-            for k, t in _capacity_lines(_summary_findings(findings))]
+    return [line if isinstance(line, Line) else (line[0], line[1].replace("1 concurrent requests", "1 concurrent request"))
+            for line in _capacity_lines(_summary_findings(findings))]
 
 
 def _capacity_lines(findings):
@@ -561,7 +630,7 @@ def capacity_summary_html(cap, inf=None, ctx=None, findings=None):
 
 def capacity_summary_text(cap, inf=None, ctx=None, findings=None):
     """The same summary as plain text for the macro log."""
-    return "CAPACITY SUMMARY:\n" + "\n".join("- " + _strip_tags(t) for _, t in capacity_lines(cap, inf, ctx, findings))
+    return "CAPACITY SUMMARY:\n" + "\n".join("- " + _plain(line) for line in capacity_lines(cap, inf, ctx, findings))
 
 
 def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None,
@@ -628,7 +697,7 @@ def single_run_summary_html(lines):
 
 
 def single_run_summary_text(lines):
-    return "RUN SUMMARY (no ramp):\n" + "\n".join("- " + _strip_tags(t) for _, t in lines)
+    return "RUN SUMMARY (no ramp):\n" + "\n".join("- " + _plain(line) for line in lines)
 
 
 UTIL_REFRESH_TEXT = {"kubernetes": "metrics-server refreshes pod usage only about every 15 s",
