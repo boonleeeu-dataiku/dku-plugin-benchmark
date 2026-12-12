@@ -8,6 +8,7 @@ import re
 from html import escape
 
 from benchmark_collectors import COLLAPSE_FRACTION, RECOMMEND_FRACTION
+from benchmark_verdict import EPHEMERAL_PORTS, GEN_USABLE_FRACTION, NEW_CONN_BUDGET, UTIL_MIN_RUN_S  # noqa: F401
 
 # Okabe-Ito colour-blind-safe palette
 BLUE, GREEN, ORANGE, VERMILLION, GREY = "#0072B2", "#009E73", "#E69F00", "#D55E00", "#6b7280"
@@ -464,12 +465,8 @@ def single_run_summary_text(lines):
     return "RUN SUMMARY (no ramp):\n" + "\n".join("- " + _strip_tags(t) for _, t in lines)
 
 
-UTIL_MIN_RUN_S = {"kubernetes": 60, "ssh": 30}   # long enough for several collector readings inside the run
 UTIL_REFRESH_TEXT = {"kubernetes": "metrics-server refreshes pod usage only about every 15 s",
                      "ssh": "the SSH collector samples every 5 s"}
-
-
-GEN_USABLE_FRACTION = 0.8   # a single-core generator is treated as saturated above this share of the core
 
 
 def requests_for_run(rps, seconds):
@@ -494,10 +491,6 @@ def estimate_rps(rps, used_c, c, p50_ms=None, gen_cpu_pct=None):
         if est > cap:
             return max(cap, rps), True
     return est, False
-
-
-EPHEMERAL_PORTS = 28000          # default Linux range (32768-60999)
-NEW_CONN_BUDGET = 25000          # new connections a generator host can open in about 60 s (ports stay in TIME_WAIT for ~60 s)
 
 
 def _ramp_estimate(ramp, rps, concurrency, c):
