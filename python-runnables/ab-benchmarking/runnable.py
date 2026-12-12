@@ -449,8 +449,8 @@ class MyRunnable(Runnable):
             summary_html = br.inconclusive_summary_html(decision)
         elif cap:
             ctx = ev['ctx']
-            summary_html = br.capacity_summary_html(cap, inferred, ctx)
-            logger.info(br.capacity_summary_text(cap, inferred, ctx))
+            summary_html = br.capacity_summary_html(cap, inferred, ctx, decision['findings'])
+            logger.info(br.capacity_summary_text(cap, inferred, ctx, decision['findings']))
         else:
             lines = br.single_run_lines(ev['main'], target_ms, target_pct, concurrency, bool(target_rate), target_rate,
                                         repeat, ev['node_cpu'])

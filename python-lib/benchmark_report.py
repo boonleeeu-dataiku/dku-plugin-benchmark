@@ -71,25 +71,27 @@ def _pcts(step):
 # Capacity summary (top of the report)
 # ---------------------------------------------------------------------------
 
-def open_loop_line(ol, peak_rps=None):
-    """One summary line for an open-loop main run (fixed rate). ol: dict(rate, rps, p95, p99, failed, total, errors)."""
+def open_loop_line(ol, peak_rps=None, finding=None):
+    """One summary line for an open-loop main run (fixed rate). ol: dict(rate, rps, p95, p99, failed, total, errors).
+    finding: its OPEN_LOOP_RATE finding (made from ol when not given)."""
+    f = finding or bv.open_loop_finding(ol, peak_rps)
     total, failed = ol.get("total") or 0, ol.get("failed") or 0
     served = (ol.get("rps") or 0) * (total - failed) / total if total else None
     text = "<b>Open-loop test at %s requests/s:</b> " % ol.get("rate")
-    if failed:
+    if f["data"]["variant"] != "ok":
         errs = ol.get("errors") or {}
         kinds = " (%s)" % _error_kinds(errs) if errs else ""
         text += ("<b>%.1f%% of requests failed</b>%s, and the node served about %s requests/s. p95 %s, p99 %s. "
                  "The node could not sustain this rate without rejecting requests"
                  % (100.0 * failed / total, kinds, _rps(served), _ms(ol.get("p95")), _ms(ol.get("p99"))))
-        if peak_rps and float(ol.get("rate") or 0) < peak_rps:
+        if f["data"]["variant"] == "rejected_below_closed_loop_peak":
             text += ", although it is below the closed-loop peak. Plan real traffic below this rate."
         else:
             text += "."
-        return ("warn", text)
+        return (f["severity"], text)
     text += ("no failures in this run; p95 %s, p99 %s. This is one run: stalls on a node can be intermittent, so repeat "
              "the run to confirm the rate is sustainable." % (_ms(ol.get("p95")), _ms(ol.get("p99"))))
-    return ("ok", text)
+    return (f["severity"], text)
 
 
 def run_stats(r):
@@ -103,9 +105,12 @@ def _fail_pct(run):
     return 100.0 * run["failed"] / run["total"] if run.get("total") else 0.0
 
 
-def repeat_line(rep):
+def repeat_line(rep, finding=None):
     """One summary line for a main run repeated several times. rep: dict(runs=[run_stats...], run_s, rate, concurrency).
-    Open loop (rate set) answers 'is this rate sustainable?'; closed loop reports the spread."""
+    Open loop (rate set) answers 'is this rate sustainable?'; closed loop reports the spread. finding: its
+    OPEN_LOOP_RATE or REPEATS_SPREAD finding (made from rep when not given)."""
+    f = finding or bv.repeat_finding(rep)
+    variant = f["data"]["variant"]
     runs = rep["runs"]
     n = len(runs)
     bad = [r for r in runs if r["failed"]]
@@ -120,22 +125,24 @@ def repeat_line(rep):
     shown = ["%.1f%%" % v for v in (min(pcts), max(pcts))] if pcts else []
     # compare as printed, so two rates that round alike do not read as "1.1% to 1.1%"
     spread = (shown[0] if shown[0] == shown[1] else " to ".join(shown)) if shown else ""
-    if rep.get("rate"):
+    if f["code"] == "OPEN_LOOP_RATE":
         head = "<b>Open-loop test at %s requests/s, %d runs of %s s:</b> " % (rep["rate"], n, rep.get("run_s"))
-        if not bad:
-            return ("ok", head + "all %d runs had no failures. Worst p95 %s, worst p99 %s. This rate looks sustainable."
-                    % (n, _ms(worst_p95), _ms(worst_p99)))
-        who = "<b>every run rejected requests</b>" if len(bad) == n else "<b>%d of %d runs rejected requests</b>" % (len(bad), n)
-        verdict = ("This rate is not sustainable" if len(bad) == n else "This rate is not reliably sustainable")
-        return ("warn", head + "%s%s, with %s of requests failing. Worst p99 %s. %s; plan real traffic below it."
+        if variant == "repeats_ok":
+            return (f["severity"], head + "all %d runs had no failures. Worst p95 %s, worst p99 %s. This rate looks "
+                                          "sustainable." % (n, _ms(worst_p95), _ms(worst_p99)))
+        every = variant == "repeats_all_rejected"
+        who = "<b>every run rejected requests</b>" if every else "<b>%d of %d runs rejected requests</b>" % (len(bad), n)
+        verdict = ("This rate is not sustainable" if every else "This rate is not reliably sustainable")
+        return (f["severity"], head + "%s%s, with %s of requests failing. Worst p99 %s. %s; plan real traffic below it."
                 % (who, kinds, spread, _ms(worst_p99), verdict))
     rates = [r["rps"] for r in runs if r.get("rps")]
     head = "<b>Main run at %s concurrent requests, %d runs of %s s:</b> " % (rep.get("concurrency"), n, rep.get("run_s"))
     text = head + "throughput %s to %s requests/s, worst p95 %s." % (
         _rps(min(rates)) if rates else "n/a", _rps(max(rates)) if rates else "n/a", _ms(worst_p95))
-    if bad:
-        return ("warn", text + " <b>%d of %d runs had failed requests</b>%s (%s of requests)." % (len(bad), n, kinds, spread))
-    return ("ok", text + " No failures in any run.")
+    if variant == "failures":
+        return (f["severity"], text + " <b>%d of %d runs had failed requests</b>%s (%s of requests)."
+                % (len(bad), n, kinds, spread))
+    return (f["severity"], text + " No failures in any run.")
 
 
 def repeat_table_html(runs, rate=None, concurrency=None):
@@ -261,14 +268,18 @@ def _stalled_lines(cap, ctx):
     return lines
 
 
-def capacity_lines(cap, inf=None, ctx=None):
-    """List of (kind, text) lines in plain language; kind in ok/warn/info. Shared by the HTML box and the log."""
+def capacity_lines(cap, inf=None, ctx=None, findings=None):
+    """List of (kind, text) lines in plain language; kind in ok/warn/info. Shared by the HTML box and the log.
+    findings: the verdict's (benchmark_verdict.decide); made from cap, inf and ctx when not given."""
+    if findings is None:
+        findings = bv.apply_suppresses(bv.capacity_findings(cap, inf, ctx))[0]
     return [(k, t.replace("1 concurrent requests", "1 concurrent request"))
-            for k, t in _capacity_lines(cap, inf, ctx)]
+            for k, t in _capacity_lines(cap, inf, ctx, _summary_findings(findings))]
 
 
-def _capacity_lines(cap, inf=None, ctx=None):
+def _capacity_lines(cap, inf=None, ctx=None, findings=()):
     ctx = ctx or {}
+    tail_findings = [f for f in findings if f["code"] in bv.CAPACITY_TAIL_CODES]
     peak, rec = cap["peak"], cap["recommended"]
     lines = []
     if ctx.get("generator_limited"):
@@ -278,9 +289,9 @@ def _capacity_lines(cap, inf=None, ctx=None):
                               "requests the node answered at least %s requests/s (response %s) while the generator was "
                               "close to saturation, so the node's true capacity is higher. Run the test from a stronger "
                               "machine, or use vegeta." % (peak["concurrency"], _rps(peak["rps"]), _pcts(peak))))
-        return lines + _tail_lines(cap, inf, ctx)
+        return lines + _tail_lines(tail_findings)
     if ctx.get("stalled"):
-        return _stalled_lines(cap, ctx) + _tail_lines(cap, inf, ctx)
+        return _stalled_lines(cap, ctx) + _tail_lines(tail_findings)
     lines.append(("ok", "<b>Peak throughput: about %s requests/s</b>, reached with %d concurrent requests "
                         "(typical response %s)." % (_rps(peak["rps"]), peak["concurrency"], _pcts(peak))))
     fp = cap.get("failed_peak")
@@ -367,71 +378,78 @@ def _capacity_lines(cap, inf=None, ctx=None):
         else:
             lines.append(("info", "No slowdown was seen up to %d concurrent requests, so the real limit may be higher.%s"
                           % (cap["highest_tested"], " The ramp stopped because %s." % reason if reason else "")))
-    return lines + _tail_lines(cap, inf, ctx)
+    return lines + _tail_lines(tail_findings)
 
 
-def _tail_lines(cap, inf, ctx):
+def _target_label(d):
+    return "p%d response time of %s" % (d["percentile"], _ms(d["ms"]))
+
+
+def _target_best_text(d):
+    b = d["best"]
+    return ("<b>Latency target (%s): best tested level is %d concurrent requests, about %s requests/s</b> (p%d %s there)."
+            % (_target_label(d), b["concurrency"], _rps(b["rps"]), d["percentile"], _ms(b["value"])))
+
+
+def _render_tail(f):
+    """The lines of one finding of the capacity summary's tail."""
+    d = f["data"]
+    code, sev = f["code"], f["severity"]
+    if code in ("OPEN_LOOP_RATE", "REPEATS_SPREAD"):
+        if "repeat" in d:
+            return [repeat_line(d["repeat"], f)]
+        return [open_loop_line(d["open_loop"], d["peak_rps"], f)]
+    if code == "TARGET_UNAVAILABLE":
+        return [(sev, "Latency target (%s): not available for this load generator." % _target_label(d))]
+    if code == "TARGET_NONE":
+        return [(sev, "<b>Latency target (%s): not met at any tested concurrency</b>, not even with one request at a time."
+                 % _target_label(d))]
+    if code == "TARGET_ALL":
+        return [(sev, _target_best_text(d) + " The target was met at every tested level, so latency did not limit the "
+                                             "result.")]
+    if code == "TARGET_BEST_LEVEL":
+        text = _target_best_text(d)
+        if d["first_exceeding"]:
+            text += " The target was exceeded from %d concurrent requests upward." % d["first_exceeding"]
+        return [(sev, text)]
+    if code == "IDLE_LATENCY":
+        idle = d["idle"]
+        return [(sev, "One request on its own typically (median) takes about %s." % (
+            _pms(idle, "p50") if idle.get("p50") is not None else _ms(idle.get("latency_ms"))))]
+    if code == "MAIN_FAILURES":   # variant ab_non_2xx
+        return [(sev, "<b>%d requests in the main run failed or returned an HTTP error</b> (%d non-2xx). Apache Bench does "
+                      "not say which status codes; throughput and latency of that run include them."
+                 % (d["failed"], d["non_2xx"]))]
+    if code == "ERRATIC_PAST_PEAK":
+        return [(sev, "Throughput past the peak was not monotonic (a slow step was followed by a faster one), so do not "
+                      "size from results above the peak. If the same dip shows up in repeated runs it is real node "
+                      "behaviour (for example connection or queue limits), not noise; testing levels between the peak and "
+                      "the dip would locate the knee.")]
+    if code == "GENERATOR_NEAR_SATURATION":
+        return [(sev, "The load generator itself was close to saturation in some steps, so those results may understate "
+                      "what the node can do.")]
+    if code == "RAMP_STEP_FAILED":
+        return [(sev, "Some requests failed during the ramp, so it stopped early. See the failed column below.")]
+    raise ValueError("no summary line for finding %s" % code)
+
+
+def _tail_lines(findings):
     """Latency target, single-request time and warnings (shown for every outcome)."""
-    rec = cap["recommended"]
-    lines = []
-    ol = ctx.get("open_loop")
-    if ctx.get("repeat"):
-        lines.append(repeat_line(ctx["repeat"]))
-    elif ol:
-        lines.append(open_loop_line(ol, (cap.get("peak") or {}).get("rps")))
-    t = cap.get("target")
-    if t:
-        label = "p%d response time of %s" % (t["percentile"], _ms(t["ms"]))
-        if t["status"] == "unavailable":
-            lines.append(("info", "Latency target (%s): not available for this load generator." % label))
-        elif t["status"] == "none":
-            lines.append(("warn", "<b>Latency target (%s): not met at any tested concurrency</b>, not even with one "
-                                  "request at a time." % label))
-        else:
-            b = t["best"]
-            text = ("<b>Latency target (%s): best tested level is %d concurrent requests, about %s requests/s</b> "
-                    "(p%d %s there)." % (label, b["concurrency"], _rps(b["rps"]), t["percentile"],
-                                         _ms(b.get("p%d" % t["percentile"]))))
-            if t["status"] == "all":
-                text += " The target was met at every tested level, so latency did not limit the result."
-            elif t["first_exceeding"]:
-                text += " The target was exceeded from %d concurrent requests upward." % t["first_exceeding"]
-            lines.append(("ok" if t["status"] == "all" or b["concurrency"] >= rec["concurrency"] else "info", text))
-    idle = cap.get("idle")
-    if idle:
-        lines.append(("info", "One request on its own typically (median) takes about %s." % (
-            _pms(idle, "p50") if idle.get("p50") is not None else _ms(idle.get("latency_ms")))))
-    me = ctx.get("main_errors")
-    if me:
-        lines.append(("warn", "<b>%d requests in the main run failed or returned an HTTP error</b> (%d non-2xx). Apache "
-                              "Bench does not say which status codes; throughput and latency of that run include them."
-                              % (me["failed"], me["non_2xx"])))
-    pk = (inf or {}).get("past_knee")
-    if pk and pk.get("erratic"):
-        lines.append(("warn", "Throughput past the peak was not monotonic (a slow step was followed by a faster one), so "
-                              "do not size from results above the peak. If the same dip shows up in repeated runs it is "
-                              "real node behaviour (for example connection or queue limits), not noise; testing levels "
-                              "between the peak and the dip would locate the knee."))
-    if ctx.get("gen_bound"):
-        lines.append(("warn", "The load generator itself was close to saturation in some steps, so those results may "
-                              "understate what the node can do."))
-    if ctx.get("failed_step"):
-        lines.append(("warn", "Some requests failed during the ramp, so it stopped early. See the failed column below."))
-    return lines
+    return [line for f in findings for line in _render_tail(f)]
 
 
-def capacity_summary_html(cap, inf=None, ctx=None):
+def capacity_summary_html(cap, inf=None, ctx=None, findings=None):
     ctx = ctx or {}
     tested = ", ".join(str(c) for c in ctx.get("tested", []))
     foot = ("Measured from the DSS host in steps of %s s at concurrency levels %s; the true peak can fall between tested "
             "levels. Response times include network time between the DSS host and the node. "
             "Concurrency = requests in flight at the same time." % (ctx.get("step_seconds", "?"), tested))
-    return _summary_box("Capacity summary", capacity_lines(cap, inf, ctx), foot)
+    return _summary_box("Capacity summary", capacity_lines(cap, inf, ctx, findings), foot)
 
 
-def capacity_summary_text(cap, inf=None, ctx=None):
+def capacity_summary_text(cap, inf=None, ctx=None, findings=None):
     """The same summary as plain text for the macro log."""
-    return "CAPACITY SUMMARY:\n" + "\n".join("- " + _strip_tags(t) for _, t in capacity_lines(cap, inf, ctx))
+    return "CAPACITY SUMMARY:\n" + "\n".join("- " + _strip_tags(t) for _, t in capacity_lines(cap, inf, ctx, findings))
 
 
 def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None,
