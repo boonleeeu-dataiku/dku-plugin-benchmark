@@ -85,6 +85,7 @@ class MyRunnable(Runnable):
         import benchmark_collectors as bc
         import benchmark_loadgen as lg
         import benchmark_report as br
+        import benchmark_verdict as bv
         import pandas as pd
         import logging
         import platform
@@ -420,81 +421,39 @@ class MyRunnable(Runnable):
                 logger.info("Generator CPU (ab): %.0f%% of one core, generator_bound=%s",
                             ab_gen['generator_cpu_pct'], ab_gen['generator_bound'])
 
-        # Node CPU readings for the main run, without those covering idle or earlier load: the pauses between repeats
-        # and, for SSH, the first reading (Kubernetes start-of-run readings are dropped separately).
-        all_samples = [x for col in collectors for x in col.samples]
-        pause_lag = SSH_READING_SPAN_S
-        if self.config.get('collector') == 'ssh':
-            pauses = bc.main_run_gaps(all_samples, ab_start, ab_end, pauses, pause_lag)
-        elif self.config.get('collector') == 'kubernetes':
-            pause_lag = K8S_READING_SPAN_S
-            pauses = bc.pauses_to_leave_out(all_samples, ab_start + bc.K8S_METRICS_WINDOW_S, ab_end, pauses, pause_lag)
-        main_samples = bc.without_pauses(all_samples, pauses, pause_lag)
-
-        # Black-box inference and capacity summary
+        # Everything the verdict is decided from, with the main run's node CPU readings selected once
         cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
+        ev = bv.evidence(
+            collector=self.config.get('collector'), samples=[x for col in collectors for x in col.samples],
+            ab_start=ab_start, ab_end=ab_end, pauses=pauses, ssh_reading_span_s=SSH_READING_SPAN_S,
+            k8s_reading_span_s=K8S_READING_SPAN_S, ramp=ramp, ramp_stop=ramp_stop, cap=cap, stalled_steps=stalled_steps,
+            node_cpu_by_c=node_cpu_by_c, step_seconds=step_s if ramp else None, cores=cores,
+            pod_cpu_limit=any(getattr(col, 'has_cpu_limit', False) for col in collectors), keep_alive=keep_alive,
+            generator=generator, py_result=py_result, ab_text=None if use_python else text_output,
+            concurrency=concurrency, target_rate=target_rate, repeat=repeat, target_ms=target_ms, target_pct=target_pct,
+            retrans=retrans, main_rps=main_rps)
+        pauses, pause_lag = ev['pauses'], ev['pause_lag']
         # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
-        open_loop = bool(target_rate)
-        main_c = None if open_loop else concurrency
+        open_loop, main_c = ev['open_loop'], ev['main_c']
         # Whole-run verdict: did a share of the requests lose seconds while the node was not busy? Then nothing in this
         # run can size the node, and the report says so instead of giving capacity figures.
-        if use_python:
-            main_stats = {'latency_ms': py_result['latency_ms'], 'p50': py_result['percentiles_ms'][50],
-                          'p99': py_result['percentiles_ms'][99]}
-        else:
-            main_stats = dict(ab_main, **bc.parse_ab_details(text_output))
-        main_cpu_readings = [x['cpu_pct'] for x in bc.readings_in_run(
-            main_samples, ab_start, ab_end,
-            bc.K8S_METRICS_WINDOW_S if self.config.get('collector') == 'kubernetes' else 0.0)[0]]
-        main_node_cpu = (sum(main_cpu_readings) / len(main_cpu_readings)) if main_cpu_readings else None
-        verdict = bc.inconclusive_verdict(ramp, main_stats, main_node_cpu, retrans)
+        verdict = bc.inconclusive_verdict(ramp, ev['main_stats'], ev['main_node_cpu'], retrans)
         if verdict:
             verdict['keep_alive'] = keep_alive
             logger.info(br.inconclusive_summary_text(verdict))
         inferred = bc.infer_utilization([st for st in ramp if not st.get('stalled')], main_rps, cores, main_c) if ramp and not verdict else None
         if inferred:
-            measured = [x['cpu_pct'] for x in main_samples if ab_start <= x['t'] <= ab_end]
-            logger.info(self._inference_summary_text(inferred, measured))
+            logger.info(self._inference_summary_text(inferred, ev['main_cpu_in_window']))
         summary_html = ""
         if verdict:
             summary_html = br.inconclusive_summary_html(verdict)
         elif cap:
-            ctx = {"tested": [st['concurrency'] for st in ramp], "step_seconds": step_s,
-                   "ramp_stop_text": bc.RAMP_STOP_TEXT.get(ramp_stop),
-                   "gen_bound": any(st.get('gen_bound') for st in ramp), "failed_step": ramp_stop == 'errors',
-                   "generator_limited": ramp_stop == 'generator_bound', "ramp_stop": ramp_stop,
-                   "collector": self.config.get('collector'), "keep_alive": keep_alive,
-                   "pod_cpu_limit": any(getattr(col, 'has_cpu_limit', False) for col in collectors)}
-            ctx["repeat"] = repeat
-            ctx["stalled"] = [{"concurrency": st['concurrency'], "rps": st['rps'], "cpu": st['node_cpu_avg']}
-                              for st in stalled_steps]
-            if not use_python and ab_main.get('failed'):
-                ctx["main_errors"] = {"failed": ab_main['failed'], "non_2xx": ab_main.get('non_2xx') or 0}
-            ctx["node_cpu_by_c"] = node_cpu_by_c
-            ctx["cores"] = cores if self.config.get('collector') == 'ssh' else None
-            if open_loop and py_result:
-                pc = py_result['percentiles_ms']
-                ctx["open_loop"] = {"rate": target_rate, "rps": py_result['rps'], "p95": pc[95], "p99": pc[99],
-                                    "failed": py_result['failed'], "total": py_result['total'],
-                                    "errors": py_result.get('errors')}
+            ctx = ev['ctx']
             summary_html = br.capacity_summary_html(cap, inferred, ctx)
             logger.info(br.capacity_summary_text(cap, inferred, ctx))
         else:
-            if use_python:
-                pc = py_result['percentiles_ms']
-                main = {"rps": py_result['rps'], "p50": pc[50], "p95": pc[95], "p99": pc[99],
-                        "failed": py_result['failed'], "total": py_result['total'],
-                        "errors": py_result.get('errors')}
-            else:
-                main = dict(bc.parse_ab_text(text_output), **bc.parse_ab_details(text_output))
-            node_cpu = None
-            skip = bc.K8S_METRICS_WINDOW_S if self.config.get('collector') == 'kubernetes' else 0.0
-            cpu = [x['cpu_pct'] for x in bc.readings_in_run(main_samples, ab_start, ab_end, skip)[0]]
-            if len(cpu) >= 2:   # one reading is not representative of a short run (same rule as the utilization table)
-                node_cpu = {"avg": sum(cpu) / len(cpu), "peak": max(cpu),
-                            "nodes": len(set(x['node'] for x in main_samples))}
-            lines = br.single_run_lines(main, target_ms, target_pct, concurrency, bool(target_rate), target_rate, repeat,
-                                        node_cpu)
+            lines = br.single_run_lines(ev['main'], target_ms, target_pct, concurrency, bool(target_rate), target_rate,
+                                        repeat, ev['node_cpu'])
             summary_html = br.single_run_summary_html(lines)
             logger.info(br.single_run_summary_text(lines))
 
