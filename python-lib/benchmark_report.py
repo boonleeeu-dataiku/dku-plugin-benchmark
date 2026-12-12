@@ -62,6 +62,32 @@ def _plain(line):
 # One template per finding, with named {fields}: no conditions and no HTML (**bold** and `code` are marked). A key is a
 # finding code, or CODE.part where the code has more than one sentence or variant; TEXT.* makes no claim of its own.
 MESSAGES = {
+    "CONNECTION_DELAYS": "**These results are not conclusive.** A share of the requests lost seconds before they were "
+                         "served ({main}{cpu}), so the throughput and response times below describe those delays, not what "
+                         "the node can handle. No peak, recommended concurrency, safe ceiling or utilization estimate is "
+                         "given.",
+    "CONNECTION_DELAYS.main": "main run: {stats}",
+    "CONNECTION_DELAYS.ramp_only": "ramp steps only",
+    "CONNECTION_DELAYS.node_cpu": "; node CPU only {cpu}%",
+    "CONNECTION_DELAYS.again": "**Run the test again**, {how}, and compare the two reports. If the delays remain, the cause "
+                               "is outside this plugin's measurements (connection setup, the network path, or a limit in "
+                               "the service).",
+    "CONNECTION_DELAYS.how.keep_alive_off": "ideally with **Reuse connections (keep-alive)** ticked or from a host closer "
+                                            "to the node",
+    "CONNECTION_DELAYS.how.keep_alive_already_on": "from a host closer to the node (Reuse connections was already on)",
+    "CONNECTION_DELAYS.steps": "Ramp steps affected: {levels} concurrent requests (marked in the ramp table).",
+    "CONNECTION_DELAYS.still_valid": "Still valid: the measured node CPU and memory (they show what the node did), and the "
+                                     "median response time of requests that were not delayed.",
+    "CONNECTION_DELAYS.foot": "The figures below are kept as evidence of what happened. Do not use them for capacity "
+                              "decisions.",
+    "CONNECTION_DELAYS.log": "RESULTS NOT CONCLUSIVE: requests lost seconds before being served (main run: {main}; ramp "
+                             "steps affected: {steps}). No capacity figures are given. Run the test again, ideally with "
+                             "Reuse connections or from a host closer to the node.",
+    "RETRANSMITS": "The load generator host retransmitted {retrans} of {sent} TCP segments ({pct}%) during the run.",
+    "QUEUE_FULL": "**The API node's own request queue filled up** (HTTP 503 \"Request queue is full\") at {levels} "
+                  "concurrent requests. That limit belongs to the service, not to the network, so it is real. The "
+                  "concurrency at which it was reached may be affected by the delays, so repeat the test before relying "
+                  "on the level.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -256,53 +282,37 @@ def inconclusive_summary_html(v, ramp=None):
     """The box that replaces the capacity summary when the run lost seconds on a share of requests. It says the results
     cannot be used and what to do; it does not diagnose. v: see _inconclusive_findings."""
     lines, still_valid = [], False
+    # Part of CONNECTION_DELAYS, shown after RETRANSMITS
+    valid = Line("info", "CONNECTION_DELAYS", _m("CONNECTION_DELAYS.still_valid"))
     for f in _inconclusive_findings(v):
-        d = f["data"]
-        if f["code"] == "CONNECTION_DELAYS":
-            lines.append((f["severity"], "<b>These results are not conclusive.</b> A share of the requests lost seconds before "
-                                         "they were served (%s%s), so the throughput and response times below describe those "
-                                         "delays, not what the node can handle. No peak, recommended concurrency, safe ceiling "
-                                         "or utilization estimate is given."
-                          % (("main run: " + _delay_text(d["main_stats"])) if d["main"] else "ramp steps only",
-                             "; node CPU only %.0f%%" % d["node_cpu"] if d["node_cpu"] is not None else "")))
-            lines.append((f["severity"], "<b>Run the test again</b>, %s, and compare the two reports. If the delays remain, the "
-                                         "cause is outside this plugin's measurements (connection setup, the network path, or a "
-                                         "limit in the service)."
-                          % ("from a host closer to the node (Reuse connections was already on)"
-                             if d["variant"] == "keep_alive_already_on" else
-                             "ideally with <b>Reuse connections (keep-alive)</b> ticked or from a host closer to the node")))
+        d, code, sev = f["data"], f["code"], f["severity"]
+        if code == "CONNECTION_DELAYS":
+            lines.append(Line(sev, code, _m(
+                "CONNECTION_DELAYS",
+                main=_m("CONNECTION_DELAYS.main", stats=_delay_text(d["main_stats"])) if d["main"]
+                else _m("CONNECTION_DELAYS.ramp_only"),
+                cpu=_m("CONNECTION_DELAYS.node_cpu", cpu="%.0f" % d["node_cpu"]) if d["node_cpu"] is not None else "")))
+            lines.append(Line(sev, code, _m("CONNECTION_DELAYS.again", how=_m("CONNECTION_DELAYS.how." + d["variant"]))))
             if d["steps"]:
-                lines.append(("info", "Ramp steps affected: %s concurrent requests (marked in the ramp table)."
-                                      % ", ".join(str(c) for c in d["steps"])))
+                lines.append(Line("info", code, _m("CONNECTION_DELAYS.steps", levels=", ".join(str(c) for c in d["steps"]))))
             still_valid = True
-        elif f["code"] == "RETRANSMITS":
-            lines.append((f["severity"], "The load generator host retransmitted %d of %d TCP segments (%.2f%%) during the run."
-                          % (d["retrans"], d["sent"], 100 * d["fraction"])))
-        elif f["code"] == "QUEUE_FULL":
+        elif code == "RETRANSMITS":
+            lines.append(Line(sev, code, _m(code, retrans="%d" % d["retrans"], sent="%d" % d["sent"],
+                                            pct="%.2f" % (100 * d["fraction"]))))
+        elif code == "QUEUE_FULL":
             if still_valid:
-                lines.append(_STILL_VALID)
+                lines.append(valid)
                 still_valid = False
-            lines.append((f["severity"], "<b>The API node's own request queue filled up</b> (HTTP 503 \"Request queue is full\") "
-                                         "at %s concurrent requests. That limit belongs to the service, not to the network, so "
-                                         "it is real. The concurrency at which it was reached may be affected by the delays, so "
-                                         "repeat the test before relying on the level." % ", ".join(str(c) for c in d["levels"])))
+            lines.append(Line(sev, code, _m(code, levels=", ".join(str(c) for c in d["levels"]))))
     if still_valid:
-        lines.append(_STILL_VALID)
-    return _summary_box("Results not conclusive", lines,
-                        "The figures below are kept as evidence of what happened. Do not use them for capacity decisions.")
-
-
-# Part of CONNECTION_DELAYS, shown after RETRANSMITS
-_STILL_VALID = ("info", "Still valid: the measured node CPU and memory (they show what the node did), and the median "
-                        "response time of requests that were not delayed.")
+        lines.append(valid)
+    return _summary_box("Results not conclusive", lines, render_html(_m("CONNECTION_DELAYS.foot")), "CONNECTION_DELAYS")
 
 
 def inconclusive_summary_text(v):
     d = next(f["data"] for f in _inconclusive_findings(v) if f["code"] == "CONNECTION_DELAYS")
-    return ("RESULTS NOT CONCLUSIVE: requests lost seconds before being served (main run: %s; ramp steps affected: %s). "
-            "No capacity figures are given. Run the test again, ideally with Reuse connections or from a host closer to the node."
-            % (_delay_text(d["main_stats"]) if d["main"] else "not affected",
-               ", ".join(str(c) for c in d["steps"]) or "none"))
+    return render_text(_m("CONNECTION_DELAYS.log", main=_delay_text(d["main_stats"]) if d["main"] else "not affected",
+                          steps=", ".join(str(c) for c in d["steps"]) or "none"))
 
 
 def ssl_tip_html(findings):
