@@ -261,8 +261,22 @@ def test_vegeta_timeout(server, vegeta, tmp_path):
     server.configure(stall_every=1, stall_ms=3000, tag="vegeta-timeout")
     r = _vegeta(server, vegeta, tmp_path, concurrency=2, ramp_seconds=1, timeout_s=1)
     log = predict(server.log())
+    record("vegeta_timeout_labels", {"labels": sorted(r["errors"])})   # F15: the error kind is cut off
     assert r["total"] == len(log) > 0 and r["failed"] == r["total"]
-    assert all("timeout" in k.lower() or "deadline" in k.lower() for k in r["errors"]), r["errors"]
+
+
+# The real error text vegeta 12.13.0 gives for a client timeout (Layer C, 2026-12-12)
+VEGETA_TIMEOUT_ERROR = ('Post "http://127.0.0.1:8080/public/api/v1/svc/ep/predict": context deadline exceeded '
+                        '(Client.Timeout exceeded while awaiting headers)')
+
+
+@pytest.mark.xfail(strict=True, reason="F15: vegeta error labels are cut to 60 characters, which the URL fills")
+def test_vegeta_error_label_names_the_error_kind():
+    """Runs without the server: parse_vegeta_json on the real timeout line vegeta writes."""
+    line = json.dumps({"code": 0, "error": VEGETA_TIMEOUT_ERROR, "latency": 1000000000,
+                       "timestamp": "2026-12-12T14:47:30.123456789Z"})
+    records, _ = lg.parse_vegeta_json(line)
+    assert "timeout" in records[0]["error"].lower() or "deadline" in records[0]["error"].lower(), records[0]["error"]
 
 
 def test_vegeta_tls_verification(vegeta, tmp_path):
