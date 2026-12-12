@@ -1,20 +1,20 @@
 # Test plan
 
-Written 2026-12-11 at plugin version 0.7.48. The remaining phases were reordered the same day, and again on 2026-12-12 (see "Why the order changed"). Status: **phases 1 to 3 done. Phase 4: corpus recorded and findings checked, refactor steps 1 to 4 not started. Phases 5 to 9 not started.**
+Written 2026-12-11 at plugin version 0.7.48. The remaining phases were reordered the same day, and again on 2026-12-12 (see "Why the order changed"). Status: **phases 1 to 3 done. Phase 4: Layer C spike done, findings checked, corpus recorded; refactor steps 1 to 4 not started. Phases 5 to 9 not started.**
 
 ## Pick up here
 
-State on 2026-12-11, at plugin 0.7.50 (commit `4341b56`): CI green, 488 tests and 13 expected failures on Python 3.9 and 3.11.
+State on 2026-12-12, at plugin 0.7.50 (no plugin change since commit `4341b56`): CI green, 490 tests and 13 expected failures on Python 3.9 and 3.11. Everything below is committed and pushed.
 
-**Phase 4, tasks 4 and 5 are done (2026-12-12), at plugin 0.7.50.** Nothing is committed yet.
+**Phase 4: the spike and tasks 4 and 5 are done (2026-12-12).**
 
 - **Findings list checked.** Every claim in `benchmark_report.py` and `runnable.py` maps to a code in [dev/report-verdict.md](../dev/report-verdict.md#3-findings): 7 codes were added, and the function-to-codes mapping is in "Where each code comes from". Three places show one code twice (see "What the check found" there): decide them at step 1.
 - **Refactor corpus recorded** with `tests/refactor_corpus.py`: 1720 cases (every scenario x generator x test mode x ramp on/off x CPU sampling phases, plus latency-target, keep-alive, repeat and open-loop options on seven scenarios), report text and macro log each, under `/tmp/refactor-corpus` (not in the repository; `/tmp` may be cleared, so record it again on the same commit if so). `python tests/refactor_corpus.py compare` re-runs everything (10 s) and ignores a `BENCHMARK VERDICT` line and the plugin version. Two runs on the current code were identical. Record on a commit with no plugin change, never after one.
-- The Layer C spike is a separate session and is not started here.
+- **Layer C spike done: reliable**, so phase 6 builds the Kubernetes part of Layer C. Results and what they mean for phase 6 are under "Layer C" ("Spike result"). It also turned up a suspected fault, F14 in the faults table.
 
 **Next: step 1 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work)**: add `benchmark_verdict.py` with `evidence()`, `decide()`, the constants and `SUPPRESSES`, reproducing today's decisions (faults included). Then steps 2 and 3, one commit per moved function. After each commit: `compare` says identical, and the full tests pass with the snapshots unchanged. Delete the corpus after step 3.
 
-All of F1 to F13 are still in 0.7.50. They are fixed in phases 7 and 8, after the new checks (phases 5 and 6) have had a chance to find more.
+All of F1 to F13 are still in 0.7.50, and F14 is suspected. They are fixed in phases 7 and 8, after the new checks (phases 5 and 6) have had a chance to find more.
 
 - Most likely to mislead a sizing decision, so fix first in phase 7: F1, F2. F8 waits for phase 6 (real vegeta).
 - The choices for F1 and F2 are agreed (see Decisions). For F2, note that 0.7.50 added measured CPU to the no-ramp summary for a single host or pod only.
@@ -63,7 +63,7 @@ Line coverage is not the target: `benchmark_report.py` was at 98% when most of t
 
 ## Open faults (all still present at 0.7.50)
 
-F1 to F9 were found while writing this plan, F10 to F13 by the tests.
+F1 to F9 were found while writing this plan, F10 to F13 by the tests, F14 by the Layer C spike.
 
 | # | Fault | How known |
 |---|---|---|
@@ -80,6 +80,7 @@ F1 to F9 were found while writing this plan, F10 to F13 by the tests.
 | F11 | After a collapse the main-run note says "an overloaded node" whenever CPU was measured, even at 40% | simulated, phase 3 |
 | F12 | A server slower than a ramp step: the summary says to tick "Run a concurrency ramp" although it ran, and shows "about 0 requests/s" | simulated, phase 3 |
 | F13 | The too-few-readings note says the reading mostly shows idle time when the ramp had just run, and for Kubernetes that a 15 s reading covers more than a 60 s run | simulated, phase 3 |
+| F14 | Kubernetes: the plugin takes every metrics-server reading to average 15 s (`K8S_METRICS_WINDOW_S`) and ignores the reading's own `window`. In `kind`, 53 of 128 windows were longer than 15 s (up to 33 s), so a reading counted as settled, or kept as inside the run, can include load from before its ramp step or before the main run | suspected: seen in the spike, not yet reproduced. Reproduce in phase 5 once the simulator's window varies (see "Spike result"); fix in phase 8 by reading `window` per reading |
 
 ## Past bugs to guard against
 
@@ -265,7 +266,7 @@ For phase 6:
 
 - The simulator's constants have the right middle but miss both tails. Widen them when calibrating, and let the simulator's window vary.
 - Do not assert on reading times or counts in `kind`. Check CPU only against settled readings; the margin for a real test server is still to be set, as the busy loop above is the steadiest load there is.
-- To check in the plugin: it takes every reading to average 15 s (`K8S_METRICS_WINDOW_S`) and ignores the `window` field. 53 of the 128 windows were longer than 15 s, so a reading counted as settled can include load from before its step.
+- To check in the plugin (now F14 in the faults table): it takes every reading to average 15 s (`K8S_METRICS_WINDOW_S`) and ignores the `window` field. 53 of the 128 windows were longer than 15 s, so a reading counted as settled can include load from before its step.
 
 Not covered by Layer C: how the report looks in DSS, the DSS API node's own queueing and threading, and environments unlike anything modelled (proxies, other metrics-server versions).
 
@@ -300,7 +301,7 @@ How it is checked:
 | 5 | On the verdict: known faults hidden per (code, scenario), not per rule; generated scenarios; metamorphic relations; one mutation-testing pass | Every rule active wherever no known fault applies; nightly sweep running and reporting to an issue; 5 nightly sweeps in a row with no new fault; new faults added to the faults table |
 | 6 | Layer C: test server, SSH container, `kind` cluster (if the spike says it is reliable), real generators, calibration | Three generators and both collectors checked against the server log in CI; simulator constants cover what `kind` showed |
 | 7 | Fix what the report concludes (F1, F2, F3, F7, F11, F12): steps 5 and 6 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work); release | Those expected failures gone |
-| 8 | Fix the rest (F4 to F6, F8 to F10, F13, and anything phases 5 and 6 found); capture block in the macro log; release | No expected failures left |
+| 8 | Fix the rest (F4 to F6, F8 to F10, F13, F14 once reproduced, and anything phases 5 and 6 found); capture block in the macro log; release | No expected failures left |
 | 9 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | A mismatch is a fault in the simulator, Layer C or the plugin: find out which, then fix it there |
 
 Until a fault is fixed, its test is `xfail(strict=True)`, so CI stays green and a fix cannot go unnoticed.
