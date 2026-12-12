@@ -251,7 +251,7 @@ The collectors do not depend on what the server is, so no DSS API node is needed
 - **Where it runs.** A separate workflow on push to `main` and nightly, so pull requests stay fast.
 - **First step: a spike.** Before building the rest, a workflow that only starts `kind` and metrics-server and reads one pod's CPU, run several times on GitHub Actions to see whether it is reliable and how long metrics-server takes to publish a first reading. It cannot be tried locally: Docker is not installed on the development machine. If it is not reliable, Kubernetes mode stays simulated and phase 9 carries that risk. Run it during phase 4, so its answer is known before phase 6 is planned in detail.
 
-**Spike result (2026-12-12): reliable, so phase 6 builds the Kubernetes part of Layer C.** 8 runs of `.github/workflows/k8s-spike.yml` (kind preinstalled on `ubuntu-24.04`, metrics-server v0.7.2, 5 minutes of polling every 2 s, about 6.5 minutes per job). The cluster, metrics-server and the pod came up in all 8. 7 runs passed; the other stopped in the spike's own poller, which could not parse a window of `369ms` (fixed in the workflow since, not rerun). 128 readings:
+**Spike result (2026-12-12): reliable, so phase 6 builds the Kubernetes part of Layer C.** 8 runs of `.github/workflows/k8s-spike.yml` (kind preinstalled on `ubuntu-24.04`, metrics-server v0.7.2, 5 minutes of polling every 2 s, about 6.5 minutes per job). The cluster, metrics-server and the pod came up in all 8. 7 runs passed; the other stopped in the spike's own poller, which could not parse a window of `369ms` (since fixed, and a ninth run with the fix passed; it is not in the figures below). 128 readings:
 
 | | Seen in `kind` | `tests/simulator.py` |
 |---|---|---|
