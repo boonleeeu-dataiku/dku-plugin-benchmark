@@ -302,6 +302,10 @@ MESSAGES = {
     "QUEUE_FULL.ramp": "**The API node rejected requests because its request queue was full.** It was receiving more "
                        "concurrent requests than it could queue, so those requests are failures of the service's capacity, "
                        "not of the network. Lower the concurrency, or add replicas or CPU.",
+    "RAMP_NO_CPU": "**No CPU reading fell inside the ramp {steps} at concurrency {levels}.** Each step lasted {step_s} s, and "
+                   "metrics-server refreshes pod usage only about every 15 s. Use a **Ramp step duration** of at least 30 s "
+                   "(60 s for about 3-4 readings per step) to get a CPU figure for every step. Throughput and latency are "
+                   "not affected.",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -949,11 +953,8 @@ def ramp_no_cpu_note_html(missing, step_s, findings=None):
     d = _shown(bv.ramp_no_cpu_findings(missing, step_s) if findings is None else findings, "ramp").get("RAMP_NO_CPU")
     if not d:
         return ""
-    return ('<p style="margin:8px 0;padding:6px 10px;border-left:4px solid %s"><b>No CPU reading fell inside the ramp step%s at '
-            'concurrency %s.</b> Each step lasted %s s, and metrics-server refreshes pod usage only about every 15 s. Use a '
-            '<b>Ramp step duration</b> of at least 30 s (60 s for about 3-4 readings per step) to get a CPU figure for every '
-            'step. Throughput and latency are not affected.</p>' % (
-                GREY, "" if len(d["levels"]) == 1 else "s", ", ".join(str(c) for c in d["levels"]), d["step_s"]))
+    return _p("RAMP_NO_CPU", _m("RAMP_NO_CPU", steps=_plural(len(d["levels"]), "step", "steps"),
+                                levels=", ".join(str(c) for c in d["levels"]), step_s=d["step_s"]), attrs=_NOTE_STYLE)
 
 
 def no_peak_note_html(repeats=1, findings=None):
