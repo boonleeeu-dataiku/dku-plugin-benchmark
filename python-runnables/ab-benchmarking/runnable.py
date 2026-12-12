@@ -457,7 +457,7 @@ class MyRunnable(Runnable):
             ("Load generator host", "%s (%s CPU cores)" % (platform.node(), os.cpu_count())),
             ("Load generator usage (main run)", self._generator_usage_text(
                 py_result or (dict(ab_gen, generator='ab') if ab_gen else None))),
-            ("Connections", self._connections_text(keep_alive, generator, text_output if generator == 'ab' else None)),
+            ("Connections", self._connections_text(keep_alive, decision['findings'])),
             ("SSL certificate", None if not is_https else (
                 "not checked by Apache Bench (ab never verifies it)" if generator == 'ab' else
                 "verified" if verify_ssl else "NOT verified (Trust all SSL certificates is ticked)")),
@@ -503,20 +503,16 @@ class MyRunnable(Runnable):
                 + br.legend_html(open_loop) + br.conditions_html(conditions))
 
     @staticmethod
-    def _connections_text(keep_alive, generator, ab_text):
-        """What the report says about connections: for Apache Bench with keep-alive, what ab actually achieved."""
+    def _connections_text(keep_alive, findings):
+        """What the report says about connections: with keep-alive, what the verdict found Apache Bench achieved."""
         if not keep_alive:
             return "new TCP connection per request"
-        ka = MyRunnable._ab_keepalive(generator, ab_text)
-        if ka is None:
+        d = next((f["data"] for f in findings if f["code"] == "AB_NO_KEEPALIVE"), None)
+        if d is None:
             return "reused (keep-alive)"
-        import benchmark_verdict as bv
-        reused, total = ka
-        if reused == 0:
+        if d["variant"] == "all":
             return "keep-alive requested, but ab reported 0 keep-alive requests, so every request used a new connection"
-        if reused < total * bv.AB_REUSED_MIN_FRACTION:
-            return "keep-alive requested; ab reused connections for %d of %d requests" % (reused, total)
-        return "reused (keep-alive)"
+        return "keep-alive requested; ab reused connections for %d of %d requests" % (d["reused"], d["total"])
 
     @staticmethod
     def _new_connections(keep_alive, generator, ab_text):
@@ -525,10 +521,6 @@ class MyRunnable(Runnable):
         request ab run with no connection reuse ran at a steady rate), and vegeta is untested."""
         return generator == 'python' and not keep_alive
 
-    @staticmethod
-    def _ab_keepalive(generator, ab_text):
-        import benchmark_collectors as bc
-        return bc.parse_ab_keepalive(ab_text) if generator == 'ab' and ab_text else None
 
     def _test_mode_text(self):
         mode = self.config.get('collector', 'none')
