@@ -38,7 +38,7 @@ p50 | p75 | p90 | p95 | p99 | p99.9 |
 ### Main run: response time of each request, ranked from fastest to slowest
 [picture: Main run: response time of each request, ranked from fastest to slowest]
 ### API node utilization (ssh)
-No CPU or memory reading covers this run alone, so no utilization is shown. The main run lasted 1.0 s, but the SSH collector samples every 5 s. The reading taken during it also covers time before the run (or a pause between repeats), so it is not used. Make the main run last at least 30 s. Rough Requests for that, from this run's 100 requests/s at concurrency 8:
+No CPU or memory reading covers this run alone, so no utilization is shown. The main run lasted 1.0 s, but the SSH collector takes a reading only about every second. The reading taken during it also covers time before the run (or a pause between repeats), so it is not used. Make the main run last at least 30 s. Rough Requests for that, from this run's 100 requests/s at concurrency 8:
 Concurrency | Requests/s (estimate) | Requests for 30 s |
 1 | about 25 | 800 |
 4 | about 100 | 3000 |

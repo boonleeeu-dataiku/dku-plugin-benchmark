@@ -26,10 +26,8 @@ DRAIN_CODES = ("RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK", "G
 GENERATOR_CODES = ("GENERATOR_LIMITED", "PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN",
                    "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_AT_CPU_LIMIT", "NODE_NOT_LIMIT")
 KNOWN_FAULTS = (
-    ("F5", "advice-ssh", (None,)),
     ("F6", "rate-zero", (None,)),
     ("F9", "log-cpu", (None,)),
-    ("F13", "short-run-note", (None,)),
     ("F25", "k8s-early-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
     ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),
     ("F20", "plural", (None,)),
@@ -574,9 +572,12 @@ def advice_rules(run, rep):
         if run.world.mode == "kubernetes" and (int(m.group(1)) < 45 or int(m.group(1)) <= step):
             out.append("advice-step: asks for steps of %s s; under 45 s the run is refused, and the steps were %d s"
                        % (m.group(1), step))
-    for m in re.finditer(r"SSH collector samples every (\d+) s", rep.body):
-        if int(m.group(1)) != 1:
-            out.append("advice-ssh: says SSH samples every %s s; it samples every second" % m.group(1))
+    if re.search(r"SSH collector samples every (\d+) s", rep.body):
+        out.append("advice-ssh: gives an SSH sampling interval; it samples every second")
+    run_s = run.main[0].end - run.main[0].start if run.main else 0
+    for m in re.finditer(r"Make the main run last at least (\d+) s", rep.body):
+        if int(m.group(1)) <= run_s:
+            out.append("short-run-note: asks for a main run of at least %s s after one of %.0f s" % (m.group(1), run_s))
     return out
 
 

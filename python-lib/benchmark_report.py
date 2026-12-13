@@ -296,16 +296,22 @@ MESSAGES = {
     "GENERATOR_NEAR_SATURATION.ramp": "**Warning:** the load generator was near saturation in some ramp steps (see the load "
                                       "generator CPU column), so those results may reflect the generator, not the node.",
     "NO_UTILIZATION.some_readings": "**Only {readings} CPU/memory reading fell inside this run, which is not enough to show "
-                                    "utilization.** The main run lasted {run_s} s, but {refresh}, so a single reading covers "
-                                    "a longer window than the run and mostly reflects idle time before the load.",
+                                    "utilization.** The main run lasted {run_s} s, but {refresh}, so {why}.",
+    "NO_UTILIZATION.why.shorter": "a single reading covers a longer window than the run and mostly reflects {before}",
+    "NO_UTILIZATION.why.before.ramp": "the end of the ramp before it",
+    "NO_UTILIZATION.why.before.idle": "idle time before the load",
+    "NO_UTILIZATION.why.few": "too few readings fell inside the run",
+    "NO_UTILIZATION.why.few.ssh": "the first one, which mostly shows the time before the run, is left out, and too few "
+                                  "others fell inside the run",
     "NO_UTILIZATION.no_readings": "**No CPU or memory reading was taken during this run, so no utilization is shown.** The "
                                   "main run lasted {run_s} s, but {refresh}. Any figure from this run would be an idle "
                                   "reading from before or after the load.",
     "NO_UTILIZATION.left_out": "**No CPU or memory reading covers this run alone, so no utilization is shown.** The main "
                                "run lasted {run_s} s, but {refresh}. The {readings} taken during it also {verb} time "
                                "before the run (or a pause between repeats), so {pronoun} not used.",
-    "NO_UTILIZATION.refresh.kubernetes": "metrics-server refreshes pod usage only about every 15 s",
-    "NO_UTILIZATION.refresh.ssh": "the SSH collector samples every 5 s",
+    "NO_UTILIZATION.refresh.kubernetes": "metrics-server refreshes pod usage only about every 15 s, more slowly on some "
+                                         "clusters",
+    "NO_UTILIZATION.refresh.ssh": "the SSH collector takes a reading only about every second",
     "NO_UTILIZATION.refresh.other": "the collector samples slowly",
     "NO_UTILIZATION.need": " Make the main run last **at least {need} s**",
     "NO_UTILIZATION.run_length": " (**Run length (s)** for vegeta).",
@@ -1034,6 +1040,11 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
     fields = {"run_s": "%.1f" % d["run_s"], "refresh": refresh}
     if d["variant"] == "some_readings":
         fields["readings"] = "%d" % d["readings"]
+        # why one reading is not enough: it covers more than the run, or the run holds too few (F13)
+        fields["why"] = (_m("NO_UTILIZATION.why.shorter", before=_m("NO_UTILIZATION.why.before."
+                                                                     + ("ramp" if d.get("after_ramp") else "idle")))
+                         if d.get("shorter_than_reading") else
+                         _m("NO_UTILIZATION.why.few" + (".ssh" if d["collector"] == "ssh" else "")))
     elif d["variant"] == "left_out":
         n = d["left_out"]
         fields.update(readings=_plural(n, "reading", "%d readings" % n), verb=_plural(n, "covers", "cover"),

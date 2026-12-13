@@ -5,6 +5,7 @@ only writes the sentences. No I/O, no HTML and no wording here.
 """
 from collections import Counter
 
+import math
 import benchmark_collectors as bc
 
 # Thresholds that already exist stay where they are and are imported from here.
@@ -33,6 +34,9 @@ AB_REUSED_MIN_FRACTION = 0.9   # ab -k: below this share of keep-alive requests,
 
 # Moved from benchmark_report.py
 UTIL_MIN_RUN_S = {"kubernetes": 60, "ssh": 30}   # long enough for several collector readings inside the run
+# how long one reading averages: metrics-server's usual window, and an SSH reading's span (the runnable's
+# SSH_READING_SPAN_S). A run shorter than this cannot have a reading of its own
+READING_WINDOW_S = {"kubernetes": bc.K8S_METRICS_WINDOW_S, "ssh": 1.2}
 GEN_USABLE_FRACTION = 0.8    # a single-core generator is treated as saturated above this share of the core
 EPHEMERAL_PORTS = 28000      # default Linux range (32768-60999)
 NEW_CONN_BUDGET = 25000      # new connections a generator host can open in about 60 s (ports stay in TIME_WAIT for ~60 s)
@@ -680,6 +684,8 @@ def no_utilization_findings(collector, run_s, rps=None, concurrency=None, by_req
     request count per concurrency, and the port-exhaustion risk of such a run without connection reuse. left_out: the
     readings taken during the run but left out (they began before it, or in a pause between repeats)."""
     need = UTIL_MIN_RUN_S.get(collector, 60)
+    if run_s and run_s >= need:   # the collector reads more slowly than usual: ask for twice this run (F13)
+        need = 2 * int(math.ceil(run_s))
     port = None
     if new_conn and rps and rps * need > NEW_CONN_BUDGET:
         port = _finding("PORT_EXHAUSTION_RISK", "warn", "main", rps=rps, need_s=need, connections=round(rps * need, -3),
@@ -697,7 +703,8 @@ def no_utilization_findings(collector, run_s, rps=None, concurrency=None, by_req
     variant = "some_readings" if readings else "left_out" if left_out else "no_readings"
     out = [_finding("NO_UTILIZATION", "warn", "main", variant=variant, left_out=left_out,
                     collector=collector, readings=readings, run_s=run_s, need_s=need, rows=rows, rps=rps,
-                    concurrency=concurrency,
+                    concurrency=concurrency, after_ramp=bool(ramp),
+                    shorter_than_reading=run_s is not None and run_s < READING_WINDOW_S.get(collector, 0),
                     from_ramp=bool(rows and _ramp_estimate(ramp, rps, concurrency, 1)))]
     return out + ([port] if port else [])
 
