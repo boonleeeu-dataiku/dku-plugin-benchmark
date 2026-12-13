@@ -302,6 +302,9 @@ def _parse_ts(ts):
     return datetime.fromisoformat(ts).timestamp()
 
 
+_GO_URL_PREFIX = re.compile(r'^[A-Za-z]+ "[^"]*": ')   # Go's url.Error: method, quoted URL
+
+
 def parse_vegeta_json(text):
     """'vegeta encode --to json' output (one JSON object per line) -> (records, wall_s)."""
     records, first, last = [], None, None
@@ -318,7 +321,8 @@ def parse_vegeta_json(text):
         elif code >= 300:
             label = "HTTP %d" % code
         else:
-            label = (err or "error")[:60]
+            # Go's HTTP client starts the error with 'Post "<URL>": ', which would fill the label (F15)
+            label = (_GO_URL_PREFIX.sub("", err, count=1) or err or "error")[:60]
         body = None
         if not ok and r.get("body"):
             try:

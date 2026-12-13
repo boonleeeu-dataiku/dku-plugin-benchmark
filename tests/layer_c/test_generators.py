@@ -281,13 +281,14 @@ VEGETA_TIMEOUT_ERROR = ('Post "http://127.0.0.1:8080/public/api/v1/svc/ep/predic
                         '(Client.Timeout exceeded while awaiting headers)')
 
 
-@pytest.mark.xfail(strict=True, reason="F15: vegeta error labels are cut to 60 characters, which the URL fills")
 def test_vegeta_error_label_names_the_error_kind():
-    """Runs without the server: parse_vegeta_json on the real timeout line vegeta writes."""
+    """Runs without the server: parse_vegeta_json on the real timeout line vegeta writes. The 'Post "<URL>": ' prefix
+    is dropped before the label is cut to 60 characters (F15)."""
     line = json.dumps({"code": 0, "error": VEGETA_TIMEOUT_ERROR, "latency": 1000000000,
                        "timestamp": "2026-12-12T14:47:30.123456789Z"})
     records, _ = lg.parse_vegeta_json(line)
     assert "timeout" in records[0]["error"].lower() or "deadline" in records[0]["error"].lower(), records[0]["error"]
+    assert records[0]["error"].startswith("context deadline exceeded"), records[0]["error"]
 
 
 def test_vegeta_tls_verification(vegeta, tmp_path):
