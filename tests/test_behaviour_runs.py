@@ -20,7 +20,7 @@ SAYS = {
     "30-percent-fail": [("Results not usable", ANY), ("Failed requests in the ramp", ANY)],
     "queue-full-under-load": [("request queue was full", DETAILED)],
     "errors-come-back-faster": [("The highest throughput had failed requests", ANY)],
-    "one-failure-in-the-main-run": [("requests failed in this run (0.0%)", ANY)],
+    "one-failure-in-the-main-run": [("requests failed in this run (0.0", ANY)],   # 0.03% or so; never 0.0% (F6)
     "slow-tail-on-an-idle-node": [("Results not conclusive", ANY)],
     "stalled-step": [("Some ramp steps stalled", ANY)],
     "node-not-the-limit": [("The node was not the limit", ANY)],

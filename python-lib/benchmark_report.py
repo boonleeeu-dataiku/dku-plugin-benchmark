@@ -41,6 +41,17 @@ def _pct_text(fraction):
     return "%d%%" % round(100 * fraction)
 
 
+def _failed_pct(failed, total):
+    """A failure share as printed, without the % sign: one decimal, but never 0.0 for a failure nor 100.0 for a run
+    in which some request succeeded (F6): 1 in 100,000 is 0.001."""
+    pct = 100.0 * failed / total if total else 0.0
+    if failed and pct < 0.05:
+        return "%.1g" % pct if pct >= 0.0001 else "<0.0001"
+    if failed < total and pct >= 99.95:
+        return "99.9"
+    return "%.1f" % pct
+
+
 def _kinds(errs):
     """The error kinds in brackets after a count of failures, or nothing."""
     if not errs:
@@ -514,7 +525,7 @@ def open_loop_line(ol, peak_rps=None, finding=None):
         body = _m("OPEN_LOOP_RATE.all_rejected", kinds=_kinds(ol.get("errors") or {}),
                   end=_m("OPEN_LOOP_RATE.end." + variant))
     elif variant != "ok":
-        body = _m("OPEN_LOOP_RATE.rejected", pct="%.1f" % (100.0 * failed / total), kinds=_kinds(ol.get("errors") or {}),
+        body = _m("OPEN_LOOP_RATE.rejected", pct=_failed_pct(failed, total), kinds=_kinds(ol.get("errors") or {}),
                   served=_rps(served), p95=_ms(ol.get("p95")), p99=_ms(ol.get("p99")),
                   end=_m("OPEN_LOOP_RATE.end." + variant))
     else:
@@ -548,8 +559,8 @@ def repeat_line(rep, finding=None, trim=False):
     for r in bad:
         for k, v in r["errors"].items():
             errs[k] = errs.get(k, 0) + v
-    pcts = [_fail_pct(r) for r in bad]
-    shown = ["%.1f%%" % v for v in (min(pcts), max(pcts))] if pcts else []
+    pcts = sorted(bad, key=_fail_pct)
+    shown = ["%s%%" % _failed_pct(r["failed"], r["total"]) for r in (pcts[0], pcts[-1])] if pcts else []
     # compare as printed, so two rates that round alike do not read as "1.1% to 1.1%"
     spread = "" if not shown else shown[0] if shown[0] == shown[1] else _m("TEXT.range", low=shown[0], high=shown[1])
     if code == "OPEN_LOOP_RATE":
@@ -580,7 +591,7 @@ def repeat_table_html(runs, rate=None, concurrency=None):
     rows = ""
     for i, r in enumerate(runs, 1):
         style = ' style="background:#fde8df;color:#111"' if r["failed"] else ""
-        failed = ("%d (%.1f%%)" % (r["failed"], _fail_pct(r))) if r["failed"] else "0"
+        failed = ("%d (%s%%)" % (r["failed"], _failed_pct(r["failed"], r["total"]))) if r["failed"] else "0"
         cells = [str(i), _rps(r.get("rps")), failed, _ms(r.get("p50")), _ms(r.get("p95")), _ms(r.get("p99")),
                  _ms(r.get("max"))]
         rows += "<tr%s>%s</tr>" % (style, "".join('<td style="white-space:nowrap">%s</td>' % c for c in cells))
@@ -663,7 +674,7 @@ def _unusable_lines(v):
     else:
         lines.append(Line(f["severity"], code, _m(
             "RESULTS_UNUSABLE.single_run", failed=m["failed"], total=m["total"],
-            pct="%.1f" % (100.0 * m["failed"] / m["total"]),
+            pct=_failed_pct(m["failed"], m["total"]),
             kinds=_m("RESULTS_UNUSABLE.kinds", kinds=_kind_list(m["errors"])) if m["errors"] else "",
             max=_pct_text(d["max_failed_share"]))))
     lines.append(Line("info", code, _m("RESULTS_UNUSABLE.fix")))
@@ -916,7 +927,7 @@ def _render_tail(f):
     elif code == "MAIN_FAILURES" and d.get("variant") == "main_run":   # Python or vegeta, closed loop (F17)
         errs = d.get("errors") or {}
         msgs = [_m("MAIN_FAILURES.main_run", failed="%d" % d["failed"], total=d["total"] or "?",
-                   pct=_m("MAIN_FAILURES.pct", pct="%.1f" % (100.0 * d["failed"] / d["total"])) if d["total"] else "",
+                   pct=_m("MAIN_FAILURES.pct", pct=_failed_pct(d["failed"], d["total"])) if d["total"] else "",
                    kinds=_m("MAIN_FAILURES.kinds", kinds=_kind_list(errs)) if errs else "")]
     elif code == "MAIN_FAILURES":   # variant ab_non_2xx
         msgs = [_m("MAIN_FAILURES.ab_non_2xx", failed="%d" % d["failed"], non_2xx="%d" % d["non_2xx"])]
@@ -984,7 +995,7 @@ def _render_single_run(f):
     if code == "MAIN_FAILURES":   # variants closed_loop, open_loop
         errs = d["errors"] or {}
         msg = _m("MAIN_FAILURES.single_run", failed=d["failed"], total=d["total"] or "?",
-                 pct=_m("MAIN_FAILURES.pct", pct="%.1f" % (100.0 * d["failed"] / d["total"])) if d["total"] else "",
+                 pct=_m("MAIN_FAILURES.pct", pct=_failed_pct(d["failed"], d["total"])) if d["total"] else "",
                  kinds=_m("MAIN_FAILURES.kinds", kinds=_kind_list(errs)) if errs else "",
                  advice=_m("MAIN_FAILURES.open_loop") if d["variant"] == "open_loop" else "")
     elif code == "NODE_SATURATED":

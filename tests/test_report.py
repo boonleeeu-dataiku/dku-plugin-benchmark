@@ -545,3 +545,12 @@ def test_single_run_summary_gives_the_measured_node_cpu():
     assert "on average" not in text({"avg": 95.0, "peak": 99.0, "nodes": 1})
     assert "API node CPU" not in text({"avg": 50.0, "peak": 99.0, "nodes": 2})   # an average over nodes hides the busy one
     assert "API node CPU" not in text(None)
+
+
+def test_a_failure_share_is_never_printed_as_zero_or_all():
+    """F6: one failure in 100,000 is not "0.0%", and a run in which some requests succeeded is not "100.0%"."""
+    assert br._failed_pct(1, 100000) == "0.001"
+    assert br._failed_pct(1, 10 ** 7) == "<0.0001"
+    assert br._failed_pct(30, 100) == "30.0"
+    assert br._failed_pct(9999, 10000) == "99.9" and br._failed_pct(100, 100) == "100.0"
+    assert br._failed_pct(0, 100) == "0.0"
