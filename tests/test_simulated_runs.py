@@ -125,3 +125,24 @@ def test_kubernetes_refuses_settings_below_the_minimum(macro, extra):
     cfg = dict(config("python", "kubernetes"), **extra)
     with pytest.raises(Exception, match="nothing was sent"):
         macro(cfg)
+
+
+def _fails_from(load):
+    """Every request of the load numbered `load` and of the ones after it fails (the ramp's steps come first)."""
+    return lambda number, total: total if number >= load else 0
+
+
+@pytest.mark.parametrize("cfg,server", [
+    # a usable ramp, then an open-loop main run whose requests all fail: the capacity summary stays (F1 follow-up)
+    (config("vegeta", loop_type="open", target_rate=10), Server(failures=_fails_from(6))),
+    # an open-loop run, or one repeat of it, that fails entirely says so first (F23)
+    (config("vegeta", ramp=False, loop_type="open", target_rate=10), Server(failures=_fails_from(0))),
+    (config("vegeta", ramp=False, loop_type="open", target_rate=10, repeat_runs=3), Server(failures=_fails_from(1))),
+], ids=["ramp-then-dead-open-loop", "dead-open-loop", "dead-open-loop-repeat"])
+def test_an_open_loop_run_that_fails_entirely(macro, cfg, server):
+    run = macro(cfg, server)
+    assert report_rules.unexplained(run) == []
+    summary = report_rules.Report(run.html).summary
+    assert "every request" in summary and "failed" in summary and "about 0 requests/s" not in summary
+    if cfg["infer_utilization"]:
+        assert "Peak throughput" in summary

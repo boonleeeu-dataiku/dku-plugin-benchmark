@@ -102,6 +102,9 @@ MESSAGES = {
                          "intermittent, so repeat the run to confirm the rate is sustainable.",
     "OPEN_LOOP_RATE.rejected": "**{pct}% of requests failed**{kinds}, and the node served about {served} requests/s. p95 "
                                "{p95}, p99 {p99}. The node could not sustain this rate without rejecting requests{end}",
+    "OPEN_LOOP_RATE.all_rejected": "**every request failed**{kinds}, so the node served none at this rate and no response "
+                                   "time was measured. The node could not sustain this rate without rejecting "
+                                   "requests{end}",
     "OPEN_LOOP_RATE.end.rejected": ".",
     "OPEN_LOOP_RATE.end.rejected_below_closed_loop_peak": ", although it is below the closed-loop peak. Plan real traffic "
                                                           "below this rate.",
@@ -196,6 +199,9 @@ MESSAGES = {
     "TEXT.repeated_run_title": "**Not a capacity test.**",
     "TEXT.single_run_open": "{title} This is one measurement at an open-loop rate of {rate} requests/s (the rate we sent). "
                             "The node served about **{served} requests/s** successfully ({pcts}).",
+    "TEXT.single_run_open_dead": "{title} This is one measurement at an open-loop rate of {rate} requests/s (the rate we "
+                                 "sent), and **every request {of}failed**, so it gave no throughput or response time.",
+    "TEXT.of_worst": "of the worst of the {n} runs ",
     "TEXT.single_run_closed": "{title} This is one measurement at {how}: about **{rps} requests/s** ({pcts}).",
     "TEXT.this_run": "this run",
     "TEXT.worst_of": " Figures in this line are from the worst of {n} runs.",
@@ -488,7 +494,10 @@ def open_loop_line(ol, peak_rps=None, finding=None):
     served = (ol.get("rps") or 0) * (total - failed) / total if total else None
     head = _m("OPEN_LOOP_RATE.head", rate=ol.get("rate"))
     variant = f["data"]["variant"]
-    if variant != "ok":
+    if variant != "ok" and total and failed == total:   # nothing served: say so, not "about 0 requests/s" (F23)
+        body = _m("OPEN_LOOP_RATE.all_rejected", kinds=_kinds(ol.get("errors") or {}),
+                  end=_m("OPEN_LOOP_RATE.end." + variant))
+    elif variant != "ok":
         body = _m("OPEN_LOOP_RATE.rejected", pct="%.1f" % (100.0 * failed / total), kinds=_kinds(ol.get("errors") or {}),
                   served=_rps(served), p95=_ms(ol.get("p95")), p99=_ms(ol.get("p99")),
                   end=_m("OPEN_LOOP_RATE.end." + variant))
@@ -928,13 +937,16 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
                                                               node_cpu))[0]
     failed, total = main.get("failed") or 0, main.get("total") or 0
     title = _m("TEXT.repeated_run_title" if repeat else "TEXT.single_run_title")
-    if open_loop and rate:
+    if open_loop and rate and total and failed == total:   # nothing served: say so first (F23)
+        msgs = [_m("TEXT.single_run_open_dead", title=title, rate=rate,
+                   of=_m("TEXT.of_worst", n=len(repeat["runs"])) if repeat else "")]
+    elif open_loop and rate:
         served = (main.get("rps") or 0) * (total - failed) / total if total else None
         msgs = [_m("TEXT.single_run_open", title=title, rate=rate, served=_rps(served), pcts=_pcts(main))]
     else:
         how = _concurrent(concurrency, trim=False) if concurrency else _m("TEXT.this_run")
         msgs = [_m("TEXT.single_run_closed", title=title, how=how, rps=_rps(main.get("rps")), pcts=_pcts(main))]
-    if repeat:
+    if repeat and not (open_loop and rate and total and failed == total):
         msgs.append(_m("TEXT.worst_of", n=len(repeat["runs"])))
     return [Line("info", None, *msgs)] + [line for f in _summary_findings(findings) for line in _render_single_run(f)]
 

@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip("pandas")
 pytest.importorskip("matplotlib")
 
-from scenarios import SCENARIOS, only_in_the_last_load, share  # noqa: E402
+from scenarios import SCENARIOS, share  # noqa: E402
 from simulator import Server, config  # noqa: E402
 import report_rules  # noqa: E402
 
@@ -39,9 +39,6 @@ FAULTS = [
      "'11 concurrent request'"),
     ("F21", "pause-readings", (config("vegeta", "kubernetes", False, repeat_runs=3), Server(metrics_every=(50, 70))),
      "readings from the pauses between repeats are averaged in, and no note says so"),
-    ("F23", "dead-repeat", (config("vegeta", ramp=False, loop_type="open", target_rate=10, repeat_runs=3),
-                            Server(failures=only_in_the_last_load(500, 1))),
-     "one repeat fails entirely: the summary opens with '0 requests/s (mean n/a)'"),
     ("F24", "slow-server", (config("python"), Server(capacity=100, knee=16, rps_at={32: 8.0, 64: 7.2, 128: 6.48})),
      "a ramp step shorter than one response shows 0 requests/s in the ramp table"),
 ]
