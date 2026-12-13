@@ -4,7 +4,7 @@ Step 5 of [report-verdict.md](report-verdict.md#order-of-work), done on 2026-12-
 
 Each section gives the commit, what changed, and the report text before and after. "Before" is the report at `46c3246` (0.7.50 plus the refactor), "after" is the report now. Excerpts come from the snapshots where one changed, and otherwise from the fault's own simulated case. Lines starting `-` were removed and lines starting `+` were added.
 
-Questions for you are marked **Question**. Each one is a choice I made where the docs did not settle the answer, so the most conservative wording is in place until you decide.
+Questions for you are marked **Question**. Each one was a choice I made where the docs did not settle the answer. All nine are decided (2026-12-13); each carries its **Answer**, and the two that changed the report are under "Answers applied" at the end.
 
 ## Commits
 
@@ -24,6 +24,9 @@ Questions for you are marked **Question**. Each one is a choice I made where the
 | `79d6114` | F2 wording: "pods" for Kubernetes |
 | `9722eaa` | Verdict schema 1 → 2 |
 | `25bf5d6` | Docs: test plan, design record, this file |
+| `442cf2d` | Q3: several nodes, none saturated: the busiest node's CPU in the summary |
+| `a8b886e` | Q8: the single run's first line has the code `SINGLE_RUN` |
+| (this file) | Answers recorded, Q9 in the plan's F24 row |
 
 ---
 
@@ -72,8 +75,8 @@ With SSH and 30% failures, the box also replaces "API node CPU at 1 concurrent r
 
 **Follow-up (`03da4ac`).** The F1 commit introduced a fault. The warning under the main run, "every request failed, so the latency and requests/s figures are not meaningful", has the same code as the new box. So beside a usable ramp, an open-loop main run whose requests all failed removed the whole capacity summary. The precedence table now acts only on findings shown in the summary. No snapshot and no generated draw reached this case; I found it while working on F23. A whole-macro test now covers it.
 
-- **Question.** When some requests fail and requests are also delayed, the run counts as "unusable" and the connection-delay check is not made. Only the failures are reported.
-- **Question.** The box gives no advice beyond "Fix what causes these errors and run the test again". The error kinds are listed, and the first error response stays in the ramp and main-run sections.
+- **Question (decided).** When some requests fail and requests are also delayed, the run counts as "unusable" and the connection-delay check is not made. Only the failures are reported. **Answer:** Kept as built (2026-12-13).
+- **Question (decided).** The box gives no advice beyond "Fix what causes these errors and run the test again". The error kinds are listed, and the first error response stays in the ramp and main-run sections. **Answer:** Kept as built (2026-12-13).
 
 ## F2: two nodes, one saturated and one idle, averaged to 52% with no warning
 
@@ -102,7 +105,7 @@ The "also seen" symptom is fixed too: a slow tail with one node at 99% and one i
 
 The metamorphic relation "an idle second node changes nothing" is now also checked with the ramp off and with a slow tail (300 draws by hand, see the end).
 
-- **Question.** The plain CPU line ("API node CPU during this run (measured): about X%") is still shown only for one node, as in 0.7.50. With several nodes and none saturated, the summary gives no CPU figure, and the table shows each node's.
+- **Question (decided).** The plain CPU line ("API node CPU during this run (measured): about X%") is still shown only for one node, as in 0.7.50. With several nodes and none saturated, the summary gives no CPU figure, and the table shows each node's. **Answer:** Changed (2026-12-13): the summary shows the busiest node's measured CPU, with a finding code. Done in `442cf2d`, see "Answers applied" below.
 
 ## F16: an SSH main run of a few seconds averages a reading that began before it
 
@@ -128,7 +131,7 @@ The F16 case: a 2.5 s run on a node at 99%, ramp off.
 +Possible port exhaustion. At about 1200 requests/s, a 30 s run without connection reuse opens about 36000 new connections. ...
 ```
 
-- **Question.** With only one clean reading of 99% left, the report gives no figure and no saturation warning. This keeps `MIN_RUN_READINGS` = 2. Should one clean reading be enough to warn?
+- **Question (decided).** With only one clean reading of 99% left, the report gives no figure and no saturation warning. This keeps `MIN_RUN_READINGS` = 2. Should one clean reading be enough to warn? **Answer:** Kept as built (2026-12-13): `MIN_RUN_READINGS` stays 2.
 - **Note.** The "Only 1 reading ... mostly reflects idle time before the load" sentence above is F13 (phase 8). Its strict xfail now uses a 2 s run, because a 1 s run no longer reaches that sentence.
 - **Note.** The port-exhaustion warning belongs to the too-short-run note. It now shows for such short, fast SSH runs without keep-alive.
 
@@ -160,7 +163,7 @@ With grounds, snapshot `open-loop-above-capacity-vegeta-ssh`:
 +The node was overloaded in this main run: the busiest node's CPU averaged 99%, and 900 requests failed.
 ```
 
-- **Question.** Failed requests alone count as grounds, even with low CPU, because the decision says "or failed requests". But when the summary says "the node was not the limit", `OVERLOADED` is left out. The design never allows the two together, and the failures could come from whatever the limit was.
+- **Question (decided).** Failed requests alone count as grounds, even with low CPU, because the decision says "or failed requests". But when the summary says "the node was not the limit", `OVERLOADED` is left out. The design never allows the two together, and the failures could come from whatever the limit was. **Answer:** Kept as built (2026-12-13).
 
 ## F3: Kubernetes with several pods, "100% = N cores" summed over all pods
 
@@ -193,8 +196,8 @@ Snapshot `very-slow-server`:
 +No peak value in this report. ... The ramp ran but gave no peak (see the summary at the top).
 ```
 
-- **Question.** The advice says "several times the response time" and gives no number of seconds. The docs give no rule for one.
-- **Question: new fault F24.** The "also seen" symptom is a measurement fault, not a verdict fault. A ramp step shorter than one response shows 0 requests/s in the ramp table and chart (true 7.2). Fixing it means changing how the Python generator counts a step, which the design does not cover. I recorded it as F24, a strict xfail, for phase 8. In 3000 generated draws it never led to a wrong verdict; in 20000 it did twice (seed 13848, see "Changes beyond the faults themselves").
+- **Question (decided).** The advice says "several times the response time" and gives no number of seconds. The docs give no rule for one. **Answer:** Kept as built (2026-12-13).
+- **Question (decided): new fault F24.** The "also seen" symptom is a measurement fault, not a verdict fault. A ramp step shorter than one response shows 0 requests/s in the ramp table and chart (true 7.2). Fixing it means changing how the Python generator counts a step, which the design does not cover. I recorded it as F24, a strict xfail, for phase 8. In 3000 generated draws it never led to a wrong verdict; in 20000 it did twice (seed 13848, see "Changes beyond the faults themselves"). **Answer:** Kept as built (2026-12-13): F24 stays in phase 8.
 
 ## F19: "the pod is at its CPU limit" and "the node was not the limit" together
 
@@ -240,7 +243,7 @@ A usable ramp, then an open-loop main run that fails entirely:
 +- Open-loop test at 10 requests/s: every request failed (HTTP 503 x300), so the node served none at this rate and no response time was measured. The node could not sustain this rate ...
 ```
 
-- **Question.** The single run's first line is descriptive text with no finding code, as in 0.7.50. It now says "every request failed", which is a claim. The failure counts still come with their own codes on the next line (`MAIN_FAILURES`, or `OPEN_LOOP_RATE` for repeats). Should the first line carry a code too?
+- **Question (decided).** The single run's first line is descriptive text with no finding code, as in 0.7.50. It now says "every request failed", which is a claim. The failure counts still come with their own codes on the next line (`MAIN_FAILURES`, or `OPEN_LOOP_RATE` for repeats). Should the first line carry a code too? **Answer:** Changed (2026-12-13): the first line has its own code, `SINGLE_RUN`. Done in `a8b886e`, see "Answers applied" below.
 
 ---
 
@@ -269,8 +272,47 @@ A usable ramp, then an open-loop main run that fails entirely:
 - Full suite on the last commit: 662 passed, 28 skipped (Layer C, no server here), 14 xfailed. That is the 23 known faults, minus the 10 fixed, plus the new F24.
 - After each commit: the full suite, and 3000 generated draws (seeds 0 to 2999) with 0 problems.
 - At the end: see "Large runs" below.
-- **Question.** F24 now also explains a recommendation at a failed step (seed 13848). Should the fix for F24 in phase 8 also make sure a step with no counted request is not dropped from the peak's choice, or should a ramp with only one usable step be judged unusable?
+- **Question (decided).** F24 now also explains a recommendation at a failed step (seed 13848). Should the fix for F24 in phase 8 also make sure a step with no counted request is not dropped from the peak's choice, or should a ramp with only one usable step be judged unusable? **Answer:** Decided (2026-12-13): the phase 8 fix for F24 treats a ramp with only one usable step as unusable. Recorded in the plan's F24 row; not built now.
 - **Large runs**, on the docs commit:
   - 20000 generated draws (seeds 0 to 19999): 19904 ran, 96 refused, 0 problems. The first pass, before the docs commit, found 15 kinds of problem in seeds 3000 and up. All 15 were test-rule gaps, explained under "Changes beyond the faults themselves".
   - Metamorphic relations at `METAMORPHIC_DRAWS=300`: 6 passed.
 - Not run here: `tests.yml` on Python 3.9 to 3.11 and Layer C. Both are manual checks after the push.
+
+## Answers applied
+
+### Q3 (F2): the busiest node's CPU when none is saturated
+
+Commit `442cf2d`. `CPU_SINGLE_RUN` now has two variants: `one`, whose text is unchanged, and `busiest`, worded like the F2 saturation line. With several nodes or pods, none saturated, the summary names the busiest one and its measured CPU. The rules check the summary's figure against the busiest row of the utilization table. Two new snapshots: `two-nodes-single-run-ssh` and `two-pods-single-run-kubernetes`, two nodes at 60% and 30%, ramp off. No existing snapshot changed: none has several nodes and a single run below saturation.
+
+SSH, two nodes:
+
+```
+ - Single run, not a capacity test. This is one measurement at 8 concurrent requests: about 100 requests/s (p50 79.8 ms, p95 94.4 ms, p99 95.7 ms).
++- CPU of the busiest of the 2 API nodes (node-1) during this run (measured): about 60% on average, peak 60%.
+ - Peak throughput, recommended concurrency and the safe ceiling are not available. Tick Run a concurrency ramp to get them.
+```
+
+Kubernetes, two pods:
+
+```
++- CPU of the busiest of the 2 pods (pod-1) during this run (measured): about 60% on average, peak 60%.
+```
+
+One node, unchanged:
+
+```
+ - API node CPU during this run (measured): about 60% on average, peak 60%.
+```
+
+### Q8 (F23): a code for the single run's first line
+
+Commit `a8b886e`. The first line is now the finding `SINGLE_RUN`, with variants `closed`, `open` and `open_dead` (every request of an open-loop run failed). It is marked `data-finding="SINGLE_RUN"` and listed in the verdict, and the unusable box removes it as it removes the other single-run findings. Its messages moved from `TEXT.single_run_*` to `SINGLE_RUN.*` with the same words. No snapshot changed. `expected(run)` requires it in every single-run verdict. The rules check that `open_dead` is given exactly when every request of the worst open-loop run failed. The schema stays 2, since schema 2 is not released.
+
+### Q9: F24 and a ramp with one usable step
+
+Recorded in the F24 row of `tests/TEST_PLAN.md`: the phase 8 fix also judges a ramp with only one usable step as unusable. Nothing is built now.
+
+### Checks after the answers
+
+- Full suite: 668 passed, 28 skipped, 14 xfailed.
+- 3000 generated draws (seeds 0 to 2999): 2986 ran, 14 refused, 0 problems.
