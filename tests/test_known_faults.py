@@ -17,7 +17,6 @@ def _from(name, generator="python", mode="none", **form):
 
 # fault, the rule that sees it, the run that shows it, what is wrong
 FAULTS = [
-    ("F2", "node-saturation", _from("two-uneven-nodes", mode="ssh"), "a saturated node is averaged away by an idle one"),
     ("F3", "cores-note", _from("two-uneven-nodes", mode="kubernetes"), "the pod CPU note adds the limits of all pods"),
     ("F4", "advice-step", (config("python", "kubernetes", ramp_step_seconds=45), Server(metrics_every=(50, 70))),
      "advises ramp steps that would be refused"),

@@ -62,8 +62,6 @@ def with_server(settings, **server):
 
 
 def same_conclusions(a, b, codes=CONCLUSIONS):
-    if a.expected.unusable or b.expected.unusable:   # what a run of failures reports is not settled (F1)
-        return True
     clear = [c for c in codes if a.expected.codes[c] is not None and b.expected.codes[c] is not None
              and a.expected.codes[c] == b.expected.codes[c]]
     return {c for c in clear if c in a.codes} == {c for c in clear if c in b.codes}
@@ -103,8 +101,8 @@ def test_slower_requests_never_raise_throughput():
 
 
 def test_an_idle_second_node_changes_nothing():
-    def keep(draw):   # with a slow tail, or without the ramp, the idle node is averaged in (F2)
-        if not draw["ramp"] or "nodes" in draw["server"] or draw["mode"] == "none" or "tail" in draw["server"]:
+    def keep(draw):   # with or without the ramp, and with a slow tail: the busiest node decides (F2)
+        if "nodes" in draw["server"] or draw["mode"] == "none":
             return None
         return draw
     for seed, settings, alone in draws(keep):

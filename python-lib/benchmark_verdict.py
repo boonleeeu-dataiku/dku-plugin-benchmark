@@ -69,11 +69,19 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         pause_lag = k8s_reading_span_s
         pauses = bc.pauses_to_leave_out(samples, ab_start + bc.K8S_METRICS_WINDOW_S, ab_end, pauses, pause_lag)
     main_samples = bc.without_pauses(samples, pauses, pause_lag)
-    main_cpu = [x["cpu_pct"] for x in bc.readings_in_run(main_samples, ab_start, ab_end,
-                                                         bc.K8S_METRICS_WINDOW_S if kube else 0.0)[0]]
+    main_readings = bc.readings_in_run(main_samples, ab_start, ab_end, bc.K8S_METRICS_WINDOW_S if kube else 0.0)[0]
+    main_cpu = [x["cpu_pct"] for x in main_readings]
+    # Judged by the busiest node (F2): an idle node must not average a saturated one away.
+    per_node = {}
+    for x in main_readings:
+        per_node.setdefault(x.get("node"), []).append(x["cpu_pct"])
+    by_node = {n: {"avg": sum(v) / len(v), "peak": max(v), "readings": len(v)} for n, v in per_node.items()}
+    busiest = max(by_node, key=lambda n: by_node[n]["avg"]) if by_node else None
     node_cpu = None
-    if len(main_cpu) >= MIN_RUN_READINGS:   # one reading is not representative of a short run
-        node_cpu = {"avg": sum(main_cpu) / len(main_cpu), "peak": max(main_cpu),
+    enough = {n: v for n, v in by_node.items() if v["readings"] >= MIN_RUN_READINGS}   # one reading is not
+    if enough:                                                                          # representative of a short run
+        name = max(enough, key=lambda n: enough[n]["avg"])
+        node_cpu = {"avg": enough[name]["avg"], "peak": enough[name]["peak"], "node": name,
                     "nodes": len(set(x["node"] for x in main_samples))}
 
     # The main run's results
@@ -123,7 +131,8 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "by_requests": by_requests, "main_p50": main_p50, "main_gen_cpu": main_gen_cpu, "new_conn": new_conn,
         # node CPU readings of the main run: the pauses left out (and how long after each), the readings kept
         "pauses": pauses, "pause_lag": pause_lag, "main_samples": main_samples, "main_cpu": main_cpu,
-        "main_node_cpu": (sum(main_cpu) / len(main_cpu)) if main_cpu else None, "node_cpu": node_cpu,
+        # the busiest node's average (F2): what the delay check and the single run's CPU findings are judged on
+        "main_node_cpu": by_node[busiest]["avg"] if busiest is not None else None, "node_cpu": node_cpu,
         # every reading inside the main run, pauses excluded: the black-box inference's log line
         "main_cpu_in_window": [x["cpu_pct"] for x in main_samples if ab_start <= x["t"] <= ab_end],
         "ctx": ctx,
@@ -411,8 +420,11 @@ def single_run_findings(main, target_ms=None, target_percentile=95, open_loop=Fa
     elif failed:
         out.append(_finding("MAIN_FAILURES", "warn", variant="open_loop" if open_loop and rate else "closed_loop",
                             failed=failed, total=total, errors=main.get("errors")))
-    if node_cpu and node_cpu.get("avg") is not None and node_cpu["avg"] >= SATURATED_CPU_PCT:
-        out.append(_finding("NODE_SATURATED", "warn", avg=node_cpu["avg"], peak=node_cpu.get("peak") or node_cpu["avg"]))
+    if node_cpu and node_cpu.get("avg") is not None and node_cpu["avg"] >= SATURATED_CPU_PCT:   # the busiest node (F2)
+        several = (node_cpu.get("nodes") or 1) > 1
+        out.append(_finding("NODE_SATURATED", "warn", variant="busiest" if several else "one", avg=node_cpu["avg"],
+                            peak=node_cpu.get("peak") or node_cpu["avg"], node=node_cpu.get("node"),
+                            nodes=node_cpu.get("nodes") or 1))
     elif node_cpu and node_cpu.get("avg") is not None and node_cpu.get("nodes") == 1:
         out.append(_finding("CPU_SINGLE_RUN", "info", avg=node_cpu["avg"], peak=node_cpu.get("peak") or node_cpu["avg"]))
     if target_ms:

@@ -25,7 +25,6 @@ DRAIN_CODES = ("RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK", "G
 GENERATOR_CODES = ("GENERATOR_LIMITED", "PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN",
                    "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_AT_CPU_LIMIT", "NODE_NOT_LIMIT")
 KNOWN_FAULTS = (
-    ("F2", "node-saturation", (None,) + CODES),   # which verdict problems get this rule name: see _rule
     ("F3", "cores-note", (None,)),
     ("F4", "advice-step", (None,)),
     ("F5", "advice-ssh", (None,)),
@@ -293,8 +292,6 @@ def _rule(code, run):
         return "limit-and-not-limit"
     if _generator_and_errors(run) and code in GENERATOR_CODES:
         return "generator-and-errors"
-    if _averaged(run) and (server.tail or code in NODE_CPU + ("STALLED_STEPS", "CONNECTION_DELAYS")) or code in ("NODE_SATURATED", "CPU_SINGLE_RUN") and len(server.nodes) > 1:
-        return "node-saturation"
     # a CPU figure that is too low also turns a busy node's slow requests into "connection delays", and with them
     # the whole verdict: in a run with a slow tail every code follows
     if _short_ssh(run) and (server.tail or code in (None, "CONNECTION_DELAYS", "NODE_SATURATED", "CPU_SINGLE_RUN",
@@ -313,15 +310,6 @@ def _drain(run):
     """vegeta's wall time takes in the wait for the last responses, which shows when that wait is long (F8)."""
     server = run.world.server
     return run.config["load_generator"] == "vegeta" and bool(server.tail or server.straggler_s)
-
-
-def _averaged(run):
-    """Several nodes whose average hides a busy one (F2)."""
-    server = run.world.server
-    if run.world.mode == "none" or len(server.nodes) < 2:
-        return False
-    cpu = worst(run.main).cpu
-    return node_cpu(cpu, max(server.nodes)) >= 70 > sum(node_cpu(cpu, f) for f in server.nodes) / len(server.nodes)
 
 
 def _generator_and_errors(run):

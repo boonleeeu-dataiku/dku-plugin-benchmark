@@ -202,7 +202,9 @@ MESSAGES = {
     "MAIN_FAILURES.pct": " ({pct}%)",
     "MAIN_FAILURES.kinds": " Errors: {kinds}.",
     "MAIN_FAILURES.open_loop": " The node could not sustain this rate without rejecting requests.",
-    "NODE_SATURATED": "**The API node was saturated.** Its CPU averaged {avg}% (peak {peak}%) during this run, so it was "
+    "NODE_SATURATED.one": "**The API node was saturated.**",
+    "NODE_SATURATED.busiest": "**The busiest of the {n} API nodes ({node}) was saturated.**",
+    "NODE_SATURATED": "{head} Its CPU averaged {avg}% (peak {peak}%) during this run, so it was "
                       "close to out of CPU. That does not mean this rate is the node's maximum: past its peak, throughput "
                       "can drop. Run the concurrency ramp to find the peak.",
     "CPU_SINGLE_RUN": "API node CPU during this run (measured): about **{avg}%** on average, peak {peak}%.",
@@ -924,7 +926,10 @@ def _render_single_run(f):
                  pct=_m("MAIN_FAILURES.pct", pct="%.1f" % (100.0 * d["failed"] / d["total"])) if d["total"] else "",
                  kinds=_m("MAIN_FAILURES.kinds", kinds=_kind_list(errs)) if errs else "",
                  advice=_m("MAIN_FAILURES.open_loop") if d["variant"] == "open_loop" else "")
-    elif code in ("NODE_SATURATED", "CPU_SINGLE_RUN"):
+    elif code == "NODE_SATURATED":
+        msg = _m(code, head=_m("NODE_SATURATED." + d.get("variant", "one"), n=d.get("nodes"), node=_Data(d.get("node"))),
+                 avg="%.0f" % d["avg"], peak="%.0f" % d["peak"])
+    elif code == "CPU_SINGLE_RUN":
         msg = _m(code, avg="%.0f" % d["avg"], peak="%.0f" % d["peak"])
     elif code in ("TARGET_NOT_MEASURED", "TARGET_MET", "TARGET_EXCEEDED"):
         fields = {"p": "p%d" % d["percentile"], "ms": "%g" % d["ms"]}
