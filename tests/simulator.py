@@ -291,8 +291,9 @@ class SimCollector(bc.Collector):
         if self._t0 is None:
             return []
         until = self.stopped_at if self.stopped_at is not None else self.world.now
-        return [{"t": t - self._t0, "node": node, "cpu_pct": self.world.true_cpu(t - span, t, factor),
-                 "mem_used_mb": MEM_USED_MB, "mem_total_mb": MEM_TOTAL_MB}
+        kube = self.world.mode == "kubernetes"   # metrics-server gives each reading's window; SSH readings do not
+        return [dict({"t": t - self._t0, "node": node, "cpu_pct": self.world.true_cpu(t - span, t, factor),
+                      "mem_used_mb": MEM_USED_MB, "mem_total_mb": MEM_TOTAL_MB}, **({"window_s": span} if kube else {}))
                 for t, span in self.world.readings(until) for node, factor in self.nodes]
 
     @samples.setter

@@ -33,7 +33,7 @@ KNOWN_FAULTS = (
     ("F9", "log-cpu", (None,)),
     ("F10", "ssh-ramp-cpu", (None,)),
     ("F13", "short-run-note", (None,)),
-    ("F14", "k8s-window", (None,)),
+    ("F25", "k8s-early-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
     ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),
     ("F18", "ab-delays", ("CONNECTION_DELAYS",)),
     ("F20", "plural", (None,)),
@@ -293,6 +293,8 @@ def _rule(code, run):
         return "ssh-short-run"
     if _paused_readings(run) and code in (None, "NODE_SATURATED", "CPU_SINGLE_RUN"):
         return "pause-readings"
+    if _early_readings_kept(run) and code in (None, "NODE_SATURATED", "CPU_SINGLE_RUN"):
+        return "k8s-early-readings"
     if generator == "ab" and code == "CONNECTION_DELAYS" and any(l.latency_ms > 1000 for l in run.ramp):
         return "ab-delays"
     if _drain(run) and code in DRAIN_CODES:
@@ -319,6 +321,16 @@ def _slow_step(run, load):
 def _long_windows(run):
     """metrics-server readings that average longer than the 15 s the plugin assumes (F14)."""
     return run.world.mode == "kubernetes" and bool(run.world.server.window)
+
+
+def _early_readings_kept(run):
+    """Kubernetes: fewer than 2 readings of the main run began inside it, so the plugin keeps those that began before
+    it (F25)."""
+    if run.world.mode != "kubernetes":
+        return False
+    start, end = run.main[0].start, run.main[-1].end
+    inside = [(t, span) for t, span in run.world.readings(end + 60) if start <= t <= end]
+    return len(inside) >= 2 and len([t for t, span in inside if t - span >= start]) < 2
 
 
 def _paused_readings(run):
@@ -507,7 +519,8 @@ def cpu_rules(run, rep):
             average, highest = number(rows[0].get("Avg CPU (%)")), number(rows[0].get("Peak CPU (%)"))
             logged = re.search(r"measured_node_cpu_main_run=(\d+)% avg, (\d+)% peak", run.log)
             if logged and (abs(float(logged.group(1)) - average) > 1 or abs(float(logged.group(2)) - highest) > 1):
-                out.append(("k8s-window" if _long_windows(run) else "log-cpu") + ": the log says %s%% avg, %s%% peak; the report %.1f, %.1f"
+                # the log's own selection keeps the start-of-run readings, whatever their window (F9)
+                out.append("log-cpu: the log says %s%% avg, %s%% peak; the report %.1f, %.1f"
                            % (logged.group(1), logged.group(2), average, highest))
         limit = re.search(r"100% = (\d+(?:\.\d+)?) cores?", rep.body)
         if limit and float(limit.group(1)) != 2:

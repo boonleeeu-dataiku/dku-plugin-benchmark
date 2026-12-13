@@ -286,9 +286,32 @@ class _FakeMetrics(object):
         return {"items": self.items}
 
 
-def _pod_metrics(stamp, cpu="500m"):
-    return {"metadata": {"name": "p1"}, "timestamp": stamp,
-            "containers": [{"usage": {"cpu": cpu, "memory": "256Mi"}}]}
+def _pod_metrics(stamp, cpu="500m", window=None):
+    item = {"metadata": {"name": "p1"}, "timestamp": stamp, "containers": [{"usage": {"cpu": cpu, "memory": "256Mi"}}]}
+    if window is not None:
+        item["window"] = window
+    return item
+
+
+def test_k8s_keeps_each_readings_own_window():
+    """F14: metrics-server says how long each reading averaged; the sample keeps it."""
+    col = bc.K8sCollector("ns", "app=x")
+    col._t0 = 0.0
+    col._limits = {"p1": (1.0, 512.0)}
+    col._custom = _FakeMetrics([_pod_metrics("2026-11-13T10:00:00Z", window="17.802s")])
+    col._poll()
+    col._custom = _FakeMetrics([_pod_metrics("2026-11-13T10:00:20Z")])   # no window: none recorded
+    col._poll()
+    assert col.samples[0]["window_s"] == 17.802 and "window_s" not in col.samples[1]
+
+
+def test_parse_go_duration():
+    assert bc.parse_go_duration("15s") == 15.0
+    assert bc.parse_go_duration("17.802s") == 17.802
+    assert bc.parse_go_duration("1m0.5s") == 60.5
+    assert abs(bc.parse_go_duration("369ms") - 0.369) < 1e-9
+    assert abs(bc.parse_go_duration("1.5\u00b5s") - 1.5e-6) < 1e-15
+    assert bc.parse_go_duration(None) is None and bc.parse_go_duration("") is None and bc.parse_go_duration("x") is None
 
 
 def test_k8s_keeps_one_sample_per_metrics_refresh():
@@ -345,6 +368,22 @@ def test_readings_in_run_skips_first_window_only_when_enough_remain():
     assert len(r) == 4 and skipped == 0
     r, skipped = bc.readings_in_run(s, 4, 30, skip_s=15)     # only one reading left after skipping: keep all
     assert [x["t"] for x in r] == [6, 24] and skipped == 0
+
+
+def test_readings_in_run_uses_each_readings_own_window():
+    """F14: a reading with a 30 s window at t=24 began before a run that started at 4; one with 10 s did not."""
+    s = [{"t": 24, "cpu_pct": 60, "window_s": 30.0}, {"t": 30, "cpu_pct": 99, "window_s": 10.0},
+         {"t": 45, "cpu_pct": 99, "window_s": 15.0}, {"t": 50, "cpu_pct": 99}]
+    r, skipped = bc.readings_in_run(s, 4, 73, skip_s=15)
+    assert [x["t"] for x in r] == [30, 45, 50] and skipped == 1
+
+
+def test_a_reading_with_its_own_window_covers_a_pause_only_if_its_window_reaches_into_it():
+    pause = [(10.0, 15.0)]
+    assert bc.in_a_pause({"t": 28.0, "window_s": 15.0}, pause, 20)      # began at 13, inside the pause
+    assert not bc.in_a_pause({"t": 31.0, "window_s": 15.0}, pause, 20)  # began at 16, after it
+    assert bc.in_a_pause({"t": 31.0}, pause, 20)                        # no window: taken to cover 20 s
+    assert not bc.in_a_pause({"t": 9.0, "window_s": 30.0}, pause, 20)   # taken before the pause began
 
 
 def _ab_ramp_with_stall():
@@ -481,6 +520,10 @@ def test_step_cpu_prefers_readings_taken_wholly_inside_the_step():
     full = bc.step_node_cpu(s, 20.0, 60.0, 15)
     assert full["settled"] is True and full["samples"] == 2 and full["avg"] == 95.0
     assert bc.step_node_cpu(s, 21.0, 26.0)["settled"] is True   # SSH: no window
+    # F14: each reading's own window, where it gives one: 40 s with a 25 s window began at 15, before the step
+    s[1]["window_s"], s[2]["window_s"] = 25.0, 10.0
+    own = bc.step_node_cpu(s, 20.0, 60.0, 15)
+    assert own["samples"] == 1 and own["avg"] == 100.0
 
 
 def test_lagging_low_cpu_does_not_mark_a_step_stalled():

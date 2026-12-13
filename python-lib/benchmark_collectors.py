@@ -271,6 +271,19 @@ class SSHCollector(Collector):
 # Kubernetes (metrics-server; read-only)
 # --------------------------------------------------------------------------
 
+_GO_UNITS = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 1e-3, "us": 1e-6, "\u00b5s": 1e-6, "ns": 1e-9}
+
+
+def parse_go_duration(text):
+    """A Go duration as metrics-server writes a reading's window ('15s', '17.802s', '1m0.5s', '369ms') -> seconds, or
+    None if missing or unparsable."""
+    parts = re.findall("([0-9.]+)(ms|us|\u00b5s|ns|h|m|s)", str(text or ""))
+    try:
+        return sum(float(n) * _GO_UNITS[u] for n, u in parts) if parts else None
+    except ValueError:
+        return None
+
+
 def _metrics_epoch(stamp):
     """metrics-server RFC3339 timestamp ('2026-11-13T10:45:27Z') -> epoch seconds, or None if missing or unparsable."""
     if not stamp:
@@ -355,6 +368,10 @@ class K8sCollector(Collector):
             cpu_lim, mem_lim = self._limits.get(name, (0.0, 0.0))
             cpu_pct = 100.0 * cpu / cpu_lim if cpu_lim else 100.0 * cpu
             self._add(name, cpu_pct, mem, mem_lim or None, at=_metrics_epoch(stamp))
+            # the reading is the average over its own window before the timestamp, not always 15 s (F14)
+            window = parse_go_duration(item.get("window"))
+            if window:
+                self.samples[-1]["window_s"] = window
 
 
 # --------------------------------------------------------------------------
@@ -639,32 +656,48 @@ def analyze_past_knee(steps, knee):
             "drop_pct": 100.0 * (1 - worst["rps"] / peak), "erratic": erratic}
 
 
-K8S_METRICS_WINDOW_S = 15   # metrics-server readings average about this long before their timestamp
+K8S_METRICS_WINDOW_S = 15   # what a metrics-server reading averages when it does not say (it gives its own window)
+
+
+def reading_start(x, default_s=0.0):
+    """When a reading's averaging began, on its own clock: its timestamp minus its own window (metrics-server gives one
+    per reading, F14), or minus default_s when it has none."""
+    return x["t"] - (x.get("window_s") or default_s)
 
 
 def readings_in_run(samples, t_start, t_end, skip_s=0.0, min_keep=2):
-    """Collector samples inside [t_start, t_end] -> (readings, skipped). With skip_s, readings in the first skip_s seconds
-    are left out (their averaging window began before the run, so they mostly show idle time), but only when at least
-    min_keep readings remain; otherwise all are kept and skipped is 0."""
+    """Collector samples inside [t_start, t_end] -> (readings, skipped). With skip_s, the readings whose averaging
+    window began before t_start are left out (they mostly show idle or earlier load); skip_s is the window of a reading
+    that does not give its own. They are left out only when at least min_keep readings remain; otherwise all are kept
+    and skipped is 0."""
     inside = [x for x in samples if t_start <= x["t"] <= t_end and x.get("cpu_pct") is not None]
-    steady = [x for x in inside if x["t"] >= t_start + skip_s]
+    steady = [x for x in inside if reading_start(x, skip_s) >= t_start]
     if skip_s and len(steady) >= min_keep and len(steady) < len(inside):
         return steady, len(inside) - len(steady)
     return inside, 0
 
 
+def in_a_pause(x, pauses, lag_s):
+    """Whether a reading covers part of a pause: taken after the pause began, and averaging from before it ended. A
+    reading with its own window (metrics-server) covers exactly that; otherwise it is taken to cover lag_s."""
+    began = x["t"] - x["window_s"] if x.get("window_s") else x["t"] - lag_s
+    return any(start < x["t"] and began <= end for start, end in pauses)
+
+
 def without_pauses(samples, pauses, lag_s):
-    """Collector samples without those taken during a pause between repeated main runs. pauses: [(start, end)] on the
-    samples' clock. A reading covers the interval before it, so readings up to lag_s after a pause are left out too."""
-    return [x for x in samples if not any(start < x["t"] <= end + lag_s for start, end in pauses)]
+    """Collector samples without those covering a pause between repeated main runs. pauses: [(start, end)] on the
+    samples' clock. A reading covers the interval before it, so readings up to lag_s after a pause are left out too
+    (or, for a reading that gives its own window, those whose window reaches into the pause)."""
+    return [x for x in samples if not in_a_pause(x, pauses, lag_s)]
 
 
-def pauses_to_leave_out(samples, t_start, t_end, pauses, lag_s, min_keep=2):
+def pauses_to_leave_out(samples, t_start, t_end, pauses, lag_s, min_keep=2, window_s=0.0):
     """The pauses between repeated runs, if leaving their readings out still keeps min_keep readings of one node
-    between t_start and t_end; otherwise none."""
+    between t_start and t_end (readings whose window began before t_start not counted; window_s for one that gives
+    none); otherwise none."""
     per_node = {}
     for x in without_pauses(samples, pauses, lag_s):
-        if t_start <= x["t"] <= t_end:
+        if t_start <= x["t"] <= t_end and reading_start(x, window_s) >= t_start:
             per_node[x["node"]] = per_node.get(x["node"], 0) + 1
     return list(pauses) if max(per_node.values(), default=0) >= min_keep else []
 
@@ -681,13 +714,13 @@ def step_node_cpu(samples, t_start, t_end, window_s=0):
     """Measured node CPU during one ramp step: dict(avg, peak, samples) or None. With several nodes, the busiest
     node's average is reported. samples: collector samples (t, node, cpu_pct).
 
-    window_s: how long a reading averages before its timestamp (metrics-server). A reading is settled when that whole
-    window lies inside the step. Settled readings are used when there are any; otherwise all readings are, and the
+    window_s: how long a reading averages before its timestamp, for a reading that does not give its own window
+    (metrics-server gives one per reading, F14). A reading is settled when that whole window lies inside the step. Settled readings are used when there are any; otherwise all readings are, and the
     result says settled=False: it includes earlier load, so a low figure proves nothing."""
     if t_start is None or t_end is None:
         return None
     inside = [s for s in samples if t_start <= s["t"] <= t_end and s.get("cpu_pct") is not None]
-    full = [s for s in inside if s["t"] >= t_start + window_s]
+    full = [s for s in inside if reading_start(s, window_s) >= t_start]
     per_node = {}
     for s in full or inside:
         per_node.setdefault(s["node"], []).append(s["cpu_pct"])

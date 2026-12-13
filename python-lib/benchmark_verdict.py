@@ -67,7 +67,7 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         pauses = bc.main_run_gaps(samples, ab_start, ab_end, pauses, pause_lag)
     elif kube:
         pause_lag = k8s_reading_span_s
-        pauses = bc.pauses_to_leave_out(samples, ab_start + bc.K8S_METRICS_WINDOW_S, ab_end, pauses, pause_lag)
+        pauses = bc.pauses_to_leave_out(samples, ab_start, ab_end, pauses, pause_lag, window_s=bc.K8S_METRICS_WINDOW_S)
     main_samples = bc.without_pauses(samples, pauses, pause_lag)
     main_readings = bc.readings_in_run(main_samples, ab_start, ab_end, bc.K8S_METRICS_WINDOW_S if kube else 0.0)[0]
     main_cpu = [x["cpu_pct"] for x in main_readings]
@@ -472,8 +472,8 @@ def table_readings(samples, ab_start, ab_end, pauses=(), pause_lag_s=0.0):
     """The utilization table's own selection of readings (it differs from the summary's: F9, until phase 8).
     kept: positions in samples of the readings inside the main run, pauses excluded; readings: the most any node has."""
     kept = [i for i, x in enumerate(samples) if ab_start <= x["t"] <= ab_end]
-    for start, end in pauses:   # the start of the run and the idle gaps between repeated main runs are not part of the run
-        kept = [i for i in kept if not (start < samples[i]["t"] <= end + pause_lag_s)]
+    # the start of the run and the idle gaps between repeated main runs are not part of the run
+    kept = [i for i in kept if not bc.in_a_pause(samples[i], pauses, pause_lag_s)]
     return {"kept": kept, "readings": max(_per_node(samples, kept), default=0)}
 
 
@@ -485,7 +485,7 @@ def _per_node(samples, kept):
 def steady_readings(samples, kept, ab_start):
     """Kubernetes: leave out the readings whose window began before the run, if enough readings remain.
     Returns (kept, how many were left out)."""
-    steady = [i for i in kept if samples[i]["t"] >= ab_start + bc.K8S_METRICS_WINDOW_S]
+    steady = [i for i in kept if bc.reading_start(samples[i], bc.K8S_METRICS_WINDOW_S) >= ab_start]
     # default nan, not 0: with no reading left, int() raises as the pandas code did (a run of 60 s or more has some)
     if len(steady) < len(kept) and int(max(_per_node(samples, steady), default=float("nan")) or 0) >= MIN_RUN_READINGS:
         return steady, len(kept) - len(steady)
@@ -726,7 +726,7 @@ def table_findings(samples, table, ab_start, pauses, kube, cores, with_ramp):
             "limit_per_pod" if len(distinct) == 1 else "limit_differs"
         out.append(_finding("CPU_SCALE", "info", "main", variant=variant, cores=distinct[0] if len(distinct) == 1 else
                             (distinct or None), pods=len(per_pod)))
-        early = [i for i in kept if samples[i]["t"] < ab_start + bc.K8S_METRICS_WINDOW_S]
+        early = [i for i in kept if bc.reading_start(samples[i], bc.K8S_METRICS_WINDOW_S) < ab_start]
         if skipped:
             out.append(_finding("START_READINGS_LEFT_OUT", "info", "main", skipped=skipped, ramp=with_ramp))
         elif early:

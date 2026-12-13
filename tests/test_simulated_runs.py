@@ -146,3 +146,11 @@ def test_an_open_loop_run_that_fails_entirely(macro, cfg, server):
     assert "every request" in summary and "failed" in summary and "about 0 requests/s" not in summary
     if cfg["infer_utilization"]:
         assert "Peak throughput" in summary
+
+
+# metrics-server readings that average longer (or shorter) than 15 s: each is judged by its own window (F14)
+@pytest.mark.parametrize("window", [(25.0, 33.0), (10.0, 28.0), (4.0, 12.0)])
+@pytest.mark.parametrize("concurrency,ramp", [(1, True), (8, True), (8, False)])
+def test_kubernetes_readings_with_their_own_window(macro, window, concurrency, ramp):
+    cfg = config("python", "kubernetes", ramp, concurrency=concurrency, num_requests=2000)
+    assert _problems_by_seed(macro, cfg, Server(window=window)) == {}

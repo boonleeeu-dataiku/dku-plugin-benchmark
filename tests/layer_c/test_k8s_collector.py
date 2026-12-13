@@ -2,7 +2,7 @@
 
 The truth for CPU is the pod's own cgroup counter, which the test server reports (GET /_stats) and which is what
 metrics-server rates over each reading's window. Alongside the collector, a raw poller records every reading's
-timestamp and `window`, which the collector does not keep (suspected fault F14), and when it could first be read: the
+timestamp and `window` (which the collector keeps since F14 was fixed), and when it could first be read: the
 calibration of tests/simulator.py's K8S_* constants.
 """
 import bisect
@@ -35,9 +35,7 @@ def collector(k8s, kubeconfig=None):
 
 
 def go_duration_s(s):
-    import re
-    unit = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 1e-3, "us": 1e-6, "µs": 1e-6, "ns": 1e-9}
-    return sum(float(n) * unit[u] for n, u in re.findall("([0-9.]+)(ms|us|µs|ns|h|m|s)", s))
+    return bc.parse_go_duration(s)
 
 
 def test_reader_rbac_is_enough(k8s):
@@ -145,13 +143,15 @@ def test_k8s_readings_match_the_pods_cgroup(k8s, server, mode):
                                                                for c in it["containers"])}
     raw_by_ts = {round(r["ts"], 3): r for r in seen.values()}
 
-    rows, misses = [], 0
+    rows, misses, wrong_window = [], 0, []
     for s in col.samples:
         ts = s["t"] + t0
         r = raw_by_ts.get(round(ts, 3))
         if r is None:   # read by the collector, missed by the 2 s poller (it was replaced in between)
             misses += 1
             continue
+        if s.get("window_s") is None or abs(s["window_s"] - r["window"]) > 1e-3:   # F14: the collector keeps it
+            wrong_window.append((s["t"], s.get("window_s"), r["window"]))
         true_w = cgroup_rate(srows, ts - r["window"], ts)
         true_15 = cgroup_rate(srows, ts - 15.0, ts)
         if true_w is None:
@@ -192,6 +192,18 @@ def test_k8s_readings_match_the_pods_cgroup(k8s, server, mode):
         "delays_outside_sim": outside(delays, SIM["K8S_PUBLISH_DELAY_S"][0] - 2, SIM["K8S_PUBLISH_DELAY_S"][1] + 2),
         "readings": len(raws), "f14_readings_where_15s_differs": len(f14)})
 
+    # F14: the plugin judges a step by the readings whose own window lies inside it. Burn and the idle phase after it,
+    # each taken as a ramp step: a reading whose window reaches back into the burn must not count as settled idle.
+    by_name = [(n, a - t0, b - t0) for n, a, b in phases]
+    burn_step = bc.step_node_cpu(col.samples, by_name[1][1], by_name[1][2], bc.K8S_METRICS_WINDOW_S)
+    idle_step = bc.step_node_cpu(col.samples, by_name[2][1], by_name[2][2], bc.K8S_METRICS_WINDOW_S)
+    record("k8s_steps_" + mode, {"burn_step": burn_step, "idle_after_burn_step": idle_step,
+                                 "wrong_window": wrong_window})
+
+    assert not wrong_window, "samples without the reading's own window: %s" % wrong_window
+    assert burn_step and burn_step["settled"] and abs(burn_step["avg"] - 100) <= SETTLED_MARGIN, burn_step
+    # 40 s of idle can hold no reading whose window lies wholly inside it (then this proves nothing; see the record)
+    assert not (idle_step and idle_step["settled"]) or idle_step["peak"] <= 15, idle_step
     assert not off, "readings off the cgroup by more than %g points: %s" % (CPU_MARGIN, off)
     assert burn and all(abs(v - 100) <= SETTLED_MARGIN for v in burn), burn
     assert idle and all(v <= 15 for v in idle), idle

@@ -127,8 +127,13 @@ def draw(seed):
     if generator == "vegeta" and server["capacity"] >= 100 and "rps_at" not in server and "run_seconds" not in form \
             and rng.random() < 0.05:
         server["straggler_s"] = 3.0
-    return {"generator": generator, "mode": mode, "ramp": ramp, "phase": rng.randrange(4), "server": server,
-            "form": form}
+    phase = rng.randrange(4)
+    # metrics-server readings that average other than 15 s (F14), as seen in kind: 4 to 33 s, mostly 10 to 20. Drawn
+    # apart from the rest, so the other settings of each seed stay as they were
+    windows = random.Random(-1 - seed)
+    if mode == "kubernetes" and windows.random() < 0.3:
+        server["window"] = windows.choice([[10.0, 20.0], [10.0, 28.0], [4.0, 33.0]])
+    return {"generator": generator, "mode": mode, "ramp": ramp, "phase": phase, "server": server, "form": form}
 
 
 def _build(settings):
