@@ -3,7 +3,7 @@
 # Changelog
 
 ## 0.9.0
-Fixes to what the report measures and says. Each was found by the automated checks against a simulated API node, or by the checks against the real generators and collectors.
+Fixes to what the report measures and says, found by the automated checks (simulated API node, and real generators and collectors).
 - Kubernetes: each metrics-server reading is judged by its own window (often longer than 15 s), so a ramp step's or the main run's CPU no longer takes in load from before it.
 - vegeta: throughput leaves out the wait for the last responses, as the Python generator's does, so the same server gives the same requests/s with both.
 - SSH: a ramp step's CPU leaves out the reading begun in the step before.
@@ -17,7 +17,7 @@ Fixes to what the report measures and says. Each was found by the automated chec
 - The macro log's single-run summary is headed "RUN SUMMARY (the ramp gave no peak)" when the ramp ran but gave no peak, instead of "(no ramp)".
 
 ## 0.8.0
-Fixes to what the report concludes. Each was found by new automated checks against a simulated API node; the report's wording is otherwise unchanged.
+Fixes to what the report concludes, found by new automated checks against a simulated API node. Other wording is unchanged.
 - Every request failing no longer gives a peak and a recommendation. When no ramp step has at least 99% of its requests succeed, or a single closed-loop run has more than 1% failures, a "Results not usable" box replaces the Capacity summary. It lists the failures and their error kinds per ramp step and for the main run, and the figures below are marked reference only.
 - Several hosts or pods: saturation is judged by the busiest one instead of their average (one at 100% and one at 4% no longer reads as 52% with no warning). A single run on several nodes also shows the busiest node's CPU in the summary.
 - "The node was overloaded" now needs the node's measured CPU at 90% or more, or failed requests. It is no longer said with no CPU reading, or at 40% CPU after a collapse.
@@ -137,7 +137,6 @@ Fixes to what the report concludes. Each was found by new automated checks again
 - Apache Bench keep-alive wording: Test conditions now say only what ab reported (0 keep-alive requests, so every request used a new connection), without saying which side closed the connections.
 - The port-exhaustion warning in the run-length note now applies only to the Python generator without keep-alive, where the collapse was measured. It no longer appears for Apache Bench: a 170,000-request ab run with no connection reuse ran at a steady rate (the server closes first with HTTP/1.0, so the ports are freed on the generator host). Vegeta is untested, so it is left out.
 - An Apache Bench ramp now says which steps ended early: ab stops a timed run after 50,000 requests, so fast steps are shorter than the Ramp step duration set and get fewer CPU readings.
-
 - Kubernetes CPU average: readings from the first 15 s of the main run are left out of the average, peak and the "node was saturated" check when at least 2 readings remain, because they average a window that began before the load. The same load no longer gets a lower average (and no "saturated" line) just because a reading landed early. The note under the table says how many were left out.
 
 ## 0.7.25
