@@ -147,7 +147,7 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
 # Findings
 # ---------------------------------------------------------------------------
 
-SCHEMA = 1   # raise on any change to the fields or the codes
+SCHEMA = 2   # raise on any change to the fields or the codes (2: phase 7, kind "unusable", OVERLOADED, SLOWER_THAN_STEP)
 
 # Codes of the capacity summary's conclusions about the node: removed by the findings that make them meaningless
 CAPACITY_CODES = ("PEAK", "FAILED_PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN")

@@ -46,7 +46,7 @@ def test_the_report_shows_the_findings_of_the_logged_verdict(macro, name):
     lines = [line for line in run.log.splitlines() if "BENCHMARK VERDICT " in line]
     assert len(lines) == 1
     verdict = json.loads(lines[0].split("BENCHMARK VERDICT ", 1)[1])
-    assert verdict["schema"] == 1
+    assert verdict["schema"] == 2
     assert set(re.findall(r'data-finding="([A-Z_]+)"', run.html)) == {f["code"] for f in verdict["findings"]}
 
 
