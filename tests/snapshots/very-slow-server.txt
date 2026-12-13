@@ -1,6 +1,6 @@
 ## Run summary
-- Single run, not a capacity test. This is one measurement at 8 concurrent requests: about 0 requests/s (p50 16760 ms, p95 17444 ms, p99 17505 ms).
-- Peak throughput, recommended concurrency and the safe ceiling are not available. Tick Run a concurrency ramp to get them.
+- Single run, not a capacity test. This is one measurement at 8 concurrent requests: about 0.4 requests/s (p50 16760 ms, p95 17444 ms, p99 17505 ms).
+- The ramp gave no peak: requests took longer than a ramp step. At 1 concurrent request a request took about 8000 ms on average, longer than the 5 s each step lasted, so no step measured its throughput. Peak throughput, recommended concurrency and the safe ceiling are not available. Run again with a Ramp step duration several times the response time.
 ## Concurrency ramp: 5 s steps at concurrency 1, 2, 4
 ### Ramp: results per concurrency level (measured from outside the node)
 Concurrent requests | Requests/s | Mean | p50 | p95 | p99 | Failed | Load generator CPU (of one core) | Note |
@@ -20,7 +20,7 @@ p50 | p75 | p90 | p95 | p99 | p99.9 |
 16760.00 ms | 17140.00 ms | 17368.00 ms | 17444.00 ms | 17504.80 ms | 17518.48 ms |
 ### Main run: response time of each request, ranked from fastest to slowest
 [picture: Main run: response time of each request, ranked from fastest to slowest]
-No peak value in this report. Requests/s above is the average over this single run, and Max (ms) is the slowest single response, not a throughput peak. A peak (and the recommended concurrency) needs the concurrency ramp: tick Run a concurrency ramp and run again.
+No peak value in this report. Requests/s above is the average over this single run, and Max (ms) is the slowest single response, not a throughput peak. The ramp ran but gave no peak (see the summary at the top).
 How to read this report
 - Concurrent requests (concurrency): how many requests are in flight at the same time. In closed-loop runs (and the ramp) each simulated client sends a request, waits for the answer, then sends the next.
 - Requests/s: how many answers the node returns per second.

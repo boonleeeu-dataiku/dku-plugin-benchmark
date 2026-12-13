@@ -31,7 +31,6 @@ KNOWN_FAULTS = (
     ("F8", "vegeta-drain", (None,) + DRAIN_CODES),
     ("F9", "log-cpu", (None,)),
     ("F10", "ssh-ramp-cpu", (None,)),
-    ("F12", "slow-server", (None, "NO_PEAK_SINGLE_RUN", "RECOMMENDED", "SAFE_CEILING")),
     ("F13", "short-run-note", (None,)),
     ("F14", "k8s-window", (None,)),
     ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),
@@ -41,6 +40,7 @@ KNOWN_FAULTS = (
     ("F21", "pause-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
     ("F22", "generator-and-errors", GENERATOR_CODES),
     ("F23", "dead-repeat", (None,)),
+    ("F24", "slow-server", (None,)),
 )
 VOID_TAGS = {"img", "br", "hr", "meta", "input"}
 

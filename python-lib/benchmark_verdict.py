@@ -547,6 +547,17 @@ def ramp_cpu_lag_findings(ramp, step_seconds=None, min_readings=3):
                      min_readings=min_readings, longer_step_s=K8S_STEP_FOR_MORE_READINGS_S if longer else None)]
 
 
+def slower_than_step_finding(ramp, step_s, where="summary", repeats=1):
+    """F12: the ramp ran but gave no capacity result. Variant "slow": a request took longer than a ramp step, so no
+    step measured its throughput; "no_throughput": no step measured a usable throughput for another reason."""
+    slow = [s for s in ramp if step_s and (s.get("latency_ms") or 0) >= 1000.0 * step_s]
+    if slow:
+        return _finding("SLOWER_THAN_STEP", "warn", where, variant="slow", concurrency=slow[0]["concurrency"],
+                        latency_ms=slow[0]["latency_ms"], step_s=step_s, levels=[s["concurrency"] for s in slow],
+                        runs=repeats)
+    return _finding("SLOWER_THAN_STEP", "warn", where, variant="no_throughput", step_s=step_s, runs=repeats)
+
+
 def no_peak_finding(repeats=1):
     """No ramp result, so no peak: said under the main run as well as in the summary."""
     return _finding("NO_PEAK_SINGLE_RUN", "info", "main", runs=repeats)
@@ -768,7 +779,10 @@ def section_findings(ev, kind, inferred):
             out += main_run_findings(ev["cap"], ev["main_c"], ev["main_rps"], cpu_measured, ev["node_cpu"],
                                      ev["main"].get("failed") or 0, ev["main"].get("total") or 0)
     if kind == "single_run":
-        out.append(no_peak_finding(len(ev["repeat"]["runs"]) if ev["repeat"] else 1))
+        runs = len(ev["repeat"]["runs"]) if ev["repeat"] else 1
+        # with the ramp on, there was no peak because the ramp gave none (F12), not because it was off
+        out.append(slower_than_step_finding(ev["ramp"], ev["step_seconds"], "main", runs) if ev["ramp"]
+                   else no_peak_finding(runs))
     return out
 
 
@@ -824,6 +838,9 @@ def decide(ev):
         kind = "single_run"
         findings = single_run_findings(ev["main"], ev["target_ms"], ev["target_pct"], ev["open_loop"], ev["rate"],
                                        ev["repeat"], ev["node_cpu"])
+        if ramp:   # the ramp ran but gave no capacity result: say why, not "tick the ramp" (F12)
+            findings = [f for f in findings if f["code"] != "NO_PEAK_SINGLE_RUN"] + [
+                slower_than_step_finding(ramp, ev["step_seconds"])]
     findings, suppressed = apply_suppresses(add_places(findings, section_findings(ev, kind, inferred)))
     findings = [f for f in findings if f["where"]]
     numbers = {

@@ -25,7 +25,6 @@ FAULTS = [
     ("F9", "log-cpu", (config("python", "kubernetes", concurrency=1, num_requests=900), Server()),
      "the log's main-run CPU includes readings the report leaves out"),
     ("F10", "ssh-ramp-cpu", (config("python", "ssh"), Server()), "an SSH ramp step's CPU includes the step before"),
-    ("F12", "slow-server", _from("slower-than-a-ramp-step"), "a very slow server: told to run the ramp that ran"),
     ("F13", "short-run-note", (config("python", "ssh", num_requests=200), Server()),
      "says the reading shows idle time when the ramp had just run"),
     ("F14", "k8s-window", (config("python", "kubernetes", concurrency=1, num_requests=2000),
@@ -47,6 +46,8 @@ FAULTS = [
     ("F23", "dead-repeat", (config("vegeta", ramp=False, loop_type="open", target_rate=10, repeat_runs=3),
                             Server(failures=only_in_the_last_load(500, 1))),
      "one repeat fails entirely: the summary opens with '0 requests/s (mean n/a)'"),
+    ("F24", "slow-server", (config("python"), Server(capacity=100, knee=16, rps_at={32: 8.0, 64: 7.2, 128: 6.48})),
+     "a ramp step shorter than one response shows 0 requests/s in the ramp table"),
 ]
 
 

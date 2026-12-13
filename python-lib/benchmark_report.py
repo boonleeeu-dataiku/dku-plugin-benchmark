@@ -20,7 +20,8 @@ def _ms(v):
 
 
 def _rps(v):
-    return "n/a" if v is None else "%.0f" % v
+    """Requests/s as printed: whole numbers, and two significant digits below 1 (not "0" for 0.4: F12)."""
+    return "n/a" if v is None else "%.2g" % v if 0 < v < 1 else "%.0f" % v
 
 
 def _whole_ms(step):
@@ -336,6 +337,16 @@ MESSAGES = {
                                "is the slowest single response, not a throughput peak. A peak (and the recommended "
                                "concurrency) needs the concurrency ramp: tick **Run a concurrency ramp** and run again.",
     "NO_PEAK_SINGLE_RUN.one_run": "this single run",
+    "SLOWER_THAN_STEP.slow": "**The ramp gave no peak: requests took longer than a ramp step.** At {at} a request took "
+                             "about {ms} on average, longer than the {step_s} s each step lasted, so no step measured "
+                             "its throughput. Peak throughput, recommended concurrency and the safe ceiling are not "
+                             "available. Run again with a **Ramp step duration** several times the response time.",
+    "SLOWER_THAN_STEP.no_throughput": "**The ramp gave no peak:** no ramp step measured a usable throughput, so peak "
+                                      "throughput, recommended concurrency and the safe ceiling are not available. See "
+                                      "the ramp table.",
+    "SLOWER_THAN_STEP.main": "**No peak value in this report.** Requests/s above is the average over {which}, and Max "
+                             "(ms) is the slowest single response, not a throughput peak. The ramp ran but gave no peak "
+                             "(see the summary at the top).",
     "NO_PEAK_SINGLE_RUN.repeats": "the worst of the {n} repeated runs",
     "RAMP_MISSED_PEAK": "**The ramp did not find the node's peak.** This main run reached {rps} requests/s with {c} "
                         "concurrent requests, {pct}% above the ramp's peak of {peak_rps} requests/s at {peak_c}. Treat the "
@@ -952,6 +963,8 @@ def _render_single_run(f):
         msg = _m(code, **fields)
     elif code == "NO_PEAK_SINGLE_RUN":
         msg = _m(code)
+    elif code == "SLOWER_THAN_STEP":
+        msg = _slower_than_step(d)
     else:
         raise ValueError("no single-run summary line for finding %s" % code)
     return [Line(sev, code, msg)]
@@ -1075,15 +1088,26 @@ def ramp_no_cpu_note_html(missing, step_s, findings=None):
                                 levels=", ".join(str(c) for c in d["levels"]), step_s=d["step_s"]), attrs=_NOTE_STYLE)
 
 
+def _slower_than_step(d):
+    """SLOWER_THAN_STEP's summary line (F12)."""
+    if d["variant"] == "slow":
+        return _m("SLOWER_THAN_STEP.slow", at=_concurrent_exact(d["concurrency"]), ms=_ms(d["latency_ms"]),
+                  step_s="%g" % d["step_s"])
+    return _m("SLOWER_THAN_STEP.no_throughput")
+
+
 def no_peak_note_html(repeats=1, findings=None):
-    """Shown under the main run when the ramp is off: explains why the tables and plot have no peak.
+    """Shown under the main run when there is no capacity result: the ramp was off (NO_PEAK_SINGLE_RUN) or gave no
+    peak (SLOWER_THAN_STEP, F12). Explains why the tables and plot have no peak.
     findings: the verdict's (benchmark_verdict.decide); made from repeats when not given."""
-    d = _shown([bv.no_peak_finding(repeats)] if findings is None else findings, "main").get("NO_PEAK_SINGLE_RUN")
+    shown = _shown([bv.no_peak_finding(repeats)] if findings is None else findings, "main")
+    code = "SLOWER_THAN_STEP" if "SLOWER_THAN_STEP" in shown else "NO_PEAK_SINGLE_RUN"
+    d = shown.get(code)
     if not d:
         return ""
     which = (_m("NO_PEAK_SINGLE_RUN.repeats", n="%d" % d["runs"]) if d["runs"] > 1
              else _m("NO_PEAK_SINGLE_RUN.one_run"))
-    return _p("NO_PEAK_SINGLE_RUN", _m("NO_PEAK_SINGLE_RUN.main", which=which), attrs=_NOTE_STYLE)
+    return _p(code, _m(code + ".main", which=which), attrs=_NOTE_STYLE)
 
 
 def main_run_note_html(cap, main_concurrency, main_rps=None, cpu_measured=False, findings=None):

@@ -29,7 +29,7 @@ CODES = (
     "OPEN_LOOP_ABOVE_PEAK", "OPEN_LOOP_BELOW_PEAK_FAILURES", "OPEN_LOOP_RATE", "OVERLOADED", "PAUSES_LEFT_OUT", "PEAK",
     "POD_AT_CPU_LIMIT", "PORT_EXHAUSTION_RISK", "QUEUE_FULL", "RAMP_CPU_LAG", "RAMP_MISSED_PEAK", "RAMP_NO_CPU",
     "RAMP_STEP_FAILED", "RAMP_STOPPED", "READINGS_IN_WINDOW", "RECOMMENDED", "REPEATS_SPREAD", "RESULTS_UNUSABLE",
-    "RETRANSMITS", "SAFE_CEILING", "SSL_CERTIFICATE_TIP", "STALLED_STEPS", "START_READINGS_LEFT_OUT",
+    "RETRANSMITS", "SAFE_CEILING", "SLOWER_THAN_STEP", "SSL_CERTIFICATE_TIP", "STALLED_STEPS", "START_READINGS_LEFT_OUT",
     "TARGET_ALL", "TARGET_BEST_LEVEL", "TARGET_EXCEEDED", "TARGET_MET", "TARGET_NONE", "TARGET_NOT_MEASURED",
     "TARGET_UNAVAILABLE")
 CAPACITY = ("PEAK", "RECOMMENDED", "FAILED_PEAK", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN")
@@ -225,6 +225,9 @@ def expected(run):
         codes["CPU_ESTIMATE"] = not measured and delays is False
         if delays is None:
             codes["CPU_ESTIMATE"] = False if measured else None
+        # agreed (F12): a ramp that gives no peak says why; it never says to switch the ramp on
+        codes["NO_PEAK_SINGLE_RUN"] = False
+        codes["SLOWER_THAN_STEP"] = None if _too_slow(run) else False
 
     # -- the node while the main run ran --------------------------------------
     codes["COLLECTOR_WARNINGS"] = measured and bool(server.collector_errors)
