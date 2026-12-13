@@ -25,7 +25,7 @@ The order follows the decisions a user makes: what to test (target), how to load
 
 ## Closed vs open loop
 
-Closed loop (N workers, each waits for its response) measures capacity but a slow server slows the sender and hides overload. Open loop (fixed arrival rate) shows queueing, latency and errors at a given load. Only vegeta offers open loop; the Python generator is closed loop only by design. The ramp is always closed loop, because its job is to find capacity.
+The ramp is always closed loop, because its job is to find capacity. Open loop (a fixed arrival rate, vegeta only) is for checking a given load; see [Load generators](load-generators.md#notes) for the difference.
 
 ## Code layout
 
@@ -37,7 +37,8 @@ Closed loop (N workers, each waits for its response) measures capacity but a slo
 | `python-lib/benchmark_collectors.py` | SSH and Kubernetes collectors, `ab` output parsing, ramp, knee and utilization inference |
 | `python-lib/benchmark_verdict.py` | The report's conclusions: thresholds, `evidence()`, `decide()`, precedence and the message catalogue |
 | `python-lib/benchmark_report.py` | Renders the verdict's findings, tables, charts and conditions HTML |
-| `tests/` | Unit tests for the three library modules and the report assembly in `runnable.py` |
+| `python-lib/benchmark_capture.py` | The scrubbed `BENCHMARK CAPTURE` log line |
+| `tests/` | Tests (in the repository, not the plugin bundle) |
 
 ## How the report text is built
 
@@ -45,4 +46,4 @@ Decide, then render. `benchmark_verdict.evidence()` gathers the run's figures, a
 
 ## Testing
 
-Unit tests cover the statistics, parsing, ramp, report wording and the macro run with faked load (`pytest`, with `pandas`, `matplotlib` and `aiohttp` installed). The vegeta integration has been tested with a stub binary only; check it against your installed vegeta on first use.
+Three layers of `pytest` tests: unit tests of each module; whole macro runs against a simulated API node, with scenarios, snapshots and generated draws checked against what the simulator knows to be true; and, started by hand, the real Python, Apache Bench and vegeta (12.13.0) generators and the real SSH and Kubernetes collectors against a test server. The plan, and how to run each layer, is `tests/TEST_PLAN.md` in the repository.

@@ -16,7 +16,7 @@ A DSS plugin with one macro, **Benchmarking**, that load-tests a Dataiku API nod
 
 **Ramp and main run.** The ramp runs first, in timed steps at concurrency 1, 2, 4, ..., and produces the capacity summary. The main run follows at the load you set (Requests and Concurrency, or Run length). With the ramp off, you get that one run only, which is not a capacity test.
 
-**Kubernetes mode takes longer**, so the pod's CPU can be measured: ramp steps are 60 s by default (at least 45 s) and the main run lasts at least 60 s. With the Python generator, the endpoint can then receive far more requests than you entered. Allow about 7 minutes for a ramp to concurrency 32.
+**Kubernetes mode takes longer**, so the pod's CPU can be measured: ramp steps are 60 s by default and the main run lasts at least 60 s ([timing rules](docs/test-modes.md#kubernetes-timing-rules)). Allow about 7 minutes for a ramp to concurrency 32.
 
 ## Key parameters
 
@@ -29,7 +29,7 @@ A DSS plugin with one macro, **Benchmarking**, that load-tests a Dataiku API nod
 | Latency target (ms) | Optional. The summary reports what meets it |
 | Trust all SSL certificates | Shown for https with Python or vegeta. Unticked by default, so the certificate is verified; tick to accept any certificate |
 
-All parameters, and which ones apply to which generator, are in the [parameter reference](docs/parameters.md) and the [settings matrix](docs/settings-matrix.md).
+Every parameter is in the [parameter reference](docs/parameters.md); which apply to which generator and mode is in the [settings matrix](docs/settings-matrix.md).
 
 ## Requirements
 
@@ -39,16 +39,8 @@ All parameters, and which ones apply to which generator, are in the [parameter r
 
 ## Documentation
 
-See [docs/](docs/README.md):
+The [documentation index](docs/README.md) covers every parameter, the load generators, test mode setup, reading the report, the settings matrix, the design and the changelog.
 
-- [Parameter reference](docs/parameters.md)
-- [Load generators](docs/load-generators.md)
-- [Test modes](docs/test-modes.md) (black-box, SSH, Kubernetes setup)
-- [Reading the report](docs/reading-the-report.md)
-- [Settings matrix](docs/settings-matrix.md)
-- [Design objectives](docs/design.md)
-- [Changelog](docs/changelog.md)
+## Building and testing
 
-## Building
-
-`./build.sh` writes the plugin bundle to `dist/dss-plugin-<id>-<version>.zip`, ready to install in DSS.
+`./build.sh` writes the plugin bundle to `dist/dss-plugin-<id>-<version>.zip`, ready to install in DSS. Tests and developer notes are in the GitHub repository only, not in the bundle: start with `tests/TEST_PLAN.md`.

@@ -18,7 +18,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 
 | Setting | Python | ab | vegeta closed | vegeta open |
 |---|---|---|---|---|
-| Loop type | closed only (open loop not built yet) | closed only | ✅ (Loop type = Closed) | ✅ (Loop type = Open) |
+| Loop type | closed only | closed only | ✅ (Loop type = Closed) | ✅ (Loop type = Open) |
 | `num_requests` | ✅ exact N (Kubernetes: a minimum, at least 60 s) | ✅ `-n` | ❌ | ❌ |
 | `concurrency` | ✅ workers | ✅ `-c` | ✅ workers | ❌ unused (field hidden) |
 | `run_seconds` | ❌ | ❌ | ✅ | ✅ |
@@ -31,8 +31,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | Generator CPU / saturation check | ✅ one core + event-loop lag | ✅ one core (not on Windows) | ✅ all cores (not on Windows) | ✅ |
 | Percentiles | exact, all requests | ab's table, whole ms | exact | exact |
 
-- The Loop type selector appears for vegeta only. Python open loop is not built yet (the selector will extend to Python later), and ab is closed loop only.
-- The ramp is always closed loop. In an open-loop run the ramp still runs closed loop, and the main-run note is a rate note instead of a concurrency note.
+- The Loop type selector appears for vegeta only. The ramp is always closed loop. In an open-loop run the ramp still runs closed loop, and the main-run note is a rate note instead of a concurrency note.
 
 ## 3. Ramp on vs off (all generators)
 
