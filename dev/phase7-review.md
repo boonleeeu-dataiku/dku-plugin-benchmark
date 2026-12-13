@@ -23,7 +23,7 @@ Questions for you are marked **Question**. Each one is a choice I made where the
 | `62365f3` | F1 wording: brackets |
 | `79d6114` | F2 wording: "pods" for Kubernetes |
 | `9722eaa` | Verdict schema 1 → 2 |
-| (last) | Docs: test plan, design record, this file |
+| `25bf5d6` | Docs: test plan, design record, this file |
 
 ---
 
@@ -257,8 +257,8 @@ A usable ramp, then an open-loop main run that fails entirely:
   - The stale "node-saturation" rule name is gone; it hid other problems in runs with two uneven nodes.
   - "ssh-short-run" is now given only to a short SSH run, so the vegeta drain (F8) shows under its own name.
   - The "notes" rule skips sentences that say readings are "not used".
-- **The truth model's main-run reading count follows F16** (docs commit). `expected.py` counted the reading that began before an SSH main run, which F16 now leaves out. In short SSH runs (1.5 to 2.5 s) it then expected a CPU figure, a saturation warning, or a busy node ruling out connection delays, and the plugin rightly had no reading to give them from. The count is now a range (fewest, most), because the plugin takes a reading to begin 1.2 s before its timestamp and the simulator 1.0 s. With no reading of the run's own, a slow tail is judged as it is without collectors. Found by the 20000-draw batch (seeds 3000 and up). No plugin change.
-- **Two problems moved to known faults** (docs commit), both found by the 20000-draw batch:
+- **The truth model's main-run reading count follows F16** (`25bf5d6`). `expected.py` counted the reading that began before an SSH main run, which F16 now leaves out. In short SSH runs (1.5 to 2.5 s) it then expected a CPU figure, a saturation warning, or a busy node ruling out connection delays, and the plugin rightly had no reading to give them from. The count is now a range (fewest, most), because the plugin takes a reading to begin 1.2 s before its timestamp and the simulator 1.0 s. With no reading of the run's own, a slow tail is judged as it is without collectors. Found by the 20000-draw batch (seeds 3000 and up). No plugin change.
+- **Two problems moved to known faults** (`25bf5d6`), both found by the 20000-draw batch:
   - Seed 13848: a ramp whose first steps are each shorter than one response shows them at 0 requests/s (F24). Only the failed step is left to choose from, so it is advised. `RECOMMENDED` and `SAFE_CEILING` now count as F24 in a run with a slow step, as they counted as F12 before.
   - Seed 13614: vegeta with a slow last response (F8) gives a wrong "the node was not the limit", which removes `OVERLOADED`. `OVERLOADED` is now one of F8's codes.
 - **`test_generated.py`'s shrink test** shrinks the F24 case. The F16 case it used no longer gives a problem.

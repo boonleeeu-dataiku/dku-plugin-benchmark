@@ -27,7 +27,7 @@ Status on 2026-12-13: **phases 1 to 5 done. Phase 6 (Layer C) built; its simulat
 - F14 reproduced in the simulator.
 - **New faults F16 to F23**, recorded as strict xfails, none fixed. F16, F19, F22 and F23 join phase 7 (decided 2026-12-13); the others go to phase 8.
 
-**Phase 7, step 5 done** (2026-12-13, local commits `d4f4753` to the docs commit, not pushed): F1, F2, F3, F7, F11, F12, F16, F19, F22 and F23 fixed, one commit each (F7 and F11 together), plus a follow-up that fixes a fault the F1 commit introduced, two wording follow-ups and the verdict's schema 2. `OVERLOAD_CPU_PCT` is 90. What each fix changes in the report, with before and after text and the open questions, is in [dev/phase7-review.md](../dev/phase7-review.md). The F12 fix left a measurement fault of its own, recorded as F24 (phase 8). Suite: 662 passed, 28 skipped, 14 xfailed.
+**Phase 7, step 5 done** (2026-12-13, local commits `d4f4753` to `25bf5d6`, not pushed): F1, F2, F3, F7, F11, F12, F16, F19, F22 and F23 fixed, one commit each (F7 and F11 together), plus a follow-up that fixes a fault the F1 commit introduced, two wording follow-ups and the verdict's schema 2. `OVERLOAD_CPU_PCT` is 90. What each fix changes in the report, with before and after text and the open questions, is in [dev/phase7-review.md](../dev/phase7-review.md). The F12 fix left a measurement fault of its own, recorded as F24 (phase 8). Suite: 662 passed, 28 skipped, 14 xfailed.
 
 **Next:** the user reads `dev/phase7-review.md` and answers its questions; then push, run the manual checks (`tests.yml` on 3.9 to 3.11, Layer C), and do step 6 (the release). Phase 6 follow-ups (calibration of the simulator's metrics-server timings, the whole macro under Layer C, fixtures) are separate.
 
