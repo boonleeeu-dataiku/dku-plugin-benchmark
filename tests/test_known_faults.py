@@ -17,8 +17,6 @@ def _from(name, generator="python", mode="none", **form):
 
 # fault, the rule that sees it, the run that shows it, what is wrong
 FAULTS = [
-    ("F20", "plural", (config("python", ramp_max_concurrency=11), Server(capacity=1100, knee=64)),
-     "'11 concurrent request'"),
 ]
 
 

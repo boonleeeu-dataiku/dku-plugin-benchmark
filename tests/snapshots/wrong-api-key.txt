@@ -10,7 +10,7 @@ Reference only: not usable for capacity decisions.
 Concurrent requests | Requests/s | Mean | p50 | p95 | p99 | Failed | Load generator CPU (of one core) | Note |
 1 | 25 | n/a | n/a | n/a | n/a | 125 | 10% | failed requests |
 Failed requests in the ramp.
-- 1 concurrent requests: 125 failed (HTTP 401: 125)
+- 1 concurrent request: 125 failed (HTTP 401: 125)
 First error response: HTTP 401: {"message": "Unauthorized"}
 Ramp stopped at concurrency 1 because a step had failed requests, so higher concurrency was not tried (see the failed column).
 ## Main run: 3000 requests, concurrency 8 (closed loop)

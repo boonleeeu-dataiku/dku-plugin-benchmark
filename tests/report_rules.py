@@ -26,7 +26,6 @@ DRAIN_CODES = ("RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK", "G
 GENERATOR_CODES = ("GENERATOR_LIMITED", "PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN",
                    "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_AT_CPU_LIMIT", "NODE_NOT_LIMIT")
 KNOWN_FAULTS = (
-    ("F20", "plural", (None,)),
 )
 VOID_TAGS = {"img", "br", "hr", "meta", "input"}
 
@@ -140,9 +139,11 @@ class Problem(str):
 # ---------------------------------------------------------------------------
 def html_rules(run, rep):
     out = ["html: " + b for b in rep.broken]
-    for count in re.findall(r"\b(\d*1) concurrent request\b", rep.text):
+    for count in re.findall(r"(?<![\d.,] )(?<![\d.,])\b(\d*1) concurrent request\b", rep.text):
         if count != "1":
             out.append("plural: %s concurrent request" % count)
+    if re.search(r"(?<![\d.,] )(?<![\d.,])\b1 concurrent requests\b", rep.text):
+        out.append("plural: 1 concurrent requests")
     for word in re.findall(r"\b(None|nan|NaN)\b", rep.text):
         out.append("text: the report prints %r" % word)
     for a in re.findall(r"(\d+(?:\.\d+)?%) to \1(?!\d)", rep.text):

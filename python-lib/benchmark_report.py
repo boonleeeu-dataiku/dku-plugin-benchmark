@@ -65,14 +65,12 @@ def _kind_list(errs):
 
 
 def _concurrent(n, trim=True):
-    """"8 concurrent requests". trim (the capacity summary): the singular after any number ending in 1, so also
-    after 11."""
-    return _m("TEXT.concurrent_request" if trim and str(n).endswith("1") else "TEXT.concurrent_requests", n=n)
+    """"1 concurrent request", "8 concurrent requests", "11 concurrent requests": the singular for 1 alone (F20; it was
+    used after any number ending in 1). n: a number or a list of them as text. trim: kept for callers, no effect."""
+    return _m("TEXT.concurrent_request" if str(n).strip() == "1" else "TEXT.concurrent_requests", n=n)
 
 
-def _concurrent_exact(n):
-    """"1 concurrent request", "11 concurrent requests" (_concurrent's trim makes the second singular: F20)."""
-    return _m("TEXT.concurrent_request" if n == 1 else "TEXT.concurrent_requests", n=n)
+_concurrent_exact = _concurrent
 
 
 # ---------------------------------------------------------------------------
@@ -95,7 +93,7 @@ MESSAGES = {
     "CONNECTION_DELAYS.how.keep_alive_off": "ideally with **Reuse connections (keep-alive)** ticked or from a host closer "
                                             "to the node",
     "CONNECTION_DELAYS.how.keep_alive_already_on": "from a host closer to the node (Reuse connections was already on)",
-    "CONNECTION_DELAYS.steps": "Ramp steps affected: {levels} concurrent requests (marked in the ramp table).",
+    "CONNECTION_DELAYS.steps": "Ramp steps affected: {at} (marked in the ramp table).",
     "CONNECTION_DELAYS.still_valid": "Still valid: the measured node CPU and memory (they show what the node did), and the "
                                      "median response time of requests that were not delayed.",
     "CONNECTION_DELAYS.foot": "The figures below are kept as evidence of what happened. Do not use them for capacity "
@@ -351,7 +349,7 @@ MESSAGES = {
                         "approximate{longer}.",
     "RAMP_CPU_LAG.longer": "; a **Ramp step duration** of {s} s gives more",
     "RAMP_STEP_FAILED.ramp": "**Failed requests in the ramp.**",
-    "RAMP_STEP_FAILED.step": "{c} concurrent requests: {failed} failed ({detail})",
+    "RAMP_STEP_FAILED.step": "{at}: {failed} failed ({detail})",
     "RAMP_STEP_FAILED.no_reason": "reason not available",
     "RAMP_STEP_FAILED.sample": "First error response: `{error}: {body}`",
     "QUEUE_FULL.ramp": "**The API node rejected requests because its request queue was full.** It was receiving more "
@@ -380,8 +378,8 @@ MESSAGES = {
                              "(ms) is the slowest single response, not a throughput peak. The ramp ran but gave no peak "
                              "(see the summary at the top).",
     "NO_PEAK_SINGLE_RUN.repeats": "the worst of the {n} repeated runs",
-    "RAMP_MISSED_PEAK": "**The ramp did not find the node's peak.** This main run reached {rps} requests/s with {c} "
-                        "concurrent requests, {pct}% above the ramp's peak of {peak_rps} requests/s at {peak_c}. Treat the "
+    "RAMP_MISSED_PEAK": "**The ramp did not find the node's peak.** This main run reached {rps} requests/s with {at}, "
+                        "{pct}% above the ramp's peak of {peak_rps} requests/s at {peak_c}. Treat the "
                         "Capacity summary's peak, recommendation and safe ceiling with care (see any stalled steps in the "
                         "ramp table) and repeat the ramp.",
     "MAIN_ABOVE_SAFE": "**Note:** this main run used {c} concurrent requests, above the safe ceiling of {safe} found by the "
@@ -596,7 +594,7 @@ def repeat_table_html(runs, rate=None, concurrency=None):
                  _ms(r.get("max"))]
         rows += "<tr%s>%s</tr>" % (style, "".join('<td style="white-space:nowrap">%s</td>' % c for c in cells))
     mode = ("open-loop run at %s requests/s" % rate if rate else
-            "closed-loop run at %s concurrent requests" % concurrency if concurrency else "run")
+            "closed-loop run at %s" % render_text(_concurrent(concurrency)) if concurrency else "run")
     return ("<h3>Main %s, one row per repeat</h3><table border='1' cellpadding='4'><tr>%s</tr>%s</table>"
             "<p>The details above show the worst run (most failures, then highest p99).</p>" % (mode, th, rows))
 
@@ -636,7 +634,7 @@ def inconclusive_summary_html(v, ramp=None):
                 cpu=_m("CONNECTION_DELAYS.node_cpu", cpu="%.0f" % d["node_cpu"]) if d["node_cpu"] is not None else "")))
             lines.append(Line(sev, code, _m("CONNECTION_DELAYS.again", how=_m("CONNECTION_DELAYS.how." + d["variant"]))))
             if d["steps"]:
-                lines.append(Line("info", code, _m("CONNECTION_DELAYS.steps", levels=", ".join(str(c) for c in d["steps"]))))
+                lines.append(Line("info", code, _m("CONNECTION_DELAYS.steps", at=_concurrent(", ".join(str(c) for c in d["steps"])))))
             still_valid = True
         elif code == "RETRANSMITS":
             lines.append(Line(sev, code, _m(code, retrans="%d" % d["retrans"], sent="%d" % d["sent"],
@@ -1129,7 +1127,7 @@ def ramp_failures_html(ramp, findings=None):
             errs = s["errors"]
             detail = (_Data(", ".join("%s: %d" % kv for kv in errs.items())) if errs
                       else _m("RAMP_STEP_FAILED.no_reason"))
-            rows.append("<li>%s</li>" % render_html(_m("RAMP_STEP_FAILED.step", c="%d" % s["concurrency"],
+            rows.append("<li>%s</li>" % render_html(_m("RAMP_STEP_FAILED.step", at=_concurrent("%d" % s["concurrency"]),
                                                        failed="%d" % s["failed"], detail=detail)))
         html += _p("RAMP_STEP_FAILED", _m("RAMP_STEP_FAILED.ramp"), attrs=_NOTE_STYLE)
         html += "<ul%s>%s</ul>" % (attr, "".join(rows))
@@ -1191,7 +1189,7 @@ def main_run_note_html(cap, main_concurrency, main_rps=None, cpu_measured=False,
     if "RAMP_MISSED_PEAK" in shown:
         d = shown["RAMP_MISSED_PEAK"]
         return _p("RAMP_MISSED_PEAK", _m(
-            "RAMP_MISSED_PEAK", rps=_rps(d["main_rps"]), c="%d" % d["concurrency"], pct="%.0f" % d["above_pct"],
+            "RAMP_MISSED_PEAK", rps=_rps(d["main_rps"]), at=_concurrent("%d" % d["concurrency"]), pct="%.0f" % d["above_pct"],
             peak_rps=_rps(d["peak_rps"]), peak_c="%d" % d["peak_concurrency"]), attrs=_NOTE_STYLE)
     if "MAIN_ABOVE_SAFE" in shown:
         d = shown["MAIN_ABOVE_SAFE"]
