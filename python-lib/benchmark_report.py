@@ -285,6 +285,9 @@ MESSAGES = {
     "NO_UTILIZATION.no_readings": "**No CPU or memory reading was taken during this run, so no utilization is shown.** The "
                                   "main run lasted {run_s} s, but {refresh}. Any figure from this run would be an idle "
                                   "reading from before or after the load.",
+    "NO_UTILIZATION.left_out": "**No CPU or memory reading covers this run alone, so no utilization is shown.** The main "
+                               "run lasted {run_s} s, but {refresh}. The {readings} taken during it also {verb} time "
+                               "before the run (or a pause between repeats), so {pronoun} not used.",
     "NO_UTILIZATION.refresh.kubernetes": "metrics-server refreshes pod usage only about every 15 s",
     "NO_UTILIZATION.refresh.ssh": "the SSH collector samples every 5 s",
     "NO_UTILIZATION.refresh.other": "the collector samples slowly",
@@ -967,6 +970,10 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
     fields = {"run_s": "%.1f" % d["run_s"], "refresh": refresh}
     if d["variant"] == "some_readings":
         fields["readings"] = "%d" % d["readings"]
+    elif d["variant"] == "left_out":
+        n = d["left_out"]
+        fields.update(readings=_plural(n, "reading", "%d readings" % n), verb=_plural(n, "covers", "cover"),
+                      pronoun=_plural(n, "it is", "they are"))
     need = d["need_s"]
     head = [_m("NO_UTILIZATION." + d["variant"], **fields), _m("NO_UTILIZATION.need", need="%d" % need)]
     html = "<h3>API node utilization (%s)</h3>" % d["collector"]

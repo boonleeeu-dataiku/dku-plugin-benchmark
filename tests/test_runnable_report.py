@@ -224,8 +224,8 @@ def test_main_run_cpu_leaves_out_the_reading_left_over_from_the_ramp():
                                parts=True, pauses=gaps)["main"]
     assert "<td>5.0</td>" in html and "<td>87.0</td>" not in html
     assert "first second of the run" in html and "idle pauses" not in html
-    # too few readings to spare one: keep them all
-    assert bc.main_run_gaps(col.samples, 10.5, 12.5, [], 1.2) == []
+    # even with too few readings to spare one, the one begun before the run is left out (F16)
+    assert bc.main_run_gaps(col.samples, 10.5, 12.5, [], 1.2) == [(10.499, 10.5)]
 
 
 @pytest.mark.parametrize("with_ramp,cause", [(False, "idle time"), (True, "the end of the ramp")])

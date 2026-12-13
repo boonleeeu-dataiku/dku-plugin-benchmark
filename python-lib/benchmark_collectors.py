@@ -667,16 +667,12 @@ def pauses_to_leave_out(samples, t_start, t_end, pauses, lag_s, min_keep=2):
     return list(pauses) if max(per_node.values(), default=0) >= min_keep else []
 
 
-def main_run_gaps(samples, t_start, t_end, pauses, lag_s, min_keep=2):
+def main_run_gaps(samples, t_start, t_end, pauses, lag_s):
     """The intervals whose readings are left out of the main run's figures: the pauses between repeats and the start
     of the run, whose first reading mostly covers what happened before it (often the last ramp step). The start is
-    kept when leaving it out would leave fewer than min_keep readings for every node."""
-    gaps = list(pauses) + [(t_start - 0.001, t_start)]
-    per_node = {}
-    for x in without_pauses(samples, gaps, lag_s):
-        if t_start <= x["t"] <= t_end:
-            per_node[x["node"]] = per_node.get(x["node"], 0) + 1
-    return gaps if max(per_node.values(), default=0) >= min_keep else list(pauses)
+    left out even when that leaves too few readings to show (F16): a figure from a reading that began before the run
+    is not shown as the run's. samples, t_end: kept for callers."""
+    return list(pauses) + [(t_start - 0.001, t_start)]
 
 
 def step_node_cpu(samples, t_start, t_end, window_s=0):

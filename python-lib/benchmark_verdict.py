@@ -601,9 +601,10 @@ def cpu_estimate_findings(inf, cores, main_concurrency=None):
 
 
 def no_utilization_findings(collector, run_s, rps=None, concurrency=None, by_requests=True, p50_ms=None,
-                            gen_cpu_pct=None, readings=0, new_conn=False, ramp=None):
+                            gen_cpu_pct=None, readings=0, new_conn=False, ramp=None, left_out=0):
     """Too few collector readings inside the main run to show utilization: how long the run must be, with a rough
-    request count per concurrency, and the port-exhaustion risk of such a run without connection reuse."""
+    request count per concurrency, and the port-exhaustion risk of such a run without connection reuse. left_out: the
+    readings taken during the run but left out (they began before it, or in a pause between repeats)."""
     need = UTIL_MIN_RUN_S.get(collector, 60)
     port = None
     if new_conn and rps and rps * need > NEW_CONN_BUDGET:
@@ -619,7 +620,8 @@ def no_utilization_findings(collector, run_s, rps=None, concurrency=None, by_req
                 est, gen_limited = measured, False
             rows.append({"concurrency": c, "this_run": c == concurrency, "rps": est, "generator_limited": gen_limited,
                          "requests": requests_for_run(est, need)})
-    out = [_finding("NO_UTILIZATION", "warn", "main", variant="some_readings" if readings else "no_readings",
+    variant = "some_readings" if readings else "left_out" if left_out else "no_readings"
+    out = [_finding("NO_UTILIZATION", "warn", "main", variant=variant, left_out=left_out,
                     collector=collector, readings=readings, run_s=run_s, need_s=need, rows=rows, rps=rps,
                     concurrency=concurrency,
                     from_ramp=bool(rows and _ramp_estimate(ramp, rps, concurrency, 1)))]
@@ -711,16 +713,18 @@ def section_findings(ev, kind, inferred):
         out += ab_findings(ev["ab_main"], ev["ab_keep_alive"], ev["ab_gen"])
     samples = ev["samples"]
     readings = None   # set when there are too few readings for the utilization table
+    left_out = 0      # readings taken during the run that cover time before it, or a pause (F16)
     if ev["has_collectors"] and not ev["collector_errors"] and not samples:
         readings = 0
     if samples:
         table = table_readings(samples, ev["ab_start"], ev["ab_end"], ev["pauses"], ev["pause_lag"])
         if table["readings"] < MIN_RUN_READINGS:   # one reading averages a window longer than a short run
             readings = table["readings"]
+            left_out = table_readings(samples, ev["ab_start"], ev["ab_end"])["readings"] - readings
     if readings is not None:
         out += no_utilization_findings(ev["collector"], ev["ab_end"] - ev["ab_start"], ev["main_rps"], ev["main_c"],
                                        ev["by_requests"], ev["main_p50"], ev["main_gen_cpu"], readings, ev["new_conn"],
-                                       ev["ramp"])
+                                       ev["ramp"], left_out)
     out += utilization_findings(ev["collector"], samples, ev["collector_errors"], ev["collector_cores"], ev["ab_start"],
                                 ev["ab_end"], ev["pauses"], ev["pause_lag"], ev["ramp"], ev["ramp_stop"],
                                 ev["cap"] if kind == "capacity" else None)

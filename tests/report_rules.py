@@ -37,7 +37,6 @@ KNOWN_FAULTS = (
     ("F12", "slow-server", (None, "NO_PEAK_SINGLE_RUN", "RECOMMENDED", "SAFE_CEILING")),
     ("F13", "short-run-note", (None,)),
     ("F14", "k8s-window", (None,)),
-    ("F16", "ssh-short-run", (None,) + CODES),
     ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),
     ("F18", "ab-delays", ("CONNECTION_DELAYS",)),
     ("F19", "limit-and-not-limit", ("NODE_NOT_LIMIT",)),
@@ -488,7 +487,7 @@ def cpu_rules(run, rep):
             contaminated = shown["Samples"] > len(_clean_main_readings(run))
             if not admitted:
                 # F16; and a run that waits for a late last response averages the idle node into its CPU (F8)
-                rule = "k8s-window" if _long_windows(run) else "ssh-short-run" if contaminated and run.world.mode == "ssh" else \
+                rule = "k8s-window" if _long_windows(run) else "ssh-short-run" if contaminated and _short_ssh(run) else \
                     "pause-readings" if _paused_readings(run) else "vegeta-drain" if _drain(run) else "cpu"
                 if contaminated:
                     out.append("%s: the table uses %d readings but only %d cover the main run alone, and no note says so"
@@ -525,7 +524,8 @@ def cpu_rules(run, rep):
             out.append("ssh-ramp-cpu: ramp c=%d shows %s, true %.1f%%" % (load.concurrency, cell, true))
 
     # warnings about earlier or idle load only when such readings were used
-    kept = " ".join(s for s in re.split(r"(?<=\.)\s+", rep.body) if "leave out" not in s)   # not about left-out readings
+    kept = " ".join(s for s in re.split(r"(?<=\.)\s+", rep.body)
+                    if "leave out" not in s and "not used" not in s)   # not about left-out readings
     warning = re.search(r"(?i)includes? (the load|idle time|lighter load)|covers? time before|can be understated", kept)
     if warning and not contaminated and not lagging_steps:
         out.append("notes: warns about earlier or idle load though none was used: %r" % warning.group(0))
