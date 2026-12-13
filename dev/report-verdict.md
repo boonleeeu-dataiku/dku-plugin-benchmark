@@ -37,7 +37,7 @@ It has no I/O, no HTML and no wording.
   - generator CPU and keep-alive results
   - the form settings that affect advice (step length, run length, latency target, open loop, rate, repeats)
 
-  The reading-selection code (the pauses, the Kubernetes start-of-run skip, `readings_in_run`) moves from `run()` and `_utilization_html` into this one step. Steps 1 to 3 keep the table's selection and the log's selection separate, exactly as they are. Making both use one selection is the F9 fix, in phase 8.
+  The reading-selection code (the pauses, the Kubernetes start-of-run skip, `readings_in_run`) moves from `run()` and `_utilization_html` into this one step. Steps 1 to 3 keep the table's selection and the log's selection separate, exactly as they are. Making both use one selection is the F9 fix, in phase 8 (done: `main_run_readings()`).
 - `decide(evidence) -> dict` returns:
   - `schema`: an integer, starting at 1. Raise it on any change to the fields or the codes.
   - `kind`: one of `unusable`, `inconclusive`, `capacity`, `single_run`. This replaces the three-way branch in `run()`. `inconclusive_verdict` is folded in.
@@ -234,6 +234,22 @@ Commits `d4f4753` to the docs commit, local, not pushed. One commit per fault (F
 - **F22.** `ctx["generator_limited"]` is also true when the ramp stopped on errors at a step that saturated the generator.
 - **F23.** `single_run_lines` and `open_loop_line` say every request failed when the detailed open-loop run served none (descriptive text, no code of its own).
 - **Schema 2.** New codes `OVERLOADED`, `SLOWER_THAN_STEP`; kind `unusable` produced.
+
+## Phase 8 as built (2026-12-13)
+
+Commits `e506cd7` to the docs commit, local, not pushed. Before and after text of every change, and the open questions, are in [phase8-review.md](phase8-review.md). The schema stays 2: one code is gone (`EARLY_READINGS_KEPT`) and variants were added, but no code changed its meaning.
+
+- **F14.** `K8sCollector` keeps each reading's own `window` (`window_s`, from `bc.parse_go_duration`). `bc.reading_start()` is where a reading's window began (its own, or `K8S_METRICS_WINDOW_S`); `readings_in_run`, `in_a_pause`, `step_node_cpu` and the verdict's selections use it.
+- **F8.** `run_vegeta` counts the requests that finished inside the attack's duration (`vegeta_window()`), as the Python generator's timed run does, and the load ends there. When not every worker finished one, it keeps every request over the time they took and says `slower_than_run`.
+- **F10.** The runnable passes `cpu_window_s` (`SSH_READING_SPAN_S` for SSH) to `step_node_cpu`, so a step leaves out the reading begun in the step before.
+- **F18.** `parse_ab_text` takes the mean from ab's Connection Times `Total` row when "Time per request" is well above it (ab counts unanswered requests in a timed run).
+- **F24.** A ramp step has `slow` (Python and vegeta: `slower_than_run`; ab: mean latency at least the step). `usable_steps()` and `capacity()` need `MIN_USABLE_STEPS` = 2 usable steps for a peak, unless the generator or a stalled step stopped the ramp; with fewer, the kind is `single_run` and `SLOWER_THAN_STEP` has a variant `one_step`. The ramp table marks slow steps, and `infer_utilization` leaves them out.
+- **F9, F21, F25.** `main_run_readings()` is the one selection for the log line, the summary and the table. It never keeps a reading that covers a pause or, for Kubernetes, began before the run, however few remain. `EARLY_READINGS_KEPT` is gone; `NO_UTILIZATION`'s `some_readings` says how many readings were left out when there were some.
+- **F4, F5, F13.** `RAMP_NO_CPU` suggests `K8S_STEP_FOR_MORE_READINGS_S` (or twice the step). `NO_UTILIZATION` gives the SSH interval as about a second, gives the reason that fits the run (`shorter_than_reading`, `after_ramp`), and asks for twice the run when the run was already as long as `UTIL_MIN_RUN_S`.
+- **F17.** `MAIN_FAILURES` has a variant `main_run` in the capacity summary, for a Python or vegeta closed-loop main run that had failures.
+- **F6, F20.** `_failed_pct()` and `_concurrent()` in the report.
+- **F15.** `parse_vegeta_json` drops Go's `Post "<URL>": ` before cutting a label.
+- **Capture block.** `python-lib/benchmark_capture.py`; the runnable logs `BENCHMARK CAPTURE {json}` after `BENCHMARK VERDICT`.
 
 ## How the tests change
 

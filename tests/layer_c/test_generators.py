@@ -319,3 +319,19 @@ def test_how_vegeta_and_python_end_a_timed_run(server, vegeta, tmp_path, mode):
     assert v["total"] == len(vlog) and p["total"] == len(plog)
     assert abs(v["rps"] - p["rps"]) * 4 <= 4, (v["rps"], p["rps"])   # F8: 4 s, 4 workers
     assert v["wall_s"] > 4.5   # vegeta did wait for its last responses: the case F8 is about
+
+
+def test_a_step_shorter_than_one_response(server, vegeta, tmp_path, mode):
+    """F24: a 1 s timed run against 1.5 s requests. No worker finishes a request inside it, so neither generator
+    measured a throughput there: both say slower_than_run, and fall back to every request over the time they took."""
+    server.configure(delay_ms=1500, tag="shorter-than-a-response")
+    v = _vegeta(server, vegeta, tmp_path, concurrency=4, ramp_seconds=1)
+    server.configure(delay_ms=1500, tag="shorter-than-a-response-py")
+    p = lg.run_load(server.url, BODY, 0, 4, duration_s=1)
+    record("shorter_than_a_response_" + mode, {
+        "vegeta_total": v["total"], "vegeta_wall_s": v["wall_s"], "vegeta_rps": v["rps"],
+        "vegeta_slow": v.get("slower_than_run"), "python_total": p["total"], "python_wall_s": p["wall_s"],
+        "python_rps": p["rps"], "python_slow": p.get("slower_than_run")})
+    assert v.get("slower_than_run") and p.get("slower_than_run"), (v.get("slower_than_run"), p.get("slower_than_run"))
+    for r in (v, p):
+        assert r["total"] and r["rps"] > 0 and abs(r["rps"] - r["total"] / r["wall_s"]) < 0.01 * r["rps"] + 1e-6
