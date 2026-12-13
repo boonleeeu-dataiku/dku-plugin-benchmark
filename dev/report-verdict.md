@@ -1,6 +1,6 @@
 # Report verdict: decide, then render
 
-Status: **done.** Steps 1 to 4 on 2026-12-12, step 5 on 2026-12-13 (see the "as built" sections and [phase7-review.md](phase7-review.md)), step 6 released as 0.8.0 on 2026-12-13. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Released in 0.8.0; [docs/design.md](../docs/design.md#how-the-report-text-is-built) has the short description.
+Status: **done.** Steps 1 to 4 on 2026-12-12, step 5 on 2026-12-13 (see the "as built" sections and [phase7-review.md](phase7-review.md)), step 6 released as 0.8.0 on 2026-12-13; the phase 8 fixes (see "Phase 8 as built") released as 0.9.0 on 2026-12-13. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Released in 0.8.0; [docs/design.md](../docs/design.md#how-the-report-text-is-built) has the short description.
 
 This is a design record for developers. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. When the work is done, set the status to done and add a short description of the result to `docs/design.md`.
 
@@ -237,7 +237,7 @@ Commits `d4f4753` to the docs commit, local, not pushed. One commit per fault (F
 
 ## Phase 8 as built (2026-12-13)
 
-Commits `e506cd7` to the docs commit, local, not pushed. Before and after text of every change, and the open questions, are in [phase8-review.md](phase8-review.md). The schema stays 2: one code is gone (`EARLY_READINGS_KEPT`) and variants were added, but no code changed its meaning.
+Commits `e506cd7` to the docs commit; released in 0.9.0 (2026-12-13). Before and after text of every change, and the open questions, are in [phase8-review.md](phase8-review.md). The schema stays 2: one code is gone (`EARLY_READINGS_KEPT`) and variants were added, but no code changed its meaning.
 
 - **F14.** `K8sCollector` keeps each reading's own `window` (`window_s`, from `bc.parse_go_duration`). `bc.reading_start()` is where a reading's window began (its own, or `K8S_METRICS_WINDOW_S`); `readings_in_run`, `in_a_pause`, `step_node_cpu` and the verdict's selections use it.
 - **F8.** `run_vegeta` counts the requests that finished inside the attack's duration (`vegeta_window()`), as the Python generator's timed run does, and the load ends there. When not every worker finished one, it keeps every request over the time they took and says `slower_than_run`.

@@ -2,6 +2,20 @@
 
 # Changelog
 
+## 0.9.0
+Fixes to what the report measures and says. Each was found by the automated checks against a simulated API node, or by the checks against the real generators and collectors.
+- Kubernetes: each metrics-server reading is judged by its own window (often longer than 15 s), so a ramp step's or the main run's CPU no longer takes in load from before it.
+- vegeta: throughput leaves out the wait for the last responses, as the Python generator's does, so the same server gives the same requests/s with both.
+- SSH: a ramp step's CPU leaves out the reading begun in the step before.
+- Apache Bench: a timed ramp step's mean time counts only the requests that were answered, so a slow server is no longer read as "connection delays".
+- A ramp step whose requests take longer than the step is marked "requests longer than the step, not used" instead of showing 0 requests/s, and a peak needs at least two usable steps.
+- The macro log, the summary and the utilization table use the same CPU readings of the main run, and never one that covers time before the run or a pause between repeats.
+- The notes on too few CPU readings give the SSH interval (about a second), the right reason, and a run or step length the macro accepts.
+- The capacity summary says when a Python or vegeta main run had failures.
+- Failure shares are never printed as 0.0%; "11 concurrent requests" and "1 concurrent request"; vegeta error labels name the error, not the URL.
+- The macro log has a `BENCHMARK CAPTURE` line: what the run measured and decided, as JSON, without the target, the API key, host names, addresses or pod names.
+- The macro log's single-run summary is headed "RUN SUMMARY (the ramp gave no peak)" when the ramp ran but gave no peak, instead of "(no ramp)".
+
 ## 0.8.0
 Fixes to what the report concludes. Each was found by new automated checks against a simulated API node; the report's wording is otherwise unchanged.
 - Every request failing no longer gives a peak and a recommendation. When no ramp step has at least 99% of its requests succeed, or a single closed-loop run has more than 1% failures, a "Results not usable" box replaces the Capacity summary. It lists the failures and their error kinds per ramp step and for the main run, and the figures below are marked reference only.

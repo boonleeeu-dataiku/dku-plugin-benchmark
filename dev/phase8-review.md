@@ -1,6 +1,6 @@
 # Phase 8 review: what each fix changes in the report
 
-Phase 8 of the [test plan](../tests/TEST_PLAN.md), done on 2026-12-13. Local commits on top of 0.8.0 (`9599fbc`), **not pushed, not released**: you review every report change first.
+Phase 8 of the [test plan](../tests/TEST_PLAN.md), done on 2026-12-13. Reviewed by the user and released in 0.9.0 (2026-12-13).
 
 Each section gives the commit, what changed, and the report text before and after. "Before" is the report of 0.8.0, "after" is the report at the end of phase 8 (so a later fix can show in an earlier fault's excerpt; where it does, the excerpt says so). Excerpts come from the snapshots where one changed, and otherwise from the fault's own simulated case. Lines starting `-` were removed, `+` added; `...` marks lines left out.
 
@@ -386,7 +386,7 @@ Local runs skip them (no server, SSH container or `kind`). Run `layer-c.yml` by 
 
 ## Changelog draft for the release
 
-Not in `docs/changelog.md` yet: a test requires it to start with the plugin version, which is bumped only at the release.
+The 0.9.0 entry in `docs/changelog.md` was made from it.
 
 Fixes to what the report measures and says. Each was found by the automated checks against a simulated API node, or by the checks against the real generators and collectors.
 - Kubernetes: each metrics-server reading is judged by its own window (often longer than 15 s), so a ramp step's or the main run's CPU no longer takes in load from before it.
