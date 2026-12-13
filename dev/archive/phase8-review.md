@@ -1,6 +1,8 @@
 # Phase 8 review: what each fix changes in the report
 
-Phase 8 of the [test plan](../tests/TEST_PLAN.md), done on 2026-12-13. Reviewed by the user and released in 0.9.0 (2026-12-13).
+> Archived: the phase 8 review (0.9.0). Index: [dev/archive](README.md).
+
+Phase 8 of the [test plan](test-plan-0.9.0.md), done on 2026-12-13. Reviewed by the user and released in 0.9.0 (2026-12-13).
 
 Each section gives the commit, what changed, and the report text before and after. "Before" is the report of 0.8.0, "after" is the report at the end of phase 8 (so a later fix can show in an earlier fault's excerpt; where it does, the excerpt says so). Excerpts come from the snapshots where one changed, and otherwise from the fault's own simulated case. Lines starting `-` were removed, `+` added; `...` marks lines left out.
 
