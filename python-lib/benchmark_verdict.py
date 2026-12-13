@@ -82,7 +82,7 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
     if enough:                                                                          # representative of a short run
         name = max(enough, key=lambda n: enough[n]["avg"])
         node_cpu = {"avg": enough[name]["avg"], "peak": enough[name]["peak"], "node": name,
-                    "nodes": len(set(x["node"] for x in main_samples))}
+                    "nodes": len(set(x["node"] for x in main_samples)), "pods": kube}
 
     # The main run's results
     if use_python:
@@ -436,7 +436,7 @@ def single_run_findings(main, target_ms=None, target_percentile=95, open_loop=Fa
         several = (node_cpu.get("nodes") or 1) > 1
         out.append(_finding("NODE_SATURATED", "warn", variant="busiest" if several else "one", avg=node_cpu["avg"],
                             peak=node_cpu.get("peak") or node_cpu["avg"], node=node_cpu.get("node"),
-                            nodes=node_cpu.get("nodes") or 1))
+                            nodes=node_cpu.get("nodes") or 1, pods=bool(node_cpu.get("pods"))))
     elif node_cpu and node_cpu.get("avg") is not None and node_cpu.get("nodes") == 1:
         out.append(_finding("CPU_SINGLE_RUN", "info", avg=node_cpu["avg"], peak=node_cpu.get("peak") or node_cpu["avg"]))
     if target_ms:

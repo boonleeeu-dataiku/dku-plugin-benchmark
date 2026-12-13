@@ -210,7 +210,9 @@ MESSAGES = {
     "MAIN_FAILURES.kinds": " Errors: {kinds}.",
     "MAIN_FAILURES.open_loop": " The node could not sustain this rate without rejecting requests.",
     "NODE_SATURATED.one": "**The API node was saturated.**",
-    "NODE_SATURATED.busiest": "**The busiest of the {n} API nodes ({node}) was saturated.**",
+    "NODE_SATURATED.busiest": "**The busiest of the {n} {what} ({node}) was saturated.**",
+    "NODE_SATURATED.nodes": "API nodes",
+    "NODE_SATURATED.pods": "pods",
     "NODE_SATURATED": "{head} Its CPU averaged {avg}% (peak {peak}%) during this run, so it was "
                       "close to out of CPU. That does not mean this rate is the node's maximum: past its peak, throughput "
                       "can drop. Run the concurrency ramp to find the peak.",
@@ -966,7 +968,9 @@ def _render_single_run(f):
                  kinds=_m("MAIN_FAILURES.kinds", kinds=_kind_list(errs)) if errs else "",
                  advice=_m("MAIN_FAILURES.open_loop") if d["variant"] == "open_loop" else "")
     elif code == "NODE_SATURATED":
-        msg = _m(code, head=_m("NODE_SATURATED." + d.get("variant", "one"), n=d.get("nodes"), node=_Data(d.get("node"))),
+        what = _m("NODE_SATURATED.pods" if d.get("pods") else "NODE_SATURATED.nodes")
+        msg = _m(code, head=_m("NODE_SATURATED." + d.get("variant", "one"), n=d.get("nodes"), what=what,
+                               node=_Data(d.get("node"))),
                  avg="%.0f" % d["avg"], peak="%.0f" % d["peak"])
     elif code == "CPU_SINGLE_RUN":
         msg = _m(code, avg="%.0f" % d["avg"], peak="%.0f" % d["peak"])
