@@ -206,6 +206,8 @@ MESSAGES = {
     "TEXT.this_run": "this run",
     "SINGLE_RUN.worst_of": " Figures in this line are from the worst of {n} runs.",
     "MAIN_FAILURES.single_run": "{failed} of {total} requests failed in this run{pct}.{kinds}{advice}",
+    "MAIN_FAILURES.main_run": "**{failed} of {total} requests failed in the main run{pct}.**{kinds} The ramp's figures "
+                              "above come from its own steps; see the main run's results below.",
     "MAIN_FAILURES.pct": " ({pct}%)",
     "MAIN_FAILURES.kinds": " Errors: {kinds}.",
     "MAIN_FAILURES.open_loop": " The node could not sustain this rate without rejecting requests.",
@@ -911,6 +913,11 @@ def _render_tail(f):
     elif code == "IDLE_LATENCY":
         idle = d["idle"]
         msgs = [_m(code, ms=_pms(idle, "p50") if idle.get("p50") is not None else _ms(idle.get("latency_ms")))]
+    elif code == "MAIN_FAILURES" and d.get("variant") == "main_run":   # Python or vegeta, closed loop (F17)
+        errs = d.get("errors") or {}
+        msgs = [_m("MAIN_FAILURES.main_run", failed="%d" % d["failed"], total=d["total"] or "?",
+                   pct=_m("MAIN_FAILURES.pct", pct="%.1f" % (100.0 * d["failed"] / d["total"])) if d["total"] else "",
+                   kinds=_m("MAIN_FAILURES.kinds", kinds=_kind_list(errs)) if errs else "")]
     elif code == "MAIN_FAILURES":   # variant ab_non_2xx
         msgs = [_m("MAIN_FAILURES.ab_non_2xx", failed="%d" % d["failed"], non_2xx="%d" % d["non_2xx"])]
     elif code in ("ERRATIC_PAST_PEAK", "GENERATOR_NEAR_SATURATION", "RAMP_STEP_FAILED"):

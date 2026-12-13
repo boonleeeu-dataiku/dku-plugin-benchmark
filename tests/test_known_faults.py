@@ -18,9 +18,6 @@ def _from(name, generator="python", mode="none", **form):
 # fault, the rule that sees it, the run that shows it, what is wrong
 FAULTS = [
     ("F6", "rate-zero", _from("one-failure-in-the-main-run"), "a failure shown as 0.0%"),
-    ("F17", "main-failures-unmentioned", (config("python", ramp_max_concurrency=4),
-                                          Server(failing=share(0.3, 8))),
-     "the main run's failures are not in the summary when the ramp had none"),
     ("F20", "plural", (config("python", ramp_max_concurrency=11), Server(capacity=1100, knee=64)),
      "'11 concurrent request'"),
 ]

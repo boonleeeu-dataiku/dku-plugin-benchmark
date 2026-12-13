@@ -117,6 +117,10 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
                       for st in stalled_steps]
     if ab_main is not None and ab_main.get("failed"):
         ctx["main_errors"] = {"failed": ab_main["failed"], "non_2xx": ab_main.get("non_2xx") or 0}
+    elif use_python and not open_loop and not repeat and py_result.get("failed"):
+        # a closed-loop main run's failures, said in the capacity summary even when the ramp had none (F17)
+        ctx["main_errors"] = {"failed": py_result["failed"], "total": py_result.get("total"),
+                              "errors": py_result.get("errors")}
     ctx["node_cpu_by_c"] = node_cpu_by_c
     ctx["cores"] = cores if collector == "ssh" else None
     if open_loop and py_result:
@@ -431,7 +435,11 @@ def _capacity_tail_findings(cap, inf, ctx):
         out.append(_finding("IDLE_LATENCY", "info", idle=_level(cap["idle"])))
     me = ctx.get("main_errors")
     if me:
-        out.append(_finding("MAIN_FAILURES", "warn", variant="ab_non_2xx", failed=me["failed"], non_2xx=me["non_2xx"]))
+        if "non_2xx" in me:
+            out.append(_finding("MAIN_FAILURES", "warn", variant="ab_non_2xx", failed=me["failed"], non_2xx=me["non_2xx"]))
+        else:
+            out.append(_finding("MAIN_FAILURES", "warn", variant="main_run", failed=me["failed"], total=me["total"],
+                                errors=me["errors"]))
     pk = (inf or {}).get("past_knee")
     if pk and pk.get("erratic"):
         out.append(_finding("ERRATIC_PAST_PEAK", "warn"))
