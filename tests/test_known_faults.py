@@ -39,8 +39,6 @@ FAULTS = [
      "'11 concurrent request'"),
     ("F21", "pause-readings", (config("vegeta", "kubernetes", False, repeat_runs=3), Server(metrics_every=(50, 70))),
      "readings from the pauses between repeats are averaged in, and no note says so"),
-    ("F22", "generator-and-errors", (config("python"), Server(knee=1, generator_cpu=0.95, failing=share(0.005))),
-     "a peak is reported for a saturated load generator, because its step also had failures"),
     ("F23", "dead-repeat", (config("vegeta", ramp=False, loop_type="open", target_rate=10, repeat_runs=3),
                             Server(failures=only_in_the_last_load(500, 1))),
      "one repeat fails entirely: the summary opens with '0 requests/s (mean n/a)'"),

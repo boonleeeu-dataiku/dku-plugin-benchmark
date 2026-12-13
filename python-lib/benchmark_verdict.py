@@ -100,7 +100,11 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
     ctx = {"tested": [st["concurrency"] for st in ramp], "step_seconds": step_seconds,
            "ramp_stop_text": bc.RAMP_STOP_TEXT.get(ramp_stop),
            "gen_bound": any(st.get("gen_bound") for st in ramp), "failed_step": ramp_stop == "errors",
-           "generator_limited": ramp_stop == "generator_bound", "ramp_stop": ramp_stop,
+           # the ramp checks failures first, so a last step that also saturated the generator stops it "for errors":
+           # it is limited by the generator all the same (F22)
+           "generator_limited": ramp_stop == "generator_bound" or (ramp_stop == "errors" and bool(ramp)
+                                                                   and bool(ramp[-1].get("gen_bound"))),
+           "ramp_stop": ramp_stop,
            "collector": collector, "keep_alive": keep_alive, "pod_cpu_limit": pod_cpu_limit}
     ctx["repeat"] = repeat
     ctx["stalled"] = [{"concurrency": st["concurrency"], "rps": st["rps"], "cpu": st["node_cpu_avg"]}

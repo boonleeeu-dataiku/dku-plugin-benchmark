@@ -37,7 +37,6 @@ KNOWN_FAULTS = (
     ("F18", "ab-delays", ("CONNECTION_DELAYS",)),
     ("F20", "plural", (None,)),
     ("F21", "pause-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
-    ("F22", "generator-and-errors", GENERATOR_CODES),
     ("F23", "dead-repeat", (None,)),
     ("F24", "slow-server", (None,)),
 )
