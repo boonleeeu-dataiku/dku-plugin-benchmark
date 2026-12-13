@@ -26,7 +26,7 @@ Questions for you are marked **Question**. Each one was a choice I made where th
 | `25bf5d6` | Docs: test plan, design record, this file |
 | `442cf2d` | Q3: several nodes, none saturated: the busiest node's CPU in the summary |
 | `a8b886e` | Q8: the single run's first line has the code `SINGLE_RUN` |
-| (this file) | Answers recorded, Q9 in the plan's F24 row |
+| `564304a` | Answers recorded, Q9 in the plan's F24 row |
 
 ---
 
