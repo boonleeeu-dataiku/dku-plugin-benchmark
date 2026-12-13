@@ -29,7 +29,6 @@ KNOWN_FAULTS = (
     ("F4", "advice-step", (None,)),
     ("F5", "advice-ssh", (None,)),
     ("F6", "rate-zero", (None,)),
-    ("F8", "vegeta-drain", (None,) + DRAIN_CODES),
     ("F9", "log-cpu", (None,)),
     ("F10", "ssh-ramp-cpu", (None,)),
     ("F13", "short-run-note", (None,)),
@@ -314,8 +313,9 @@ def _generator_and_errors(run):
 
 
 def _slow_step(run, load):
-    """A ramp step that took longer than the step, because a request outlasted it (F12)."""
-    return load.end - load.start > _step_seconds(run) + 1e-3
+    """A ramp step that took longer than the step, because a request outlasted it (F12), or whose requests take more
+    than half the step, so that no worker finishes two of them inside it (F24)."""
+    return load.end - load.start > _step_seconds(run) + 1e-3 or (load.latency_ms or 0) / 1000.0 > _step_seconds(run) / 2
 
 
 def _long_windows(run):

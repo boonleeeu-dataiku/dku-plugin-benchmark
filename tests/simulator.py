@@ -207,19 +207,22 @@ class World(object):
             workers = None if rate else int(flag("-max-workers"))
             start = self.now
             records, wall = self.send(concurrency=workers, rate=rate, seconds=float(flag("-duration").rstrip("s")))
-            self._attack = (start, records, wall)
+            self._attack = (start, records, wall, workers is not None)
             self._cpu_time += wall * self.server.generator_cpu * 7   # vegeta's budget is all 8 cores, not one
             return subprocess.CompletedProcess(args, 0, b"", b"")
         self.now += self.server.processing_s
         return subprocess.CompletedProcess(args, 0, self._vegeta_json().encode(), b"")
 
     def _vegeta_json(self):
-        start, records, wall = self._attack
+        start, records, wall, closed = self._attack
         straggle = self.server.straggler_s
         gap = (wall - records[-1][0] / 1000.0) / max(1, len(records) - 1)   # the last response ends the attack
         lines = []
         for i, (ms, ok) in enumerate(records):
-            stamp = datetime.fromtimestamp(start + i * gap, timezone.utc).isoformat().replace("+00:00", "Z")
+            at = start + i * gap
+            if closed and ms / 1000.0 <= wall:   # a worker sends its next request only once the last one is back: one
+                at = min(at, start + wall - ms / 1000.0)   # that fits in the attack is not still out at its end
+            stamp = datetime.fromtimestamp(at, timezone.utc).isoformat().replace("+00:00", "Z")
             if straggle and i == len(records) - 1:
                 ms += straggle * 1000.0
             if ok:

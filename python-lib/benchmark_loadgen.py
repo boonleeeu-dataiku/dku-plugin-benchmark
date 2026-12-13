@@ -320,11 +320,13 @@ def parse_vegeta_json(text):
                 body = _body_snippet(base64.b64decode(r["body"]))
             except Exception:
                 body = None
-        records.append({"latency_ms": lat_ms, "ok": ok, "error": label, "body": body})
+        rec = {"latency_ms": lat_ms, "ok": ok, "error": label, "body": body}
+        records.append(rec)
         if r.get("timestamp"):
             t = _parse_ts(r["timestamp"])
             first = t if first is None else min(first, t)
             end = t + lat_ms / 1000.0
+            rec["start"], rec["end"] = t, end   # epoch seconds: which requests finished inside the attack (F8)
             last = end if last is None else max(last, end)
     wall = (last - first) if (first is not None and last is not None) else 0.0
     return records, wall
@@ -356,8 +358,27 @@ def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60,
     out = subprocess.run([vegeta, "encode", "--to", "json", result_path],
                          check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode("utf-8")
     records, wall = parse_vegeta_json(out)
+    # vegeta stops sending at the end of the attack but waits for the responses still on their way, so its wall time
+    # includes that wait (F8). As for the Python generator's timed run, throughput is the requests that finished
+    # within the attack's duration divided by the duration, and the load ends there. wall_s stays the whole time, as
+    # for Python. When not every worker finished a request inside the window (a server slower than the attack), the
+    # window measures nothing: then it is every request over the time they took, as before.
+    window = vegeta_window(records, duration)
     gen = generator_load(cpu_s, attack_wall, float(os.cpu_count() or 1)) if cpu_s is not None else None
     out = summarize(records, wall, "open" if rate else "closed", concurrency=None if rate else int(concurrency),
                     target_rate=rate, generator="vegeta", gen_load=gen)
+    if window and window["done"] >= (1 if rate else max(1, int(concurrency))):
+        out["rps"] = window["done"] / duration
+        load_end = min(load_end, window["deadline"])
     out["load_end"] = load_end
     return out
+
+
+def vegeta_window(records, duration):
+    """The attack's window from vegeta's own timestamps: dict(deadline = first request + duration (epoch seconds),
+    done = requests that finished by then), or None without timestamps or duration."""
+    starts = [r["start"] for r in records if r.get("start") is not None]
+    if not starts or not duration or duration <= 0:
+        return None
+    deadline = min(starts) + duration
+    return {"deadline": deadline, "done": sum(1 for r in records if r.get("end") is not None and r["end"] <= deadline)}

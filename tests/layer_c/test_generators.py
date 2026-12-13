@@ -292,8 +292,9 @@ def test_vegeta_tls_verification(vegeta, tmp_path):
 
 
 def test_how_vegeta_and_python_end_a_timed_run(server, vegeta, tmp_path, mode):
-    """F8 depends on how real vegeta ends a run: does it wait for the responses still on their way, and does its
-    throughput include that wait? Recorded for phase 8; asserts only what both generators must agree on."""
+    """How real vegeta ends a run: it waits for the responses still on their way (2026-12-12: 13 requests, wall 6.0 s
+    for a 4 s attack). Since F8 was fixed its throughput leaves that wait out, as Python's does: both count the
+    requests that finished inside the run's window, so they agree to within one request per worker."""
     server.configure(delay_ms=1500, tag="end-of-run")
     v = _vegeta(server, vegeta, tmp_path, concurrency=4, ramp_seconds=4)
     vlog = predict(server.log())
@@ -304,3 +305,5 @@ def test_how_vegeta_and_python_end_a_timed_run(server, vegeta, tmp_path, mode):
         "vegeta_total": v["total"], "vegeta_server": len(vlog), "vegeta_wall_s": v["wall_s"], "vegeta_rps": v["rps"],
         "python_total": p["total"], "python_server": len(plog), "python_wall_s": p["wall_s"], "python_rps": p["rps"]})
     assert v["total"] == len(vlog) and p["total"] == len(plog)
+    assert abs(v["rps"] - p["rps"]) * 4 <= 4, (v["rps"], p["rps"])   # F8: 4 s, 4 workers
+    assert v["wall_s"] > 4.5   # vegeta did wait for its last responses: the case F8 is about

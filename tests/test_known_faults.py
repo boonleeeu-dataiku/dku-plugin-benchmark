@@ -21,7 +21,6 @@ FAULTS = [
      "advises ramp steps that would be refused"),
     ("F5", "advice-ssh", (config("python", "ssh", num_requests=100), Server()), "wrong SSH sampling interval"),
     ("F6", "rate-zero", _from("one-failure-in-the-main-run"), "a failure shown as 0.0%"),
-    ("F8", "vegeta-drain", (config("vegeta"), Server(straggler_s=3.0)), "vegeta throughput includes the drain"),
     ("F9", "log-cpu", (config("python", "kubernetes", concurrency=1, num_requests=900), Server()),
      "the log's main-run CPU includes readings the report leaves out"),
     ("F10", "ssh-ramp-cpu", (config("python", "ssh"), Server()), "an SSH ramp step's CPU includes the step before"),
