@@ -25,9 +25,9 @@ Status on 2026-12-13: **phases 1 to 5 done. Phase 6 (Layer C) built; its simulat
 - Six metamorphic relations in `tests/test_metamorphic.py`.
 - One mutation pass on `benchmark_verdict.py`.
 - F14 reproduced in the simulator.
-- **New faults F16 to F23**, recorded as strict xfails, none fixed. Worth reading before phase 7: F16, F18, F19, F22 and F23 are wrong conclusions like F1 to F12, and phase 7 as planned does not include them.
+- **New faults F16 to F23**, recorded as strict xfails, none fixed. F16, F19, F22 and F23 join phase 7 (decided 2026-12-13); the others go to phase 8.
 
-**Next: phase 7**, the fixes. It changes report text and needs the user: decide `OVERLOAD_CPU_PCT` ([open question](../dev/report-verdict.md#open-question-decide-before-the-step-named)) and which of F16 to F23 join phase 7 rather than phase 8. Phase 6 follow-ups (calibration of the simulator's metrics-server timings, the whole macro under Layer C, fixtures) are separate.
+**Next: phase 7**, the fixes: F1, F2, F3, F7, F11, F12, F16, F19, F22 and F23, with `OVERLOAD_CPU_PCT` = 90 (both decided 2026-12-13). It changes report text, so the user reads each fix's snapshot diff. Phase 6 follow-ups (calibration of the simulator's metrics-server timings, the whole macro under Layer C, fixtures) are separate.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
@@ -107,7 +107,7 @@ All present in 0.7.50. F1 to F14 and F16 to F23 each have a strict expected fail
 
 **Also seen by generated scenarios, the same causes as faults above** (each fix should be checked against these): F1, all requests failing also prints "Latency target ... not available for this load generator"; F2, the delay check uses the nodes' average CPU, so a slow tail with one node at 99% and one idle is "connection delays"; F8, vegeta's wait for late responses also lowers the load generator's CPU share and the main run's node CPU, and can make an open-loop rate look above the peak; F12, a ramp step shorter than the response time shows 0 requests/s, counts it as a collapse, and can advise a level whose requests failed.
 
-**Fix order.** Faults are fixed in phases 7 and 8, after phases 5 and 6 have had a chance to find more. F1 and F2 most mislead a sizing decision, so they go first (phase 7); their fixes are agreed (see [Decisions](#decisions)). F8 waits for phase 6, because its fix depends on how real vegeta ends a run.
+**Fix order.** Faults are fixed in phases 7 and 8, after phases 5 and 6 have had a chance to find more. F1 and F2 most mislead a sizing decision, so they go first (phase 7); their fixes are agreed (see [Decisions](#decisions)). F16, F19, F22 and F23 also give wrong or contradictory conclusions, so they join phase 7; F16 sits with F2, since both are about which CPU readings count. F8 waits for phase 6, because its fix depends on how real vegeta ends a run.
 
 **To fix a fault:** change the plugin, remove its entry from `KNOWN_FAULTS` in `tests/report_rules.py` and its row in `test_known_faults.py`, then update the snapshots (`UPDATE_SNAPSHOTS=1`) and read the diff. Several snapshots record faulty text on purpose, so each fix shows there.
 
@@ -148,8 +148,8 @@ Phases 1 to 3 are done: setup and CI; the simulator, rules and past bugs; behavi
 | 4 | Verdict refactor, steps 1 to 4 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work), using the refactor corpus. Layer C spike alongside (done) | Corpus and snapshots byte-identical through steps 1 to 3; every claim in the report comes from a finding code; rules check the verdict and the `data-finding` codes; no `CONFLICTS` pair in any scenario; the spike's answer recorded (done) |
 | 5 | On the verdict: known faults hidden per (code, scenario), not per rule (done as a rule name given only in a run that has what the fault needs); generated scenarios; metamorphic relations; one mutation-testing pass | Every rule active wherever no known fault applies; generated scenarios running on every push; one large run (several thousand draws) with no new fault before the phase closes; new faults added to the faults table |
 | 6 | Layer C: test server, SSH container, `kind` cluster, real generators, calibration | Three generators and both collectors checked against the server log in CI; simulator constants cover what `kind` showed |
-| 7 | Fix what the report concludes (F1, F2, F3, F7, F11, F12): steps 5 and 6 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work); release | Those expected failures gone |
-| 8 | Fix the rest (F4 to F6, F8 to F10, F13, F14, and anything phases 5 and 6 found); capture block in the macro log; release | No expected failures left |
+| 7 | Fix what the report concludes (F1, F2, F3, F7, F11, F12, F16, F19, F22, F23): steps 5 and 6 of [dev/report-verdict.md](../dev/report-verdict.md#order-of-work); release | Those expected failures gone |
+| 8 | Fix the rest (F4 to F6, F8 to F10, F13 to F15, F17, F18, F20, F21, and anything found later); capture block in the macro log; release | No expected failures left |
 | 9 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | A mismatch is a fault in the simulator, Layer C or the plugin: find out which, then fix it there |
 
 **Why this order.** Phases 1 to 3 only find faults inside what someone thought of, and the real generators and collectors never run in CI; so the checks that find faults without a real API node (phases 5 and 6) come before the fixes, and real runs only calibrate. The verdict refactor comes first so that those checks compare data instead of matching the report's wording; it changes no text, so faults are still found before any is fixed.
@@ -268,7 +268,7 @@ For phase 6:
 
 ## Decisions
 
-Agreed 2026-12-11 and 2026-12-12.
+Agreed 2026-12-11 to 2026-12-13.
 
 | Question | Decision |
 |---|---|
@@ -278,6 +278,8 @@ Agreed 2026-12-11 and 2026-12-12.
 | Several nodes (F2) | Judge saturation by the busiest node, as ramp steps already do |
 | Kubernetes part of Layer C | Built in phase 6: the spike showed `kind` with metrics-server is reliable on GitHub Actions |
 | Add the capture block to the bundle (phase 8)? | Yes |
+| Which new faults join phase 7 | F16, F19, F22 and F23 (wrong or contradictory conclusions). F15, F17, F18, F20 and F21 go to phase 8 |
+| `OVERLOAD_CPU_PCT` | 90, the same as `SATURATED_CPU_PCT`: "overloaded" needs measured CPU of at least 90%, or failed requests |
 | How report text is built | Decide, then render: `benchmark_verdict.decide()` returns numbers and finding codes, precedence is one table, `benchmark_report.py` only renders templates. Details in [dev/report-verdict.md](../dev/report-verdict.md) |
 
 ## What stays manual

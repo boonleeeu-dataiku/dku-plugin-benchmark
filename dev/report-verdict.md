@@ -57,7 +57,7 @@ The constants that already exist stay in `benchmark_collectors.py` and are impor
 | `POD_LIMIT_CPU_PCT` | 90 | pod at its CPU limit |
 | `SATURATED_CPU_PCT` | 90 | single run: node saturated |
 | `AT_LIMIT_CPU_PCT` | 95 | ramp stopped with the node at its CPU limit |
-| `OVERLOAD_CPU_PCT` | 85, to confirm | "overloaded" needs measured CPU at or above this, or failed requests (F7, F11) |
+| `OVERLOAD_CPU_PCT` | 90 (decided 2026-12-13; the code still says 85 until step 5) | "overloaded" needs measured CPU at or above this, or failed requests (F7, F11) |
 | `OVERLOAD_COST_RATIO` | 2 | CPU per request at the collapse against at the peak |
 | `RAMP_MISSED_PEAK_FACTOR` | 1.1 | main run above the ramp's peak |
 | `USABLE_SUCCESS_FRACTION` | 0.99 | F1: a ramp step counts as usable only with at least this share successful |
@@ -239,10 +239,15 @@ Each step is its own commit, with all tests passing and the snapshots unchanged 
    - F3: per-pod cores in `CPU_SCALE`
    - F7 and F11: `OVERLOADED` needs `OVERLOAD_CPU_PCT` or failures
    - F12: `SLOWER_THAN_STEP` replaces "tick the ramp" and "about 0 requests/s"
+   - F16: leave out a reading that began before a short main run, as with F2's choice of readings
+   - F19: no "the node was not the limit" beside "the pod is at its CPU limit" (a `SUPPRESSES` or `CONFLICTS` row)
+   - F22: a saturated generator with a failed request gives "limited by the load generator", not a peak
+   - F23: an open-loop run, or repeat, that fails entirely says so first, not "about 0 requests/s"
 
    For each: remove the xfail, update the snapshots, and read the diff.
 6. **Release:** bump `plugin.json` and add a changelog entry. Steps 1 to 4 change the bundle but not the report, so they ship with this release, not on their own. Then update this page's status to done and add a short "How the report text is built" section to `docs/design.md`.
 
-## Open question (decide before the step named)
+## Decided before step 5
 
-- **`OVERLOAD_CPU_PCT`** (before step 5): 85, as the rules use now, or the same as `SATURATED_CPU_PCT` (90)?
+- **`OVERLOAD_CPU_PCT`** = 90, the same as `SATURATED_CPU_PCT` (2026-12-13). Step 5 changes the constant with the F7 and F11 fix.
+- **Faults found by phase 5** that join step 5: F16, F19, F22 and F23 (2026-12-13).
