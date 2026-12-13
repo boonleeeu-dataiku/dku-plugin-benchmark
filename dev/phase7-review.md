@@ -194,7 +194,7 @@ Snapshot `very-slow-server`:
 ```
 
 - **Question.** The advice says "several times the response time" and gives no number of seconds. The docs give no rule for one.
-- **Question: new fault F24.** The "also seen" symptom is a measurement fault, not a verdict fault. A ramp step shorter than one response shows 0 requests/s in the ramp table and chart (true 7.2). Fixing it means changing how the Python generator counts a step, which the design does not cover. I recorded it as F24, a strict xfail, for phase 8. In 3000 generated draws it never led to a wrong verdict.
+- **Question: new fault F24.** The "also seen" symptom is a measurement fault, not a verdict fault. A ramp step shorter than one response shows 0 requests/s in the ramp table and chart (true 7.2). Fixing it means changing how the Python generator counts a step, which the design does not cover. I recorded it as F24, a strict xfail, for phase 8. In 3000 generated draws it never led to a wrong verdict; in 20000 it did twice (seed 13848, see "Changes beyond the faults themselves").
 
 ## F19: "the pod is at its CPU limit" and "the node was not the limit" together
 
