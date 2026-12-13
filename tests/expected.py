@@ -4,6 +4,7 @@ expected(run) returns the kind, the capacity numbers and, per finding code, True
 None (undefined: no agreed answer, or the run is too close to a threshold to tell). Nothing is imported from the
 plugin: the thresholds below are the agreed rules, written down a second time so that a changed constant is noticed.
 """
+import math
 from collections import namedtuple
 
 from simulator import IDLE_CPU, K8S_EVERY_S, node_cpu
@@ -279,6 +280,9 @@ def expected(run):
             codes["PAUSES_LEFT_OUT"] = False
         if codes["NO_UTILIZATION"] is not False:
             need = NEEDED_S[mode]
+            run_s = run.main[-1].end - run.main[0].start
+            if run_s >= need:   # the advice asks for twice a run already that long (F13)
+                need = 2 * math.ceil(run_s)
             busy = main.rps * need / NEW_CONNECTIONS if main.rps else 0
             at_risk = generator == "python" and not cfg.get("keep_alive") and _above(busy, 1, 0.05)
             codes["PORT_EXHAUSTION_RISK"] = at_risk if codes["NO_UTILIZATION"] else False if at_risk is False else None

@@ -102,8 +102,8 @@ MESSAGES = {
                              "steps affected: {steps}). No capacity figures are given. Run the test again, ideally with "
                              "Reuse connections or from a host closer to the node.",
     "RETRANSMITS": "The load generator host retransmitted {retrans} of {sent} TCP segments ({pct}%) during the run.",
-    "QUEUE_FULL": "**The API node's own request queue filled up** (HTTP 503 \"Request queue is full\") at {levels} "
-                  "concurrent requests. That limit belongs to the service, not to the network, so it is real. The "
+    "QUEUE_FULL": "**The API node's own request queue filled up** (HTTP 503 \"Request queue is full\") at {at}. "
+                  "That limit belongs to the service, not to the network, so it is real. The "
                   "concurrency at which it was reached may be affected by the delays, so repeat the test before relying "
                   "on the level.",
     "OPEN_LOOP_RATE.head": "**Open-loop test at {rate} requests/s:** ",
@@ -643,7 +643,7 @@ def inconclusive_summary_html(v, ramp=None):
             if still_valid:
                 lines.append(valid)
                 still_valid = False
-            lines.append(Line(sev, code, _m(code, levels=", ".join(str(c) for c in d["levels"]))))
+            lines.append(Line(sev, code, _m(code, at=_concurrent(", ".join(str(c) for c in d["levels"])))))
     if still_valid:
         lines.append(valid)
     return _summary_box("Results not conclusive", lines, render_html(_m("CONNECTION_DELAYS.foot")), "CONNECTION_DELAYS")

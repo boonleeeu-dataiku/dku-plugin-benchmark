@@ -191,6 +191,16 @@ def _step_seconds(run):
     return run.config.get("ramp_step_seconds") or (60 if run.world.mode == "kubernetes" else 5)
 
 
+def _step_slack(run, load):
+    """How far a ramp step's throughput may be from the true rate. A timed step counts the requests that finished inside
+    it (F8): when the slow tail's requests outlast the step, those never do, so the count falls short by about the
+    tail's share."""
+    tail = run.world.server.tail
+    if tail and (load.p99 or 0) / 1000.0 > _step_seconds(run):
+        return 0.02 + 1.5 * tail[0]
+    return 0.02
+
+
 def _slower_than_a_step(run):
     return any(l.end - l.start > (run.config.get("ramp_step_seconds") or 5) + 1 for l in run.ramp) \
         and run.world.mode != "kubernetes"
@@ -253,13 +263,14 @@ def count_rules(run, rep):
         for row, load in zip(rows, run.ramp):
             if load in marked and number(row.get("Failed")) == load.failed:
                 continue
-            if not _close(number(row.get("Requests/s")), load.rps) or number(row.get("Failed")) != load.failed:
+            if not _close(number(row.get("Requests/s")), load.rps, _step_slack(run, load)) \
+                    or number(row.get("Failed")) != load.failed:
                 out.append("%s: ramp c=%d shows %s req/s, %s failed; true %.1f, %d" % (
                     _throughput_rule(run, load), load.concurrency, row.get("Requests/s"), row.get("Failed"), load.rps,
                     load.failed))
         drawn = [(x, y) for x, y in run.world.plots if x == [l.concurrency for l in run.ramp]]
         if len(run.ramp) >= 2 and not _slower_than_a_step(run) and (
-                not drawn or any(not _close(y, l.rps) for y, l in zip(drawn[0][1], run.ramp) if l not in marked)):
+                not drawn or any(not _close(y, l.rps, _step_slack(run, l)) for y, l in zip(drawn[0][1], run.ramp) if l not in marked)):
             slow = any(_slow_step(run, l) for l in run.ramp)
             late = any(_throughput_rule(run, l) == "vegeta-drain" for l in run.ramp)
             out.append("%s: the ramp chart does not plot the measured throughput"
