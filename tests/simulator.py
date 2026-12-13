@@ -275,6 +275,7 @@ class SimCollector(bc.Collector):
         self.has_cpu_limit = kube and world.server.cpu_limit
         # like the real collectors: SSH reports a host's cores, Kubernetes the pods' limits added up
         self.cores = (2.0 * len(self.nodes) if self.has_cpu_limit else None) if kube else 2.0
+        self.pod_cores = [2.0] * len(self.nodes) if kube and self.has_cpu_limit else None
         self.errors = list(world.server.collector_errors)
 
     def start(self, t0=None):

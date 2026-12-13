@@ -8,6 +8,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python-lib"))
 
 import benchmark_collectors as bc  # noqa: E402
+import benchmark_report as br  # noqa: E402
 import benchmark_verdict as bv  # noqa: E402
 
 
@@ -106,3 +107,19 @@ def test_the_main_run_adds_its_place_to_the_summary_finding():
     assert found["MAIN_FAILURES"]["where"] == ["summary", "main"]
     assert found["MAIN_FAILURES"]["data"]["variant"] == "closed_loop" and found["MAIN_FAILURES"]["data"]["non_2xx"] == 0
     assert found["NO_PEAK_SINGLE_RUN"]["where"] == ["summary", "main"]
+
+
+def test_the_cpu_scale_is_one_pods_limit_not_the_sum():   # F3
+    samples = [{"t": t, "node": pod, "cpu_pct": 50.0} for t in (20.0, 35.0, 50.0) for pod in ("pod-1", "pod-2")]
+    table = bv.table_readings(samples, 0.0, 60.0)
+
+    def scale(cores):
+        f = next(f for f in bv.table_findings(samples, table, 0.0, (), True, cores, False) if f["code"] == "CPU_SCALE")
+        return f["data"]["variant"], f["data"]["cores"]
+    assert scale([2.0]) == ("limit", 2.0)
+    assert scale([2.0, 2.0]) == ("limit_per_pod", 2.0)
+    assert scale([1.0, 2.0]) == ("limit_differs", [1.0, 2.0])
+    assert scale(None) == ("no_limit", None)
+    html = br.utilization_notes_html([{"code": "CPU_SCALE", "severity": "info", "where": ["main"],
+                                       "data": {"variant": "limit_per_pod", "cores": 2.0, "pods": 2}}])
+    assert "100% = 2 cores, the limit of one pod (2 pods, 4 cores in all)" in html

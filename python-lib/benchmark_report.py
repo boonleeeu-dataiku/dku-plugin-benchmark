@@ -254,6 +254,10 @@ MESSAGES = {
     "FEW_SAMPLES": "Some rows rest on fewer than 3 samples, so average and peak are not meaningful (a Kubernetes sample "
                    "appears only about every 15 s). Use a longer run.",
     "CPU_SCALE.limit": "CPU is a share of the pod's CPU limit (or request): 100% = {cores} {unit}.",
+    "CPU_SCALE.limit_per_pod": "CPU is a share of each pod's own CPU limit (or request): 100% = {cores} {unit}, the "
+                               "limit of one pod ({pods} pods, {total} cores in all).",
+    "CPU_SCALE.limit_differs": "CPU is a share of each pod's own CPU limit (or request), which differs between pods "
+                               "({cores} cores): 100% is the limit of the pod in that row.",
     "CPU_SCALE.no_limit": "The measured pods have no CPU limit or request, so CPU is cores used x 100 (100% = one core), "
                           "not a share of a limit.",
     "START_READINGS_LEFT_OUT": "Average and peak leave out {left} of the run: each reading averages usage over "
@@ -687,8 +691,12 @@ def utilization_notes_html(findings):
         note("FEW_SAMPLES")
     d = shown.get("CPU_SCALE")
     if d:
-        if d["variant"] == "limit":
-            note("CPU_SCALE", "CPU_SCALE.limit", cores="%g" % d["cores"], unit=_plural(d["cores"], "core", "cores"))
+        if d["variant"] in ("limit", "limit_per_pod"):
+            note("CPU_SCALE", "CPU_SCALE." + d["variant"], cores="%g" % d["cores"],
+                 unit=_plural(d["cores"], "core", "cores"), pods="%d" % d.get("pods", 1),
+                 total="%g" % (d["cores"] * d.get("pods", 1)))
+        elif d["variant"] == "limit_differs":
+            note("CPU_SCALE", "CPU_SCALE.limit_differs", cores=", ".join("%g" % c for c in d["cores"]))
         else:
             note("CPU_SCALE", "CPU_SCALE.no_limit")
     d = shown.get("START_READINGS_LEFT_OUT")

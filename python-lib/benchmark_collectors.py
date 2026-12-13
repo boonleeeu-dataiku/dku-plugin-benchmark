@@ -324,6 +324,8 @@ class K8sCollector(Collector):
                 mem_lim += parse_mem_quantity_mb(lim.get("memory") or req.get("memory") or 0)
             self._limits[pod.metadata.name] = (cpu_lim, mem_lim)
         self.cores = sum(v[0] for v in self._limits.values()) or None
+        # each pod's own CPU limit (or request): its CPU % is relative to that, not to the sum (F3)
+        self.pod_cores = [v[0] for v in self._limits.values()] if self.cores else None
 
     def limits_text(self):
         """Detected pod resources for the report, or None when the pods have no CPU limit or request."""

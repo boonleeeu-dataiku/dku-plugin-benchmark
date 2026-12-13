@@ -677,14 +677,20 @@ def ab_findings(ab_main, keep_alive_counts=None, ab_gen=None):
 
 
 def table_findings(samples, table, ab_start, pauses, kube, cores, with_ramp):
-    """The notes under the utilization table. table: table_readings(), with enough readings to show it; cores: the pod's
-    CPU limit or request a collector detected."""
+    """The notes under the utilization table. table: table_readings(), with enough readings to show it; cores: what a
+    collector detected: for Kubernetes each pod's CPU limit or request (a list, one per pod), which is what a pod's
+    CPU % is relative to (F3), or one number."""
     kept, skipped = steady_readings(samples, table["kept"], ab_start) if kube else (table["kept"], 0)
     out = []
     if min(_per_node(samples, kept)) < FEW_SAMPLES:
         out.append(_finding("FEW_SAMPLES", "warn", "main"))
     if kube:
-        out.append(_finding("CPU_SCALE", "info", "main", variant="limit" if cores else "no_limit", cores=cores))
+        per_pod = list(cores) if isinstance(cores, (list, tuple)) else [cores] if cores else []
+        distinct = sorted(set(per_pod))
+        variant = "no_limit" if not distinct else "limit" if len(per_pod) == 1 else \
+            "limit_per_pod" if len(distinct) == 1 else "limit_differs"
+        out.append(_finding("CPU_SCALE", "info", "main", variant=variant, cores=distinct[0] if len(distinct) == 1 else
+                            (distinct or None), pods=len(per_pod)))
         early = [i for i in kept if samples[i]["t"] < ab_start + bc.K8S_METRICS_WINDOW_S]
         if skipped:
             out.append(_finding("START_READINGS_LEFT_OUT", "info", "main", skipped=skipped, ramp=with_ramp))

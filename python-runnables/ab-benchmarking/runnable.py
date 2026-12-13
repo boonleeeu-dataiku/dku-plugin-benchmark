@@ -416,7 +416,7 @@ class MyRunnable(Runnable):
             retrans=retrans, main_rps=main_rps, has_collectors=bool(collectors),
             collector_errors=[e for col in collectors for e in col.errors], by_requests=by_requests, main_p50=main_p50,
             main_gen_cpu=main_gen_cpu, new_conn=new_conn, ab_gen=ab_gen,
-            collector_cores=next((col.cores for col in collectors if getattr(col, 'cores', None)), None))
+            collector_cores=self._scale_cores(collectors))
         pauses, pause_lag = ev['pauses'], ev['pause_lag']
         # In an open-loop run the load is the rate, not the Concurrency field, so concurrency-based notes do not apply
         open_loop, main_c = ev['open_loop'], ev['main_c']
@@ -626,6 +626,15 @@ class MyRunnable(Runnable):
         saturated = any(f["code"] in ("MAIN_GENERATOR_BOUND", "AB_GENERATOR_BOUND") for f in findings)
         return text + (" (saturated, see warning)" if saturated else " (not a limiting factor)")
 
+    @staticmethod
+    def _scale_cores(collectors):
+        """What 100% CPU stands for in the utilization table: a host's cores (SSH), or each pod's own CPU limit or
+        request, one entry per pod (Kubernetes: a pod's CPU % is relative to its own limit, F3)."""
+        for col in collectors:
+            if getattr(col, 'pod_cores', None):
+                return list(col.pod_cores)
+        return next((col.cores for col in collectors if getattr(col, 'cores', None)), None)
+
     def _python_report_html(self, r, call_desc, findings=None):
         import base64
         import io
@@ -715,7 +724,7 @@ class MyRunnable(Runnable):
         if own is None:
             own = bv.utilization_findings(
                 self.config.get('collector'), samples, errors,
-                next((col.cores for col in collectors if getattr(col, 'cores', None)), None), ab_start, ab_end, pauses,
+                self._scale_cores(collectors), ab_start, ab_end, pauses,
                 pause_lag_s, ramp, ramp_stop, cap)
         if collectors and not errors and not samples:
             html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests, main_p50, main_gen_cpu,
