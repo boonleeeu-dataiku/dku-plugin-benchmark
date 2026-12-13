@@ -282,7 +282,9 @@ class MyRunnable(Runnable):
         # Optional ramp (black-box inference): fixed-duration runs at concurrency 1, 2, 4, ... after a warm-up,
         # until the throughput knee is confirmed (or a safety stop / the maximum is reached)
         ramp, ramp_stop = [], None
-        cpu_window_s = bc.K8S_METRICS_WINDOW_S if self.config.get('collector') == 'kubernetes' else 0
+        # how long a reading averages before its timestamp, when it does not say: a step uses only the readings that
+        # began inside it (an SSH reading begun in the step before takes in its load: F10)
+        cpu_window_s = {'kubernetes': bc.K8S_METRICS_WINDOW_S, 'ssh': SSH_READING_SPAN_S}.get(self.config.get('collector'), 0)
         retrans0 = bc.tcp_retransmits()   # TCP retransmits on this host during the whole run (Linux only)
         if self.config.get('infer_utilization', True):
             step_s = ramp_step_seconds(self.config)

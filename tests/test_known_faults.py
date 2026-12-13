@@ -23,7 +23,6 @@ FAULTS = [
     ("F6", "rate-zero", _from("one-failure-in-the-main-run"), "a failure shown as 0.0%"),
     ("F9", "log-cpu", (config("python", "kubernetes", concurrency=1, num_requests=900), Server()),
      "the log's main-run CPU includes readings the report leaves out"),
-    ("F10", "ssh-ramp-cpu", (config("python", "ssh"), Server()), "an SSH ramp step's CPU includes the step before"),
     ("F13", "short-run-note", (config("python", "ssh", num_requests=200), Server()),
      "says the reading shows idle time when the ramp had just run"),
     ("F25", "k8s-early-readings", (config("python", "kubernetes", False, num_requests=2000), Server(window=(25.0, 33.0))),

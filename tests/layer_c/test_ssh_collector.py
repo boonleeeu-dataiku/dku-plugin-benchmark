@@ -87,6 +87,13 @@ def test_ssh_cpu_follows_a_known_load(ssh, server):
                               "gap_median_s": statistics.median(gaps), "gap_max_s": max(gaps)})
     assert 0.8 <= statistics.median(gaps) <= 1.3   # one reading per second, as the simulator's SSH_SPAN_S assumes
     assert abs(rise - expected) <= CPU_MARGIN, (rise, expected)
+    # F10: the 4 s after the burn, taken as a ramp step, use only the readings that began inside it (an SSH reading is
+    # taken to span runnable.SSH_READING_SPAN_S = 1.2 s), so the reading that straddles the end of the burn is left out
+    after = bc.step_node_cpu(samples, burn_at + 12, burn_at + 16, 1.2)
+    during = bc.step_node_cpu(samples, burn_at, burn_at + 5, 1.2)
+    record("ssh_steps", {"burn_step": during, "step_after_burn": after})
+    assert after["settled"] and abs(after["peak"] - statistics.mean(idle)) <= CPU_MARGIN, (after, statistics.mean(idle))
+    assert during["settled"] and abs(during["avg"] - statistics.mean(busy)) <= CPU_MARGIN, (during, statistics.mean(busy))
 
 
 def test_ssh_cpu_covers_the_server_under_request_load(ssh, server):

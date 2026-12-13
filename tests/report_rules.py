@@ -30,7 +30,6 @@ KNOWN_FAULTS = (
     ("F5", "advice-ssh", (None,)),
     ("F6", "rate-zero", (None,)),
     ("F9", "log-cpu", (None,)),
-    ("F10", "ssh-ramp-cpu", (None,)),
     ("F13", "short-run-note", (None,)),
     ("F25", "k8s-early-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
     ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),

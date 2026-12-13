@@ -17,7 +17,6 @@ NEW_CONNECTIONS = 25000                      # new connections a generator host 
 NEEDED_S = {"kubernetes": 60, "ssh": 30}     # the run length the too-short note asks for
 RATIO_MARGIN = 0.03                          # relative, for throughput against a threshold
 CPU_MARGIN = 6.0                             # percentage points
-SSH_CARRIED = 0.3                            # share of the step before in an SSH step's average, at most
 PLUGIN_SSH_SPAN_S = 1.2                      # how long before its timestamp the plugin takes an SSH reading to begin
 
 # every code the verdict can hold (test_verdict_rules.py checks the list against benchmark_verdict.py)
@@ -85,17 +84,8 @@ def _busiest(run, load):
 
 
 def _node_above(run, load, threshold, margin):
-    """_above for a ramp level's node CPU. An SSH step's reading takes in part of the step before (F10), so the true
-    figure and the diluted one have to be on the same side of the threshold."""
-    cpu = _busiest(run, load)
-    index = run.ramp.index(load)
-    seen = [cpu]
-    if run.world.mode == "ssh":
-        # before the first step came the warm-up, and a generator slow to process its results leaves the node idle
-        before = IDLE_CPU if run.world.server.processing_s or not index else _busiest(run, run.ramp[index - 1])
-        seen.append(cpu - SSH_CARRIED * (cpu - before))
-    sides = [_above(value, threshold, margin) for value in seen]
-    return sides[0] if all(side is sides[0] for side in sides) else None
+    """_above for a ramp level's node CPU (an SSH step no longer takes in the step before: F10)."""
+    return _above(_busiest(run, load), threshold, margin)
 
 
 def _delayed(load, cpu):

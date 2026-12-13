@@ -1,6 +1,6 @@
 ## Capacity summary
-- Some ramp steps stalled, so no peak, recommendation or safe ceiling is given. At 8 concurrent requests, throughput collapsed (10 requests/s) while the node's CPU was only 13%, so the node was not busy: the requests were not reaching it (connection setup, the network or the load generator) or the service has a limit that is not CPU. This is not node overload. Repeat the ramp, or run it again with Reuse connections, before trusting this ramp.
-- Highest throughput in the usable steps: about 100 requests/s with 4 concurrent requests (typical response p50 39.9 ms, p95 47.0 ms, p99 47.8 ms). That is not the node's peak: the ramp did not reach it. Node CPU there: about 97% on average, peak 99%.
+- Some ramp steps stalled, so no peak, recommendation or safe ceiling is given. At 8 concurrent requests, throughput collapsed (10 requests/s) while the node's CPU was only 10%, so the node was not busy: the requests were not reaching it (connection setup, the network or the load generator) or the service has a limit that is not CPU. This is not node overload. Repeat the ramp, or run it again with Reuse connections, before trusting this ramp.
+- Highest throughput in the usable steps: about 100 requests/s with 4 concurrent requests (typical response p50 39.9 ms, p95 47.0 ms, p99 47.8 ms). That is not the node's peak: the ramp did not reach it. Node CPU there: about 99% on average, peak 99%.
 - One request on its own typically (median) takes about 38.1 ms.
 Measured from the DSS host in steps of 5 s at concurrency levels 1, 2, 4, 8, 16, 32; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
 ## Concurrency ramp: 5 s steps at concurrency 1, 2, 4, 8, 16, 32
@@ -8,20 +8,20 @@ Measured from the DSS host in steps of 5 s at concurrency levels 1, 2, 4, 8, 16,
 [picture: Throughput and response time against concurrency]
 ### Ramp: results per concurrency level (measured from outside the node)
 Concurrent requests | Requests/s | Mean | p50 | p95 | p99 | Failed | Load generator CPU (of one core) | API node CPU (measured) | CPU readings | Note |
-1 | 25 | 38.8 ms | 38.1 ms | 47.0 ms | 47.8 ms | 0 | 10% | 27% (peak 31%) | 5 | |
-2 | 50 | 39.2 ms | 38.6 ms | 47.0 ms | 47.8 ms | 0 | 10% | 50% (peak 50%) | 5 | |
-4 | 100 | 39.9 ms | 39.9 ms | 47.0 ms | 47.8 ms | 0 | 10% | 97% (peak 99%) | 5 | highest usable step |
-8 | 10 | 718 ms | 718 ms | 789 ms | 795 ms | 0 | 10% | 13% (peak 27%) | 5 | stalled (node not busy) |
-16 | 100 | 160 ms | 160 ms | 188 ms | 191 ms | 0 | 10% | 96% (peak 99%) | 5 | |
-32 | 100 | 319 ms | 319 ms | 376 ms | 383 ms | 0 | 10% | 99% (peak 99%) | 5 | |
+1 | 25 | 38.8 ms | 38.1 ms | 47.0 ms | 47.8 ms | 0 | 10% | 26% (peak 26%) | 4 | |
+2 | 50 | 39.2 ms | 38.6 ms | 47.0 ms | 47.8 ms | 0 | 10% | 50% (peak 50%) | 4 | |
+4 | 100 | 39.9 ms | 39.9 ms | 47.0 ms | 47.8 ms | 0 | 10% | 99% (peak 99%) | 4 | highest usable step |
+8 | 10 | 718 ms | 718 ms | 789 ms | 795 ms | 0 | 10% | 10% (peak 10%) | 4 | stalled (node not busy) |
+16 | 100 | 160 ms | 160 ms | 188 ms | 191 ms | 0 | 10% | 99% (peak 99%) | 4 | |
+32 | 100 | 319 ms | 319 ms | 376 ms | 383 ms | 0 | 10% | 99% (peak 99%) | 4 | |
 Ramp stopped at concurrency 32 because the throughput knee was confirmed by two later steps that did not scale (flat or lower). Steps marked stalled were not counted towards the knee.
 Measured CPU cost per request
 Concurrent requests | Requests/s | Node CPU (avg) | CPU per request |
-1 | 25 | 27% | 21.7 ms |
-2 | 50 | 50% | 19.8 ms |
-4 | 100 | 97% | 19.4 ms |
-8 | 10 | 13% | 26.8 ms |
-16 | 100 | 96% | 19.1 ms |
+1 | 25 | 26% | 21.0 ms |
+2 | 50 | 50% | 20.2 ms |
+4 | 100 | 99% | 19.8 ms |
+8 | 10 | 10% | 20.0 ms |
+16 | 100 | 99% | 19.8 ms |
 32 | 100 | 99% | 19.8 ms |
 CPU per request = average whole-host CPU x 2.0 cores / requests per second. It includes everything running on the node (for example the web server in front), so read it as an upper bound for the API itself. A sharp rise at higher concurrency means the node is spending CPU on overhead, not on answering requests.
 ## Main run: 3000 requests, concurrency 8 (closed loop)

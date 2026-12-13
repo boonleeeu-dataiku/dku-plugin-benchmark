@@ -1,7 +1,7 @@
 ## Capacity summary
 - Peak throughput: about 100 requests/s, reached with 4 concurrent requests (typical response p50 39.9 ms, p95 47.0 ms, p99 47.8 ms).
 - Recommended concurrency: 4. It is the lowest level that reaches 90% of the peak throughput; going higher only adds waiting.
-- API node CPU at 4 concurrent requests (measured): about 97% on average, peak 99%.
+- API node CPU at 4 concurrent requests (measured): about 99% on average, peak 99%.
 - Little CPU headroom at the recommended level. The node is already using most of its CPU there, so more capacity needs more CPU cores or a faster CPU, not more concurrency.
 - Throughput flattened at about 100 requests/s: more than 4 concurrent requests only adds waiting. No collapse was seen up to 16 concurrent requests.
 - Open-loop test at 130 requests/s: 23.1% of requests failed (HTTP 503 x900), and the node served about 100 requests/s. p95 47.2 ms, p99 47.8 ms. The node could not sustain this rate without rejecting requests.
@@ -12,17 +12,17 @@ Measured from the DSS host in steps of 5 s at concurrency levels 1, 2, 4, 8, 16;
 [picture: Throughput and response time against concurrency]
 ### Ramp: results per concurrency level (measured from outside the node)
 Concurrent requests | Requests/s | Mean | p50 | p95 | p99 | Failed | Load generator CPU (of all 8 cores) | API node CPU (measured) | CPU readings | Note |
-1 | 25 | 38.8 ms | 38.1 ms | 47.0 ms | 47.8 ms | 0 | 10% | 27% (peak 31%) | 5 | |
-2 | 50 | 39.2 ms | 38.6 ms | 47.0 ms | 47.8 ms | 0 | 10% | 50% (peak 50%) | 5 | |
-4 | 100 | 39.9 ms | 39.9 ms | 47.0 ms | 47.8 ms | 0 | 10% | 97% (peak 99%) | 5 | peak, recommended |
-8 | 100 | 79.8 ms | 79.8 ms | 94.1 ms | 95.7 ms | 0 | 10% | 99% (peak 99%) | 5 | |
-16 | 100 | 160 ms | 160 ms | 188 ms | 191 ms | 0 | 10% | 99% (peak 99%) | 5 | |
+1 | 25 | 38.8 ms | 38.1 ms | 47.0 ms | 47.8 ms | 0 | 10% | 26% (peak 26%) | 4 | |
+2 | 50 | 39.2 ms | 38.6 ms | 47.0 ms | 47.8 ms | 0 | 10% | 50% (peak 50%) | 4 | |
+4 | 100 | 39.9 ms | 39.9 ms | 47.0 ms | 47.8 ms | 0 | 10% | 99% (peak 99%) | 4 | peak, recommended |
+8 | 100 | 79.8 ms | 79.8 ms | 94.1 ms | 95.7 ms | 0 | 10% | 99% (peak 99%) | 4 | |
+16 | 100 | 160 ms | 160 ms | 188 ms | 191 ms | 0 | 10% | 99% (peak 99%) | 4 | |
 Ramp stopped at concurrency 16 because the throughput knee was confirmed by two later steps that did not scale (flat or lower).
 Measured CPU cost per request
 Concurrent requests | Requests/s | Node CPU (avg) | CPU per request |
-1 | 25 | 27% | 21.7 ms |
-2 | 50 | 50% | 19.8 ms |
-4 | 100 | 97% | 19.4 ms |
+1 | 25 | 26% | 21.0 ms |
+2 | 50 | 50% | 20.2 ms |
+4 | 100 | 99% | 19.8 ms |
 8 | 100 | 99% | 19.8 ms |
 16 | 100 | 99% | 19.8 ms |
 CPU per request = average whole-host CPU x 2.0 cores / requests per second. It includes everything running on the node (for example the web server in front), so read it as an upper bound for the API itself. A sharp rise at higher concurrency means the node is spending CPU on overhead, not on answering requests.
