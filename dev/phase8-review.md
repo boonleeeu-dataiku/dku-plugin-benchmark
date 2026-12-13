@@ -4,7 +4,7 @@ Phase 8 of the [test plan](../tests/TEST_PLAN.md), done on 2026-12-13. Local com
 
 Each section gives the commit, what changed, and the report text before and after. "Before" is the report of 0.8.0, "after" is the report at the end of phase 8 (so a later fix can show in an earlier fault's excerpt; where it does, the excerpt says so). Excerpts come from the snapshots where one changed, and otherwise from the fault's own simulated case. Lines starting `-` were removed, `+` added; `...` marks lines left out.
 
-Questions for you are marked **Question**. Each is a choice I made where the docs did not settle the answer; I took the most conservative one and kept going.
+Questions for you are marked **Question**. Each is a choice I made where the docs did not settle the answer; I took the most conservative one and kept going. You answered the seven put to you on 2026-12-13 ("Yes, as recommended"); each carries its **Answer**, and the one that changed the plugin is under "Answers applied" at the end. Questions not put to you stay as built and say so.
 
 ## Commits
 
@@ -63,6 +63,7 @@ No snapshot changed (the simulator's default window is 15 s). The generated scen
 **New fault F25**, found by the F14 test: ramp off, windows 25 to 33 s, a 60 s run. Fewer than 2 of the run's readings began inside it, so the plugin kept those that began before it, and the summary said "The API node was saturated, 95%" from the ramp's load. Recorded as a strict xfail, then fixed with F9 and F21 (below).
 
 - **Question.** SSH readings still have no window of their own: the plugin takes one to span 1.2 s (`SSH_READING_SPAN_S`). Layer C measures it in `test_ssh_collector.py`; is that enough, or should the SSH collector time its own readings?
+  **Answer** (2026-12-13): keep the 1.2 s assumption; check it in phase 9's real SSH runs.
 
 ### F8: vegeta's throughput included the wait for its last responses
 
@@ -96,7 +97,9 @@ The F8 case: vegeta, SSH, one straggler of 3 s per step:
 The simulator's fake vegeta now ends a closed-loop request that fits inside the attack by its end, as real vegeta does.
 
 - **Question.** The load generator's CPU share is still taken over the attack's whole wall time, wait included, so it reads a little low for vegeta. Dividing by the duration instead gave false "near saturation" warnings, so I kept the wall time.
+  **Answer** (2026-12-13): not asked; settled by the follow-up `9b678f3`, which takes the share over the time until 95% of requests were back (the 20,000 draws showed the wait hiding a saturated generator).
 - **Question.** With 1 or 2 responses per worker in a step, counting those inside the window is coarse (up to one request per worker off). Layer C allows exactly that.
+  **Answer** (2026-12-13): not asked; stays as built.
 
 ### F10: an SSH ramp step's CPU included the reading from the step before
 
@@ -119,6 +122,7 @@ Snapshot `healthy-python-ssh` and others (shown on the F10 case, python and SSH)
 Snapshots changed: CPU 97% to 99%, readings per step 5 to 4, and the stalled step's CPU 13% to 10%.
 
 - **Question.** With 1 s SSH steps a step may now have no settled reading, and `CPU_UNSETTLED` can appear for SSH. The ramp's steps are 5 s by default, so this needs a step entered by hand.
+  **Answer** (2026-12-13): not asked; stays as built.
 
 ### F18: Apache Bench's mean time per request counted unanswered requests
 
@@ -200,8 +204,11 @@ The Q9 case (decided 2026-12-13): 0.5% failures at every level, so the ramp stop
 ```
 
 - **Question.** I made the one-usable-step ramp a single run with a summary line (`SLOWER_THAN_STEP`, variant `one_step`) rather than the "Results not usable" box: the main run is still a valid measurement. The line does not repeat why the ramp stopped; the ramp table's stop line does.
+  **Answer** (2026-12-13): keep as built: one usable step gives a single run with the summary line.
 - **Question.** A step marked "not used" still counts towards confirming the knee (its whole-time figure is about right, and the ramp stops before even slower steps). It is not a peak or a recommendation.
+  **Answer** (2026-12-13): keep as built.
 - **Question.** When every step is "not used", the ramp chart is drawn (before, it was not, as every point was 0). Should it be left out?
+  **Answer** (2026-12-13): keep as built: the chart is drawn.
 
 ## Notes
 
@@ -280,8 +287,11 @@ F9 (Kubernetes, concurrency 1, 900 requests: the log line now uses the table's r
 No snapshot changed.
 
 - **Question.** Leaving such readings out always is the conservative choice, and matches F16. The other choice was the old one: keep them with a warning (`EARLY_READINGS_KEPT`). With it gone, a Kubernetes run on a slow metrics-server shows no CPU figure at all rather than a contaminated one.
+  **Answer** (2026-12-13): keep as built; the note must say why there is no CPU figure. It does: "The other 2 readings taken during it also cover time before the run (or a pause between repeats), so they are not used", and with none left, "No CPU or memory reading covers this run alone ... The reading taken during it also covers time before the run ...".
 - **Question.** With repeats, "Make the main run last at least 380 s (Run length (s) for vegeta)" is twice the whole span of the three repeats (pauses included), while Run length is per repeat. Should the advice be per repeat?
+  **Answer** (2026-12-13): keep the advice for now; revisit in phase 9.
 - **Question.** "(or a pause between repeats)" is printed for a run without repeats too (the wording F16 introduced). Should it be said only when there were repeats?
+  **Answer** (2026-12-13): not asked; stays as built.
 
 ### F17: a Python or vegeta main run's failures were not in the capacity summary
 
@@ -292,6 +302,7 @@ Commit `9d60cc4`. A closed-loop, single main run with failures gets a line, as A
 ```
 
 - **Question.** Repeated and open-loop main runs keep their own lines (the repeats line and the open-loop findings), as before.
+  **Answer** (2026-12-13): not asked; stays as built.
 
 ## Wording
 
@@ -344,6 +355,7 @@ It is scrubbed so a capture can be committed: no target URL, service, endpoint, 
 `tests/test_capture.py` checks the scrubber and that every simulated run writes one capture whose verdict, ramp steps and readings match the run, with no URL, address or key in it.
 
 - **Question.** Is one JSON line right? A 10-minute Kubernetes run is a few hundred readings, so the line is tens of kilobytes. DSS keeps it whole in the log; a multi-line block would be easier to read but harder to cut out.
+  **Answer** (2026-12-13): keep one JSON line.
 
 ## Changes beyond the faults themselves
 
@@ -356,6 +368,7 @@ It is scrubbed so a capture can be committed: no target URL, service, endpoint, 
 Seen but not changed:
 
 - The log header "RUN SUMMARY (no ramp)" is written for every single-run verdict, also when the ramp ran but gave no peak (F12, F24). **Question:** reword it in the release, or leave it, since users may search the log for it?
+  **Answer** (2026-12-13): change it. Done in `eb76d47` (below).
 
 ## Layer C checks to run after the push
 
@@ -393,3 +406,21 @@ Fixes to what the report measures and says. Each was found by the automated chec
 - Final full suite: 691 passed, 31 skipped (Layer C skips locally), no xfail left.
 - Metamorphic relations, `METAMORPHIC_DRAWS=300`: 6 passed.
 - 20,000 draws (seeds 0 to 19999) found 15 kinds of problem past seed 3,000, all fixed in the follow-up commit: vegeta requests ending exactly at the deadline, vegeta's generator CPU share diluted by a straggler's wait (the F8 question above, now answered in code: CPU over the time until 95% of requests were back), the slow tail outlasting a step, the truth model's port-exhaustion run length (F13), and "1 concurrent requests" in the queue-full line (F20). The six seeds that showed them are clean. Rerun on `551393d` (after the follow-up): 20,000 draws, 0 problems; metamorphic relations at 300 draws, 6 passed; suite 691 passed, 31 skipped.
+
+## Answers applied
+
+### The log header of a single run after a ramp that gave no peak
+
+Commit `eb76d47`. `single_run_summary_text` takes `ramp_ran`; the runnable passes whether the ramp ran. The log line users search for keeps its "RUN SUMMARY" prefix:
+
+```
+-RUN SUMMARY (no ramp):
++RUN SUMMARY (the ramp gave no peak):
+```
+
+With the ramp off it still reads "RUN SUMMARY (no ramp):". No snapshot holds the log; `test_report.py` checks both headers, and `test_simulated_runs.py::test_the_single_run_log_header_says_whether_the_ramp_ran` checks them in whole simulated runs.
+
+### Checks after the answers
+
+On `eb76d47`: suite 693 passed, 31 skipped; 3,000 generated draws (seeds 0 to 2999), 0 problems.
+
