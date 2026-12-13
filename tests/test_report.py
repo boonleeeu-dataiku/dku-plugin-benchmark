@@ -297,6 +297,8 @@ def test_summary_boxes_share_one_layout():
     run = br.single_run_summary_html([("ok", "fine"), ("warn", "careful")])
     assert "Run summary" in run and "fine" in run and "careful" in run and "steps of" not in run
     assert br.single_run_summary_text([br.Line("ok", None, br._m("TEXT.this_run"))]) == "RUN SUMMARY (no ramp):\n- this run"
+    assert br.single_run_summary_text([br.Line("ok", None, br._m("TEXT.this_run"))], ramp_ran=True) == \
+        "RUN SUMMARY (the ramp gave no peak):\n- this run"
 
 
 def test_requests_for_run_rounds_up():

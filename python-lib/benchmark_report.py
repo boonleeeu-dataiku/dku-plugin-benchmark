@@ -1025,8 +1025,11 @@ def single_run_summary_html(lines):
     return _summary_box("Run summary", lines)
 
 
-def single_run_summary_text(lines):
-    return "RUN SUMMARY (no ramp):\n" + "\n".join("- " + line.plain for line in lines)
+def single_run_summary_text(lines, ramp_ran=False):
+    """The single-run summary for the macro log. ramp_ran: the ramp ran but gave no peak (F12, F24), which the header
+    says instead of "no ramp"; both keep the "RUN SUMMARY" users search for."""
+    head = "RUN SUMMARY (the ramp gave no peak):" if ramp_ran else "RUN SUMMARY (no ramp):"
+    return head + "\n" + "\n".join("- " + line.plain for line in lines)
 
 
 def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_requests=True, p50_ms=None,

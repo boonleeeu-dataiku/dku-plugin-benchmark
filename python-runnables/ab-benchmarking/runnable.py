@@ -457,7 +457,7 @@ class MyRunnable(Runnable):
             lines = br.single_run_lines(ev['main'], target_ms, target_pct, concurrency, bool(target_rate), target_rate,
                                         repeat, ev['node_cpu'], decision['findings'])
             summary_html = br.single_run_summary_html(lines)
-            logger.info(br.single_run_summary_text(lines))
+            logger.info(br.single_run_summary_text(lines, ramp_ran=bool(ramp)))
         logger.info("BENCHMARK VERDICT %s", json.dumps(decision, default=str))   # one line, for checks that read the log
         # what the run measured and decided, scrubbed of hosts, addresses and names: compared with the simulator
         try:

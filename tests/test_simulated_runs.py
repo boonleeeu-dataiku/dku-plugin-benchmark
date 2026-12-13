@@ -154,3 +154,13 @@ def test_an_open_loop_run_that_fails_entirely(macro, cfg, server):
 def test_kubernetes_readings_with_their_own_window(macro, window, concurrency, ramp):
     cfg = config("python", "kubernetes", ramp, concurrency=concurrency, num_requests=2000)
     assert _problems_by_seed(macro, cfg, Server(window=window)) == {}
+
+
+@pytest.mark.parametrize("ramp,server,header", [
+    (False, None, "RUN SUMMARY (no ramp):"),
+    (True, Server(rps_at={1: 0.125, 2: 0.25, 4: 0.5}), "RUN SUMMARY (the ramp gave no peak):")])
+def test_the_single_run_log_header_says_whether_the_ramp_ran(macro, ramp, server, header):
+    """A single-run verdict after a ramp that gave no peak (F12, F24) does not say "no ramp" in the log."""
+    run = macro(config("python", "none", ramp, ramp_max_concurrency=4, num_requests=20), server)
+    assert report_rules.verdict_of(run)["kind"] == "single_run"
+    assert header in run.log and ("RUN SUMMARY (no ramp)" in run.log) == (not ramp)
