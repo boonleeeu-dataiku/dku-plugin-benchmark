@@ -18,7 +18,7 @@ pytest.importorskip("matplotlib")
 from simulator import config  # noqa: E402
 import report_rules  # noqa: E402
 
-LATER = {"OVERLOADED"}   # named in CONFLICTS, added by the F7/F11 fix
+LATER = set()   # codes named in CONFLICTS before the verdict can make them
 NO_TEMPLATE = {"COLLECTOR_WARNINGS"}   # the block is the collector's own messages
 CONFLICTING = [(code, other) for code, others in bv.CONFLICTS for other in others]
 

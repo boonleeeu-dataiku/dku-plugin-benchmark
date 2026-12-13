@@ -29,11 +29,9 @@ KNOWN_FAULTS = (
     ("F4", "advice-step", (None,)),
     ("F5", "advice-ssh", (None,)),
     ("F6", "rate-zero", (None,)),
-    ("F7", "overload", ("OPEN_LOOP_ABOVE_PEAK",)),
     ("F8", "vegeta-drain", (None,) + DRAIN_CODES),
     ("F9", "log-cpu", (None,)),
     ("F10", "ssh-ramp-cpu", (None,)),
-    ("F11", "overload", ("MAIN_ABOVE_SAFE",)),
     ("F12", "slow-server", (None, "NO_PEAK_SINGLE_RUN", "RECOMMENDED", "SAFE_CEILING")),
     ("F13", "short-run-note", (None,)),
     ("F14", "k8s-window", (None,)),
@@ -398,10 +396,9 @@ def verdict_rules(run, rep):
     busiest = max(run.world.server.nodes)
     measured = run.world.mode != "none"
     failed = sum(l.failed for l in run.main)
-    hot = measured and node_cpu(main.cpu, busiest) >= 85
-    claims = [c for c, f in found.items() if c == "OPEN_LOOP_ABOVE_PEAK"
-              or c == "MAIN_ABOVE_SAFE" and f["data"]["variant"] == "cpu_measured"]
-    for code in claims:   # both say the node was overloaded
+    hot = measured and node_cpu(main.cpu, busiest) >= 90 - CPU_MARGIN
+    claims = [c for c in found if c == "OVERLOADED"]
+    for code in claims:
         if not failed and not hot:
             out.append(Problem("overload", "%s says the node was overloaded without failures or a CPU reading showing it"
                                % code, code))

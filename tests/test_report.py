@@ -6,6 +6,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python-lib"))
 import benchmark_collectors as bc  # noqa: E402
 import benchmark_report as br  # noqa: E402
+import benchmark_verdict as bv  # noqa: E402
 
 RUN2P = [{"concurrency": c, "rps": r, "latency_ms": m, "p50": a, "p95": b, "p99": d, "failed": 0, "gen_cpu_pct": 5.0}
          for c, r, m, a, b, d in [(1, 209, 4.8, 4.5, 6.5, 9), (2, 403, 5.0, 4.8, 7.0, 11), (4, 575, 6.9, 6.5, 11, 16),
@@ -140,7 +141,12 @@ def test_open_loop_rate_note_compares_with_peak():
     below = br.main_rate_note_html(cap, 300, failed=30)
     assert "below the peak" in below and "30 requests failed" in below and "queue limits" in below
     assert "below the peak" in br.main_rate_note_html(cap, 300) and "failed" not in br.main_rate_note_html(cap, 300)
-    assert "overloaded" in br.main_rate_note_html(cap, peak * 2)
+    # above the peak: "overloaded" only with failures or the node's CPU at 90% or more (F7)
+    assert "overloaded" not in br.main_rate_note_html(cap, peak * 2)
+    assert "overloaded in this main run:</b> 30 requests failed" in br.main_rate_note_html(cap, peak * 2, failed=30)
+    hot = bv.main_rate_findings(cap, peak * 2, 0, {"avg": 95.0})
+    assert "CPU averaged 95%" in br.main_rate_note_html(cap, peak * 2, findings=hot)
+    assert "overloaded" not in br.main_rate_note_html(cap, peak * 2, findings=bv.main_rate_findings(cap, peak * 2, 0, {"avg": 89.0}))
     assert br.main_rate_note_html(cap, None) == "" and br.main_rate_note_html(None, 300) == ""
 
 
@@ -379,7 +385,12 @@ def test_main_run_note_flags_ramp_that_missed_the_peak():
     assert "did not find the node" in h and "59%" in h and "overloaded node" not in h
     assert br.main_run_note_html(cap, 32, 1500) == ""          # within 10% of the peak and no safe ceiling
     safe_cap = bc.analyze_capacity(RUN2P)
-    assert "overloaded node" in br.main_run_note_html(safe_cap, 32, 100, cpu_measured=True)
+    # above the safe ceiling: "overloaded" only with failures or the node's CPU at 90% or more (F11)
+    assert "overloaded" not in br.main_run_note_html(safe_cap, 32, 100, cpu_measured=True)
+    cool = bv.main_run_findings(safe_cap, 32, 100, True, {"avg": 40.0})
+    assert "overloaded" not in br.main_run_note_html(safe_cap, 32, 100, findings=cool)
+    hot = bv.main_run_findings(safe_cap, 32, 100, True, {"avg": 97.0}, failed=5, total=900)
+    assert "busiest node's CPU averaged 97%, and 5 requests failed" in br.main_run_note_html(safe_cap, 32, 100, findings=hot)
     blind = br.main_run_note_html(safe_cap, 32, 100)   # black-box: no CPU, so the cause is not claimed
     assert "overloaded node" not in blind and "cannot be told" in blind
 

@@ -26,7 +26,7 @@ CODES = (
     "ERRATIC_PAST_PEAK", "FAILED_PEAK", "FEW_SAMPLES", "FLATTENED", "GENERATOR_LIMITED", "GENERATOR_NEAR_SATURATION",
     "IDLE_LATENCY", "LOW_HEADROOM", "MAIN_ABOVE_SAFE", "MAIN_FAILURES", "MAIN_GENERATOR_BOUND", "NODE_AT_CPU_LIMIT",
     "NODE_NOT_LIMIT", "NODE_SATURATED", "NO_PEAK_SINGLE_RUN", "NO_SLOWDOWN", "NO_UTILIZATION",
-    "OPEN_LOOP_ABOVE_PEAK", "OPEN_LOOP_BELOW_PEAK_FAILURES", "OPEN_LOOP_RATE", "PAUSES_LEFT_OUT", "PEAK",
+    "OPEN_LOOP_ABOVE_PEAK", "OPEN_LOOP_BELOW_PEAK_FAILURES", "OPEN_LOOP_RATE", "OVERLOADED", "PAUSES_LEFT_OUT", "PEAK",
     "POD_AT_CPU_LIMIT", "PORT_EXHAUSTION_RISK", "QUEUE_FULL", "RAMP_CPU_LAG", "RAMP_MISSED_PEAK", "RAMP_NO_CPU",
     "RAMP_STEP_FAILED", "RAMP_STOPPED", "READINGS_IN_WINDOW", "RECOMMENDED", "REPEATS_SPREAD", "RESULTS_UNUSABLE",
     "RETRANSMITS", "SAFE_CEILING", "SSL_CERTIFICATE_TIP", "STALLED_STEPS", "START_READINGS_LEFT_OUT",
@@ -39,7 +39,7 @@ NODE_CPU = ("CPU_AT_RECOMMENDED", "CPU_UNSETTLED", "LOW_HEADROOM", "POD_AT_CPU_L
 AFTER_F1 = ("NO_PEAK_SINGLE_RUN", "IDLE_LATENCY", "MAIN_FAILURES", "RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "CPU_ESTIMATE",
             "NODE_SATURATED", "CPU_SINGLE_RUN", "OPEN_LOOP_ABOVE_PEAK", "OPEN_LOOP_BELOW_PEAK_FAILURES", "TARGET_ALL",
             "TARGET_BEST_LEVEL", "TARGET_NONE", "TARGET_MET", "TARGET_EXCEEDED", "STALLED_STEPS", "ERRATIC_PAST_PEAK",
-            "TARGET_UNAVAILABLE", "TARGET_NOT_MEASURED")
+            "TARGET_UNAVAILABLE", "TARGET_NOT_MEASURED", "OVERLOADED")
 
 Expected = namedtuple("Expected", "kind numbers codes unusable")
 
@@ -266,7 +266,7 @@ def expected(run):
         undefined = ("PEAK", "RECOMMENDED", "FAILED_PEAK", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN",
                      "NO_PEAK_SINGLE_RUN", "STALLED_STEPS", "GENERATOR_LIMITED", "IDLE_LATENCY", "ERRATIC_PAST_PEAK",
                      "RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK", "OPEN_LOOP_BELOW_PEAK_FAILURES",
-                     "NODE_SATURATED", "CPU_SINGLE_RUN") + NODE_CPU
+                     "NODE_SATURATED", "CPU_SINGLE_RUN", "OVERLOADED") + NODE_CPU
         codes.update({code: None for code in undefined})
         if ramp and _too_slow(run):
             codes.update({code: None for code in ("CPU_ESTIMATE", "TARGET_MET", "TARGET_EXCEEDED")})
@@ -373,6 +373,21 @@ def _capacity(run, codes, numbers, bound, stalls, stalled, main, main_c, within)
     else:
         codes["MAIN_ABOVE_SAFE"] = False if not degraded and deg_known else None
         codes["RAMP_MISSED_PEAK"] = False if main_c <= peak.concurrency and peak_known else None
+
+    # agreed (F7, F11): "overloaded", beside a main run past the peak or the safe ceiling, needs failed requests or the
+    # busiest node's measured CPU at 90% or more; never beside "the node was not the limit"
+    past = codes["OPEN_LOOP_ABOVE_PEAK" if open_loop else "MAIN_ABOVE_SAFE"]
+    readings = _main_readings(run) if measured else 0
+    enough = False if readings == 0 else True if readings >= 3 else None
+    hot = False if not enough and enough is not None else None if enough is None else \
+        _above(_busiest(run, main), SATURATED_CPU, CPU_MARGIN)
+    grounds = True if main.failed else hot
+    codes["OVERLOADED"] = False if past is False or grounds is False else \
+        None if past is None or grounds is None else True
+    if codes.get("NODE_NOT_LIMIT") and codes["OVERLOADED"] is not False:
+        codes["OVERLOADED"] = False
+    elif codes.get("NODE_NOT_LIMIT") is None and codes["OVERLOADED"]:
+        codes["OVERLOADED"] = None
 
 
 def _capacity_node(run, codes, peak, rec, degraded, deg_known, rec_known, levels):

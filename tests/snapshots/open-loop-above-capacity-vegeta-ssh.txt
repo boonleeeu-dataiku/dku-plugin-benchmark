@@ -62,7 +62,8 @@ node-1 |
 1000.0 |
 29 |
 Average, peak and Samples leave out the first second of the run (its reading mostly shows the time before it).
-Note: this main run sent a fixed 130 requests/s, above the peak of about 100 requests/s found by the ramp, so the node was overloaded. Use the Capacity summary at the top for sizing.
+Note: this main run sent a fixed 130 requests/s, above the peak of about 100 requests/s found by the ramp. Use the Capacity summary at the top for sizing.
+The node was overloaded in this main run: the busiest node's CPU averaged 99%, and 900 requests failed.
 ## API node CPU and memory over the whole test (main run and ramp)
 [picture: API node CPU and memory over time, with the main run and ramp steps marked]
 Grey area = main run; blue and orange bands = ramp steps (c = concurrent requests). SSH: whole-host CPU/memory (MemTotal-MemAvailable).

@@ -57,7 +57,7 @@ node-1 |
 1000.0 |
 74 |
 Average, peak and Samples leave out the first second of the run (its reading mostly shows the time before it).
-Note: this main run used 8 concurrent requests, above the safe ceiling of 4 found by the ramp. Its numbers describe an overloaded node; use the Capacity summary at the top for sizing.
+Note: this main run used 8 concurrent requests, above the safe ceiling of 4 found by the ramp. Its numbers describe a node past its safe level; use the Capacity summary at the top for sizing.
 ## API node CPU and memory over the whole test (main run and ramp)
 [picture: API node CPU and memory over time, with the main run and ramp steps marked]
 Grey area = main run; blue and orange bands = ramp steps (c = concurrent requests). SSH: whole-host CPU/memory (MemTotal-MemAvailable).

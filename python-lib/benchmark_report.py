@@ -339,12 +339,15 @@ MESSAGES = {
                         "ramp table) and repeat the ramp.",
     "MAIN_ABOVE_SAFE": "**Note:** this main run used {c} concurrent requests, above the safe ceiling of {safe} found by the "
                        "ramp. {cause}; use the Capacity summary at the top for sizing.",
-    "MAIN_ABOVE_SAFE.cpu_measured": "Its numbers describe an overloaded node",
+    "MAIN_ABOVE_SAFE.cpu_measured": "Its numbers describe a node past its safe level",
     "MAIN_ABOVE_SAFE.no_cpu": "Throughput fell above that level, but without node CPU readings the cause cannot be told (CPU "
                               "overload, or a connection or queue limit), so its numbers describe a node past its safe level",
     "OPEN_LOOP_ABOVE_PEAK": "**Note:** this main run sent a fixed {rate} requests/s, above the peak of about {peak_rps} "
-                            "requests/s found by the ramp, so the node was overloaded. Use the Capacity summary at the top "
-                            "for sizing.",
+                            "requests/s found by the ramp. Use the Capacity summary at the top for sizing.",
+    "OVERLOADED": "**The node was overloaded in this main run:** {why}.",
+    "OVERLOADED.cpu": "the busiest node's CPU averaged {avg}%",
+    "OVERLOADED.failures": "{failed} requests failed",
+    "OVERLOADED.both": "{cpu}, and {failures}",
     "TEXT.rate_below_peak": "**Note:** this main run sent a fixed {rate} requests/s, below the peak of about {peak_rps} "
                             "requests/s found by the ramp.",
     "OPEN_LOOP_BELOW_PEAK_FAILURES": " Even so, {failed} requests failed. Errors at a rate well below the peak point to "
@@ -1089,8 +1092,19 @@ def main_run_note_html(cap, main_concurrency, main_rps=None, cpu_measured=False,
     if "MAIN_ABOVE_SAFE" in shown:
         d = shown["MAIN_ABOVE_SAFE"]
         return _p("MAIN_ABOVE_SAFE", _m("MAIN_ABOVE_SAFE", c="%d" % d["concurrency"], safe="%d" % d["safe"],
-                                        cause=_m("MAIN_ABOVE_SAFE." + d["variant"])))
+                                        cause=_m("MAIN_ABOVE_SAFE." + d["variant"]))) + _overloaded_html(shown)
     return ""
+
+
+def _overloaded_html(shown):
+    """OVERLOADED, right after the note about a main run past the peak or the safe ceiling (F7, F11)."""
+    d = shown.get("OVERLOADED")
+    if not d:
+        return ""
+    cpu = _m("OVERLOADED.cpu", avg="%.0f" % d["avg"]) if d["avg"] is not None else None
+    failures = _m("OVERLOADED.failures", failed=d["failed"]) if d["failed"] else None
+    why = _m("OVERLOADED.both", cpu=cpu, failures=failures) if d["variant"] == "both" else cpu or failures
+    return _p("OVERLOADED", _m("OVERLOADED", why=why))
 
 
 def main_rate_note_html(cap, rate, failed=None, findings=None):
@@ -1110,7 +1124,7 @@ def main_rate_note_html(cap, rate, failed=None, findings=None):
         if not d:
             return ""
         return _p("OPEN_LOOP_ABOVE_PEAK", _m("OPEN_LOOP_ABOVE_PEAK", rate="%.0f" % d["rate"],
-                                             peak_rps="%.0f" % d["peak_rps"]))
+                                             peak_rps="%.0f" % d["peak_rps"])) + _overloaded_html(shown)
     # Below the peak: the first sentence only describes the run, so it is no finding
     msgs = [_m("TEXT.rate_below_peak", rate="%.0f" % rate, peak_rps="%.0f" % peak_rps)]
     d = shown.get("OPEN_LOOP_BELOW_PEAK_FAILURES")

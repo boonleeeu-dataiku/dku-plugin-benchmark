@@ -18,7 +18,7 @@ HEADROOM_CPU_PCT = 85        # little headroom; an unsettled reading below it is
 POD_LIMIT_CPU_PCT = 90       # pod at its CPU limit
 SATURATED_CPU_PCT = 90       # single run: node saturated
 AT_LIMIT_CPU_PCT = 95        # ramp stopped with the node at its CPU limit
-OVERLOAD_CPU_PCT = 85        # to confirm before step 5: "overloaded" needs measured CPU at or above this (F7, F11)
+OVERLOAD_CPU_PCT = 90        # "overloaded" needs the busiest node's measured CPU at or above this, or failures (F7, F11)
 OVERLOAD_COST_RATIO = 2      # CPU per request at the collapse against at the peak
 RAMP_MISSED_PEAK_FACTOR = 1.1   # main run throughput above this times the ramp's peak: the ramp missed the peak
 USABLE_SUCCESS_FRACTION = 0.99  # F1: a ramp step counts as usable only with at least this share successful
@@ -175,6 +175,9 @@ SUPPRESSES = (
      + tuple(c for c in CAPACITY_TAIL_CODES if c not in SECTION_KEPT_CODES)),
     ("GENERATOR_LIMITED", ("STALLED_STEPS",) + CAPACITY_CODES + NODE_CPU_CODES),
     ("STALLED_STEPS", CAPACITY_CODES + NODE_CPU_CODES),
+    # The node was not the limit at the peak: the main run's failures past it need not be an overload of the node, and
+    # the two are never said together (CONFLICTS)
+    ("NODE_NOT_LIMIT", ("OVERLOADED",)),
 )
 
 # Pairs that must never appear in the same verdict: (code, the codes it excludes). The tests check every scenario's and
@@ -549,8 +552,21 @@ def no_peak_finding(repeats=1):
     return _finding("NO_PEAK_SINGLE_RUN", "info", "main", runs=repeats)
 
 
-def main_run_findings(cap, main_concurrency, main_rps=None, cpu_measured=False):
-    """A closed-loop main run against the ramp: it beat the peak, or it ran above the safe ceiling."""
+def overloaded_finding(node_cpu=None, failed=0, total=0):
+    """OVERLOADED, beside a main run past the ramp's peak or safe ceiling, only with grounds (F7, F11): the busiest
+    node's measured CPU at OVERLOAD_CPU_PCT or more, or failed requests. node_cpu: evidence()['node_cpu']."""
+    cpu = (node_cpu or {}).get("avg")
+    hot = cpu is not None and cpu >= OVERLOAD_CPU_PCT
+    if not hot and not failed:
+        return []
+    variant = "both" if hot and failed else "cpu" if hot else "failures"
+    return [_finding("OVERLOADED", "warn", "main", variant=variant, avg=cpu if hot else None, failed=failed or 0,
+                     total=total or 0)]
+
+
+def main_run_findings(cap, main_concurrency, main_rps=None, cpu_measured=False, node_cpu=None, failed=0, total=0):
+    """A closed-loop main run against the ramp: it beat the peak, or it ran above the safe ceiling (then, with grounds,
+    OVERLOADED)."""
     peak = (cap or {}).get("peak")
     safe = cap.get("max_safe") if cap else None
     try:
@@ -563,12 +579,13 @@ def main_run_findings(cap, main_concurrency, main_rps=None, cpu_measured=False):
                          peak_concurrency=peak["concurrency"])]
     if safe and main_c > safe["concurrency"]:
         return [_finding("MAIN_ABOVE_SAFE", "warn", "main", variant="cpu_measured" if cpu_measured else "no_cpu",
-                         concurrency=main_c, safe=safe["concurrency"])]
+                         concurrency=main_c, safe=safe["concurrency"])] + overloaded_finding(node_cpu, failed, total)
     return []
 
 
-def main_rate_findings(cap, rate, failed=None):
-    """An open-loop main run against the ramp: a rate above the peak, or failures although below it."""
+def main_rate_findings(cap, rate, failed=None, node_cpu=None, total=None):
+    """An open-loop main run against the ramp: a rate above the peak (then, with grounds, OVERLOADED), or failures
+    although below it."""
     peak = cap.get("peak") if cap else None
     try:
         rate = float(rate)
@@ -577,7 +594,8 @@ def main_rate_findings(cap, rate, failed=None):
     if not peak or not peak.get("rps"):
         return []
     if rate > peak["rps"]:
-        return [_finding("OPEN_LOOP_ABOVE_PEAK", "warn", "main", rate=rate, peak_rps=peak["rps"])]
+        return [_finding("OPEN_LOOP_ABOVE_PEAK", "warn", "main", rate=rate, peak_rps=peak["rps"])] + \
+            overloaded_finding(node_cpu, failed, total)
     if failed:
         return [_finding("OPEN_LOOP_BELOW_PEAK_FAILURES", "warn", "main", failed=failed)]
     return []
@@ -738,10 +756,11 @@ def section_findings(ev, kind, inferred):
             out += cpu_estimate_findings(inferred, ev["cores"], ev["main_c"])
     if kind == "capacity":
         if ev["open_loop"]:
-            out += main_rate_findings(ev["cap"], ev["rate"], ev["main"]["failed"])
+            out += main_rate_findings(ev["cap"], ev["rate"], ev["main"]["failed"], ev["node_cpu"], ev["main"]["total"])
         else:
             cpu_measured = bool(ev["ramp"]) and any(st.get("node_cpu_avg") is not None for st in ev["ramp"])
-            out += main_run_findings(ev["cap"], ev["main_c"], ev["main_rps"], cpu_measured)
+            out += main_run_findings(ev["cap"], ev["main_c"], ev["main_rps"], cpu_measured, ev["node_cpu"],
+                                     ev["main"].get("failed") or 0, ev["main"].get("total") or 0)
     if kind == "single_run":
         out.append(no_peak_finding(len(ev["repeat"]["runs"]) if ev["repeat"] else 1))
     return out
