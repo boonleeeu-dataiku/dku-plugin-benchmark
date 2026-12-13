@@ -30,7 +30,7 @@ CODES = (
     "OPEN_LOOP_ABOVE_PEAK", "OPEN_LOOP_BELOW_PEAK_FAILURES", "OPEN_LOOP_RATE", "OVERLOADED", "PAUSES_LEFT_OUT", "PEAK",
     "POD_AT_CPU_LIMIT", "PORT_EXHAUSTION_RISK", "QUEUE_FULL", "RAMP_CPU_LAG", "RAMP_MISSED_PEAK", "RAMP_NO_CPU",
     "RAMP_STEP_FAILED", "RAMP_STOPPED", "READINGS_IN_WINDOW", "RECOMMENDED", "REPEATS_SPREAD", "RESULTS_UNUSABLE",
-    "RETRANSMITS", "SAFE_CEILING", "SLOWER_THAN_STEP", "SSL_CERTIFICATE_TIP", "STALLED_STEPS", "START_READINGS_LEFT_OUT",
+    "RETRANSMITS", "SAFE_CEILING", "SINGLE_RUN", "SLOWER_THAN_STEP", "SSL_CERTIFICATE_TIP", "STALLED_STEPS", "START_READINGS_LEFT_OUT",
     "TARGET_ALL", "TARGET_BEST_LEVEL", "TARGET_EXCEEDED", "TARGET_MET", "TARGET_NONE", "TARGET_NOT_MEASURED",
     "TARGET_UNAVAILABLE")
 CAPACITY = ("PEAK", "RECOMMENDED", "FAILED_PEAK", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN")
@@ -300,7 +300,7 @@ def expected(run):
         undefined = ("PEAK", "RECOMMENDED", "FAILED_PEAK", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN",
                      "NO_PEAK_SINGLE_RUN", "STALLED_STEPS", "GENERATOR_LIMITED", "IDLE_LATENCY", "ERRATIC_PAST_PEAK",
                      "RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK", "OPEN_LOOP_BELOW_PEAK_FAILURES",
-                     "NODE_SATURATED", "CPU_SINGLE_RUN", "OVERLOADED") + NODE_CPU
+                     "NODE_SATURATED", "CPU_SINGLE_RUN", "OVERLOADED", "SINGLE_RUN") + NODE_CPU
         codes.update({code: None for code in undefined})
         if ramp and _too_slow(run):
             codes.update({code: None for code in ("CPU_ESTIMATE", "TARGET_MET", "TARGET_EXCEEDED")})
@@ -310,6 +310,7 @@ def expected(run):
         return Expected(kind, numbers, codes, unusable(run))
 
     if kind == "single_run":
+        codes["SINGLE_RUN"] = True   # its first line; report_rules checks its variant (phase 7, Q8)
         codes["NO_PEAK_SINGLE_RUN"] = True
         codes["MAIN_FAILURES"] = main.failed > 0 and not repeated and (generator == "ab" or not open_loop or main.failed > 0)
         if measured:

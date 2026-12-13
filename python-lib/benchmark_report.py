@@ -195,16 +195,16 @@ MESSAGES = {
     "GENERATOR_NEAR_SATURATION": "The load generator itself was close to saturation in some steps, so those results may "
                                  "understate what the node can do.",
     "RAMP_STEP_FAILED": "Some requests failed during the ramp, so it stopped early. See the failed column below.",
-    "TEXT.single_run_title": "**Single run, not a capacity test.**",
-    "TEXT.repeated_run_title": "**Not a capacity test.**",
-    "TEXT.single_run_open": "{title} This is one measurement at an open-loop rate of {rate} requests/s (the rate we sent). "
+    "SINGLE_RUN.single_title": "**Single run, not a capacity test.**",
+    "SINGLE_RUN.repeated_title": "**Not a capacity test.**",
+    "SINGLE_RUN.open": "{title} This is one measurement at an open-loop rate of {rate} requests/s (the rate we sent). "
                             "The node served about **{served} requests/s** successfully ({pcts}).",
-    "TEXT.single_run_open_dead": "{title} This is one measurement at an open-loop rate of {rate} requests/s (the rate we "
+    "SINGLE_RUN.open_dead": "{title} This is one measurement at an open-loop rate of {rate} requests/s (the rate we "
                                  "sent), and **every request {of}failed**, so it gave no throughput or response time.",
-    "TEXT.of_worst": "of the worst of the {n} runs ",
-    "TEXT.single_run_closed": "{title} This is one measurement at {how}: about **{rps} requests/s** ({pcts}).",
+    "SINGLE_RUN.of_worst": "of the worst of the {n} runs ",
+    "SINGLE_RUN.closed": "{title} This is one measurement at {how}: about **{rps} requests/s** ({pcts}).",
     "TEXT.this_run": "this run",
-    "TEXT.worst_of": " Figures in this line are from the worst of {n} runs.",
+    "SINGLE_RUN.worst_of": " Figures in this line are from the worst of {n} runs.",
     "MAIN_FAILURES.single_run": "{failed} of {total} requests failed in this run{pct}.{kinds}{advice}",
     "MAIN_FAILURES.pct": " ({pct}%)",
     "MAIN_FAILURES.kinds": " Errors: {kinds}.",
@@ -940,21 +940,31 @@ def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=Non
     findings: the verdict's (benchmark_verdict.decide); made from the other arguments when not given."""
     if findings is None:
         findings = bv.apply_suppresses(bv.single_run_findings(main, target_ms, target_percentile, open_loop, rate, repeat,
-                                                              node_cpu))[0]
-    failed, total = main.get("failed") or 0, main.get("total") or 0
-    title = _m("TEXT.repeated_run_title" if repeat else "TEXT.single_run_title")
-    if open_loop and rate and total and failed == total:   # nothing served: say so first (F23)
-        msgs = [_m("TEXT.single_run_open_dead", title=title, rate=rate,
-                   of=_m("TEXT.of_worst", n=len(repeat["runs"])) if repeat else "")]
-    elif open_loop and rate:
-        served = (main.get("rps") or 0) * (total - failed) / total if total else None
-        msgs = [_m("TEXT.single_run_open", title=title, rate=rate, served=_rps(served), pcts=_pcts(main))]
+                                                              node_cpu, concurrency))[0]
+    f = next((f for f in findings if f["code"] == "SINGLE_RUN"), None) or \
+        bv.single_run_finding(main, concurrency, open_loop, rate, repeat)
+    return [single_run_line(f)] + [line for f in _summary_findings(findings) if f["code"] != "SINGLE_RUN"
+                                   for line in _render_single_run(f)]
+
+
+def single_run_line(f):
+    """The first line of a single run's summary: what this one run measured. f: its SINGLE_RUN finding (variants
+    closed, open, open_dead: an open-loop run that every request failed, F23)."""
+    d = f["data"]
+    title = _m("SINGLE_RUN.repeated_title" if d["runs"] else "SINGLE_RUN.single_title")
+    main = {k: d[k] for k in ("p50", "p95", "p99")}
+    if d["variant"] == "open_dead":
+        msgs = [_m("SINGLE_RUN.open_dead", title=title, rate=d["rate"],
+                   of=_m("SINGLE_RUN.of_worst", n=d["runs"]) if d["runs"] else "")]
+    elif d["variant"] == "open":
+        served = (d["rps"] or 0) * (d["total"] - d["failed"]) / d["total"] if d["total"] else None
+        msgs = [_m("SINGLE_RUN.open", title=title, rate=d["rate"], served=_rps(served), pcts=_pcts(main))]
     else:
-        how = _concurrent(concurrency, trim=False) if concurrency else _m("TEXT.this_run")
-        msgs = [_m("TEXT.single_run_closed", title=title, how=how, rps=_rps(main.get("rps")), pcts=_pcts(main))]
-    if repeat and not (open_loop and rate and total and failed == total):
-        msgs.append(_m("TEXT.worst_of", n=len(repeat["runs"])))
-    return [Line("info", None, *msgs)] + [line for f in _summary_findings(findings) for line in _render_single_run(f)]
+        how = _concurrent(d["concurrency"], trim=False) if d["concurrency"] else _m("TEXT.this_run")
+        msgs = [_m("SINGLE_RUN.closed", title=title, how=how, rps=_rps(d["rps"]), pcts=_pcts(main))]
+    if d["runs"] and d["variant"] != "open_dead":
+        msgs.append(_m("SINGLE_RUN.worst_of", n=d["runs"]))
+    return Line(f["severity"], f["code"], *msgs)
 
 
 def _render_single_run(f):

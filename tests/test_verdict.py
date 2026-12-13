@@ -38,9 +38,9 @@ def _codes(v):
 def test_single_run_without_the_ramp():
     v = _verdict()
     assert v["schema"] == bv.SCHEMA and v["kind"] == "single_run"
-    assert _codes(v) == ["NO_PEAK_SINGLE_RUN"] and v["suppressed"] == []
+    assert _codes(v) == ["SINGLE_RUN", "NO_PEAK_SINGLE_RUN"] and v["suppressed"] == []
     failed = _verdict(py_result=_py_result(failed=10), target_ms=5)
-    assert _codes(failed) == ["MAIN_FAILURES", "TARGET_EXCEEDED", "NO_PEAK_SINGLE_RUN"]
+    assert _codes(failed) == ["SINGLE_RUN", "MAIN_FAILURES", "TARGET_EXCEEDED", "NO_PEAK_SINGLE_RUN"]
 
 
 def test_capacity_from_a_ramp_that_flattened():

@@ -106,7 +106,7 @@ def test_latency_target_of_a_single_run(p95, code):
                                             (90.0, 2, "NODE_SATURATED"), (50.0, 2, "CPU_SINGLE_RUN")])
 def test_node_cpu_of_a_single_run(avg, nodes, code):
     found = bv.single_run_findings(_step(), node_cpu={"avg": avg, "peak": None, "nodes": nodes})
-    assert [c for c in _codes(found) if c != "NO_PEAK_SINGLE_RUN"] == ([code] if code else [])
+    assert [c for c in _codes(found) if c not in ("SINGLE_RUN", "NO_PEAK_SINGLE_RUN")] == ([code] if code else [])
     if code:
         assert _one(found, code)["data"]["peak"] == avg   # no peak reading: the average stands in
 
@@ -298,3 +298,11 @@ def test_estimate_from_the_ramps_steps():   # the best step at or below c, and t
     ramp = [_step(1, 40.0), _step(4, 100.0), _step(16, 90.0)]
     rows = bv.no_utilization_findings("ssh", 5.0, 120.0, concurrency=8, ramp=ramp)[0]["data"]["rows"]
     assert [(r["concurrency"], r["rps"]) for r in rows] == [(1, 40.0), (4, 100.0), (8, 120.0), (16, 120.0), (64, 120.0)]
+
+
+@pytest.mark.parametrize("failed,open_loop,rate,variant", [(0, False, None, "closed"), (100, False, None, "closed"),
+                                                           (5, True, 10, "open"), (100, True, 10, "open_dead")])
+def test_the_single_runs_first_line_has_its_own_code(failed, open_loop, rate, variant):
+    found = bv.single_run_findings(_step(failed=failed, total=100), open_loop=open_loop, rate=rate, concurrency=8)
+    first = _one(found, "SINGLE_RUN")
+    assert found[0] is first and first["data"]["variant"] == variant   # phase 7, Q8: the first line's claim is checkable

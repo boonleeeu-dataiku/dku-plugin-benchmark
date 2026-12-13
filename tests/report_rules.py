@@ -368,6 +368,13 @@ def verdict_rules(run, rep):
             out.append(Problem(_rule(code, run), "%s is missing" % code, code))
         elif want is False and code in found:
             out.append(Problem(_rule(code, run), "%s is given without grounds" % code, code))
+    if "SINGLE_RUN" in found:   # "every request failed" in its first line only when that is so (F23, phase 7 Q8)
+        main = worst(run.main)
+        dead = run.config.get("loop_type") == "open" and bool(main.total) and main.failed == main.total
+        variant = found["SINGLE_RUN"]["data"]["variant"]
+        if (variant == "open_dead") != dead:
+            out.append(Problem(_rule("SINGLE_RUN", run), "the single run's first line is %s, but %s" % (
+                variant, "every request failed" if dead else "not every request failed"), "SINGLE_RUN"))
     out += _numbers(run, verdict, exp)
 
     for code, key in (("RECOMMENDED", "recommended"), ("SAFE_CEILING", "safe")):

@@ -147,7 +147,7 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
 # Findings
 # ---------------------------------------------------------------------------
 
-SCHEMA = 2   # raise on any change to the fields or the codes (2: phase 7, kind "unusable", OVERLOADED, SLOWER_THAN_STEP)
+SCHEMA = 2   # raise on any change to the fields or the codes (2: phase 7, kind "unusable", OVERLOADED, SLOWER_THAN_STEP, SINGLE_RUN)
 
 # Codes of the capacity summary's conclusions about the node: removed by the findings that make them meaningless
 CAPACITY_CODES = ("PEAK", "FAILED_PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN")
@@ -161,7 +161,7 @@ CAPACITY_TAIL_CODES = ("OPEN_LOOP_RATE", "REPEATS_SPREAD", "TARGET_UNAVAILABLE",
 SECTION_KEPT_CODES = ("GENERATOR_NEAR_SATURATION", "MAIN_FAILURES", "RAMP_STEP_FAILED",)
 # What else an unusable run (F1) does not say: the single run's conclusions, the CPU estimate and the main run against
 # the ramp
-UNUSABLE_REMOVES = ("NODE_SATURATED", "CPU_SINGLE_RUN", "TARGET_MET", "TARGET_EXCEEDED", "TARGET_NOT_MEASURED",
+UNUSABLE_REMOVES = ("SINGLE_RUN", "NODE_SATURATED", "CPU_SINGLE_RUN", "TARGET_MET", "TARGET_EXCEEDED", "TARGET_NOT_MEASURED",
                     "NO_PEAK_SINGLE_RUN", "CPU_ESTIMATE", "RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK",
                     "OPEN_LOOP_BELOW_PEAK_FAILURES")
 
@@ -421,11 +421,23 @@ def _capacity_tail_findings(cap, inf, ctx):
     return out
 
 
+def single_run_finding(main, concurrency=None, open_loop=False, rate=None, repeat=None):
+    """What one run without the ramp measured, its summary's first line (phase 7, Q8). Variants: closed, open, and
+    open_dead (an open-loop run that every request failed, F23). main: the worst run when repeated."""
+    failed, total = main.get("failed") or 0, main.get("total") or 0
+    open_rate = bool(open_loop and rate)
+    variant = "open_dead" if open_rate and total and failed == total else "open" if open_rate else "closed"
+    return _finding("SINGLE_RUN", "info", variant=variant, rps=main.get("rps"), p50=main.get("p50"),
+                    p95=main.get("p95"), p99=main.get("p99"), failed=failed, total=total,
+                    rate=rate if open_rate else None, concurrency=None if open_rate else concurrency,
+                    runs=len(repeat["runs"]) if repeat else None)
+
+
 def single_run_findings(main, target_ms=None, target_percentile=95, open_loop=False, rate=None, repeat=None,
-                        node_cpu=None):
-    """A run without the ramp: failures, node CPU, the latency target, and that it gives no peak.
+                        node_cpu=None, concurrency=None):
+    """A run without the ramp: what it measured, failures, node CPU, the latency target, and that it gives no peak.
     main: dict(rps, p50, p95, p99, failed, total, errors); node_cpu: evidence()['node_cpu']."""
-    out = []
+    out = [single_run_finding(main, concurrency, open_loop, rate, repeat)]
     failed, total = main.get("failed") or 0, main.get("total") or 0
     if repeat:
         out.append(repeat_finding(repeat))
@@ -833,7 +845,7 @@ def decide(ev):
         findings = [unusable] + (capacity_findings(cap, None, ev["ctx"]) if cap else
                                  [] if ramp else single_run_findings(ev["main"], ev["target_ms"], ev["target_pct"],
                                                                      ev["open_loop"], ev["rate"], ev["repeat"],
-                                                                     ev["node_cpu"]))
+                                                                     ev["node_cpu"], ev["concurrency"]))
         for f in findings:
             if f["code"] in SECTION_KEPT_CODES:
                 f["where"] = []   # no capacity summary: only the section that shows it adds a place
@@ -849,7 +861,7 @@ def decide(ev):
     else:
         kind = "single_run"
         findings = single_run_findings(ev["main"], ev["target_ms"], ev["target_pct"], ev["open_loop"], ev["rate"],
-                                       ev["repeat"], ev["node_cpu"])
+                                       ev["repeat"], ev["node_cpu"], ev["concurrency"])
         if ramp:   # the ramp ran but gave no capacity result: say why, not "tick the ramp" (F12)
             findings = [f for f in findings if f["code"] != "NO_PEAK_SINGLE_RUN"] + [
                 slower_than_step_finding(ramp, ev["step_seconds"])]
