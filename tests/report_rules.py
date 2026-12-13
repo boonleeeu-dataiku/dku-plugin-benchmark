@@ -26,7 +26,6 @@ DRAIN_CODES = ("RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK", "G
 GENERATOR_CODES = ("GENERATOR_LIMITED", "PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN",
                    "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_AT_CPU_LIMIT", "NODE_NOT_LIMIT")
 KNOWN_FAULTS = (
-    ("F4", "advice-step", (None,)),
     ("F5", "advice-ssh", (None,)),
     ("F6", "rate-zero", (None,)),
     ("F9", "log-cpu", (None,)),
@@ -570,9 +569,11 @@ def cpu_rules(run, rep):
 def advice_rules(run, rep):
     """Minimum durations and sampling intervals quoted in the report are the real ones."""
     out = []
-    for m in re.finditer(r"Ramp step duration of at least (\d+) s", rep.body):
-        if run.world.mode == "kubernetes" and int(m.group(1)) < 45:
-            out.append("advice-step: asks for steps of at least %s s; under 45 s the run is refused" % m.group(1))
+    step = run.config.get("ramp_step_seconds") or 60
+    for m in re.finditer(r"Ramp step duration(?:\*\*)?,? (?:of at least )?(\d+) s", rep.body):
+        if run.world.mode == "kubernetes" and (int(m.group(1)) < 45 or int(m.group(1)) <= step):
+            out.append("advice-step: asks for steps of %s s; under 45 s the run is refused, and the steps were %d s"
+                       % (m.group(1), step))
     for m in re.finditer(r"SSH collector samples every (\d+) s", rep.body):
         if int(m.group(1)) != 1:
             out.append("advice-ssh: says SSH samples every %s s; it samples every second" % m.group(1))

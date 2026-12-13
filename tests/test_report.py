@@ -326,7 +326,8 @@ def test_no_utilization_note_explains_and_recommends_requests():
 def test_ramp_no_cpu_note():
     assert br.ramp_no_cpu_note_html([], 5) == ""
     h = br.ramp_no_cpu_note_html([1, 2, 4], 5)
-    assert "steps at concurrency 1, 2, 4" in h and "lasted 5 s" in h and "at least 30 s" in h
+    assert "steps at concurrency 1, 2, 4" in h and "lasted 5 s" in h and "90 s or more" in h
+    assert "180 s or more" in br.ramp_no_cpu_note_html([1], 90)
     assert "ramp step at concurrency 8" in br.ramp_no_cpu_note_html([8], 5)
 
 

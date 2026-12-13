@@ -342,9 +342,9 @@ MESSAGES = {
                        "concurrent requests than it could queue, so those requests are failures of the service's capacity, "
                        "not of the network. Lower the concurrency, or add replicas or CPU.",
     "RAMP_NO_CPU": "**No CPU reading fell inside the ramp {steps} at concurrency {levels}.** Each step lasted {step_s} s, and "
-                   "metrics-server refreshes pod usage only about every 15 s. Use a **Ramp step duration** of at least 30 s "
-                   "(60 s for about 3-4 readings per step) to get a CPU figure for every step. Throughput and latency are "
-                   "not affected.",
+                   "metrics-server refreshes pod usage only about every 15 s, more slowly on some clusters. Use a longer **Ramp "
+                   "step duration**, {suggest_s} s or more, to get a CPU figure for every step. Throughput and latency "
+                   "are not affected.",
     "NO_PEAK_SINGLE_RUN.main": "**No peak value in this report.** Requests/s above is the average over {which}, and Max (ms) "
                                "is the slowest single response, not a throughput peak. A peak (and the recommended "
                                "concurrency) needs the concurrency ramp: tick **Run a concurrency ramp** and run again.",
@@ -1125,7 +1125,14 @@ def ramp_no_cpu_note_html(missing, step_s, findings=None):
     if not d:
         return ""
     return _p("RAMP_NO_CPU", _m("RAMP_NO_CPU", steps=_plural(len(d["levels"]), "step", "steps"),
-                                levels=", ".join(str(c) for c in d["levels"]), step_s=d["step_s"]), attrs=_NOTE_STYLE)
+                                levels=", ".join(str(c) for c in d["levels"]), step_s=d["step_s"],
+                                suggest_s=ramp_step_to_suggest(d["step_s"])), attrs=_NOTE_STYLE)
+
+
+def ramp_step_to_suggest(step_s):
+    """The step to suggest when a step had no CPU reading: the 90 s the few-readings note suggests too, or twice the
+    step when it was already that long (a step under 45 s is refused, so asking for less is no advice: F4)."""
+    return bv.K8S_STEP_FOR_MORE_READINGS_S if step_s < bv.K8S_STEP_FOR_MORE_READINGS_S else 2 * int(step_s)
 
 
 def _slower_than_step(d):

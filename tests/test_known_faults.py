@@ -17,8 +17,6 @@ def _from(name, generator="python", mode="none", **form):
 
 # fault, the rule that sees it, the run that shows it, what is wrong
 FAULTS = [
-    ("F4", "advice-step", (config("python", "kubernetes", ramp_step_seconds=45), Server(metrics_every=(50, 70))),
-     "advises ramp steps that would be refused"),
     ("F5", "advice-ssh", (config("python", "ssh", num_requests=100), Server()), "wrong SSH sampling interval"),
     ("F6", "rate-zero", _from("one-failure-in-the-main-run"), "a failure shown as 0.0%"),
     ("F9", "log-cpu", (config("python", "kubernetes", concurrency=1, num_requests=900), Server()),
