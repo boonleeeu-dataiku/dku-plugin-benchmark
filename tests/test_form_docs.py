@@ -124,7 +124,7 @@ def test_changelog_starts_with_the_plugin_version():
 
 
 MARKDOWN = ["README.md", "tests/TEST_PLAN.md"] + sorted(
-    d + "/" + f for d in ("docs", "dev") for f in os.listdir(os.path.join(ROOT, d)) if f.endswith(".md"))
+    d + "/" + f for d in ("docs", "dev", "dev/archive") for f in os.listdir(os.path.join(ROOT, d)) if f.endswith(".md"))
 
 
 def _prose(path):
