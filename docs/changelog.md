@@ -2,6 +2,20 @@
 
 # Changelog
 
+## 0.8.0
+Fixes to what the report concludes. Each was found by new automated checks against a simulated API node; the report's wording is otherwise unchanged.
+- Every request failing no longer gives a peak and a recommendation. When no ramp step has at least 99% of its requests succeed, or a single closed-loop run has more than 1% failures, a "Results not usable" box replaces the Capacity summary. It lists the failures and their error kinds per ramp step and for the main run, and the figures below are marked reference only.
+- Several hosts or pods: saturation is judged by the busiest one instead of their average (one at 100% and one at 4% no longer reads as 52% with no warning). A single run on several nodes also shows the busiest node's CPU in the summary.
+- "The node was overloaded" now needs the node's measured CPU at 90% or more, or failed requests. It is no longer said with no CPU reading, or at 40% CPU after a collapse.
+- Kubernetes with several pods: "100% = N cores" gives one pod's limit, which is what each pod's CPU % is relative to, not the sum over all pods.
+- A server slower than a ramp step: the summary says the ramp gave no peak because requests took longer than a step, and to lengthen the step. It no longer says to tick "Run a concurrency ramp" when it ran, or shows "about 0 requests/s" (throughput below 1 request/s now shows as, for example, 0.4).
+- SSH main runs of a few seconds: the reading that began before the run is always left out, so a busy node is no longer shown as less busy (99% as 90%) or the run blamed on connection delays.
+- The summary no longer says both "the pod is at its CPU limit" and "the node was not the limit".
+- A saturated load generator with a failed request in the same ramp step gives "limited by the load generator", not a peak and recommendation.
+- An open-loop run, or one repeat, in which every request failed says so first, instead of "about 0 requests/s ... (mean n/a)".
+- Short, fast SSH runs without connection reuse now get the possible port exhaustion warning.
+- Internal: the report's conclusions are decided in one place (`python-lib/benchmark_verdict.py`) and then worded from a message catalogue. Each claim in the HTML report carries a `data-finding` attribute, and the macro log has one `BENCHMARK VERDICT` line with the verdict as JSON.
+
 ## 0.7.50
 - SSH and Kubernetes: node CPU and memory figures for the main run and the ramp steps no longer count the time the load generator spends processing its results after the load ends. The node is idle then, which understated the average after large runs (for example 63% instead of about 65% at 2000 requests/s).
 - Without the ramp, the summary gives the measured node CPU (one host or pod; at 90% or more it keeps the saturation warning instead).

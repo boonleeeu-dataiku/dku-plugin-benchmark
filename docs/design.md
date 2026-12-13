@@ -35,8 +35,13 @@ Closed loop (N workers, each waits for its response) measures capacity but a slo
 | `python-runnables/ab-benchmarking/runnable.py` | Orchestration: build the call, start collectors, ramp, main run, assemble the report |
 | `python-lib/benchmark_loadgen.py` | Python asyncio and vegeta load generators, statistics |
 | `python-lib/benchmark_collectors.py` | SSH and Kubernetes collectors, `ab` output parsing, ramp, knee and utilization inference |
-| `python-lib/benchmark_report.py` | Summary text, tables, charts and conditions HTML |
+| `python-lib/benchmark_verdict.py` | The report's conclusions: thresholds, `evidence()`, `decide()`, precedence and the message catalogue |
+| `python-lib/benchmark_report.py` | Renders the verdict's findings, tables, charts and conditions HTML |
 | `tests/` | Unit tests for the three library modules and the report assembly in `runnable.py` |
+
+## How the report text is built
+
+Decide, then render. `benchmark_verdict.evidence()` gathers the run's figures, and `decide()` turns them into a verdict: its kind (capacity, single run, inconclusive or unusable), the key numbers, and a list of findings. Each finding is a code (for example `OVERLOADED`), a severity, the places it appears and its data. The thresholds are named constants, and which finding hides which is one table (`SUPPRESSES`), with pairs that must never appear together in another (`CONFLICTS`). The report functions only word findings, from one catalogue of messages. Each claim in the HTML carries `data-finding="CODE"`, and the macro log has one `BENCHMARK VERDICT` line with the verdict as JSON, so tests check conclusions rather than wording.
 
 ## Testing
 

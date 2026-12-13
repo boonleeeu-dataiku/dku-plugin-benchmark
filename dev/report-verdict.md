@@ -1,6 +1,6 @@
 # Report verdict: decide, then render
 
-Status: **steps 1 to 5 done** (steps 1 to 4 on 2026-12-12, step 5 on 2026-12-13 as local commits waiting for the user's review; see the "as built" sections), step 6 to do. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not released: [docs/design.md](../docs/design.md) describes the plugin as it is.
+Status: **done.** Steps 1 to 4 on 2026-12-12, step 5 on 2026-12-13 (see the "as built" sections and [phase7-review.md](phase7-review.md)), step 6 released as 0.8.0 on 2026-12-13. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Released in 0.8.0; [docs/design.md](../docs/design.md#how-the-report-text-is-built) has the short description.
 
 This is a design record for developers. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. When the work is done, set the status to done and add a short description of the result to `docs/design.md`.
 

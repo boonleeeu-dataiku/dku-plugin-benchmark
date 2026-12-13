@@ -1,6 +1,6 @@
 # Phase 7 review: what each fix changes in the report
 
-Step 5 of [report-verdict.md](report-verdict.md#order-of-work), done on 2026-12-13. Local commits only: nothing is pushed, the version is not bumped and step 6 (the release) is not done.
+Step 5 of [report-verdict.md](report-verdict.md#order-of-work), done on 2026-12-13. Reviewed by the user and released in 0.8.0 (2026-12-13).
 
 Each section gives the commit, what changed, and the report text before and after. "Before" is the report at `46c3246` (0.7.50 plus the refactor), "after" is the report now. Excerpts come from the snapshots where one changed, and otherwise from the fault's own simulated case. Lines starting `-` were removed and lines starting `+` were added.
 
