@@ -86,6 +86,7 @@ class MyRunnable(Runnable):
         import benchmark_loadgen as lg
         import benchmark_report as br
         import benchmark_verdict as bv
+        import benchmark_capture as bcap
         import pandas as pd
         import logging
         import platform
@@ -458,6 +459,15 @@ class MyRunnable(Runnable):
             summary_html = br.single_run_summary_html(lines)
             logger.info(br.single_run_summary_text(lines))
         logger.info("BENCHMARK VERDICT %s", json.dumps(decision, default=str))   # one line, for checks that read the log
+        # what the run measured and decided, scrubbed of hosts, addresses and names: compared with the simulator
+        try:
+            block = bcap.capture(self.config, ev['samples'], ramp, ramp_stop, py_result if use_python else ev['main'],
+                                 ab_start, ab_end, pauses, decision, plugin_version=self._plugin_version(),
+                                 target_host=self._host_of(req_url), generator_host=platform.node(),
+                                 main_runs=repeat["runs"] if repeat else None)
+            logger.info("BENCHMARK CAPTURE %s", json.dumps(block, default=str, sort_keys=True))
+        except Exception as e:   # noqa: BLE001 - the capture is for checks only: it must never stop the report
+            logger.warning("BENCHMARK CAPTURE not written: %s", e)
 
         conditions = [
             ("Date (UTC)", time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())),
@@ -541,6 +551,15 @@ class MyRunnable(Runnable):
             return "Kubernetes (pod CPU and memory from metrics-server; namespace %s, selector %s)" % (
                 self.config.get('k8s_namespace') or 'default', self.config.get('k8s_selector') or '(none)')
         return "Black-box (no access to the API node)"
+
+    @staticmethod
+    def _host_of(url):
+        """The host name of a URL, or None."""
+        try:
+            from urllib.parse import urlparse
+        except ImportError:   # Python 2
+            from urlparse import urlparse
+        return urlparse(url).hostname
 
     @staticmethod
     def _plugin_version():
