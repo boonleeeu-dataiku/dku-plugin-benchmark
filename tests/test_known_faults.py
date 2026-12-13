@@ -35,8 +35,6 @@ FAULTS = [
      "the main run's failures are not in the summary when the ramp had none"),
     ("F18", "ab-delays", (config("ab"), Server(capacity=2, knee=8)),
      "a server slower than 1 s, measured by ab, is reported as connection delays"),
-    ("F19", "limit-and-not-limit", (config("python", "kubernetes"), Server(knee=8, failing=share(0.3, 8))),
-     "'the pod is at its CPU limit' and 'the node was not the limit' together"),
     ("F20", "plural", (config("python", ramp_max_concurrency=11), Server(capacity=1100, knee=64)),
      "'11 concurrent request'"),
     ("F21", "pause-readings", (config("vegeta", "kubernetes", False, repeat_runs=3), Server(metrics_every=(50, 70))),

@@ -175,6 +175,9 @@ SUPPRESSES = (
      + tuple(c for c in CAPACITY_TAIL_CODES if c not in SECTION_KEPT_CODES)),
     ("GENERATOR_LIMITED", ("STALLED_STEPS",) + CAPACITY_CODES + NODE_CPU_CODES),
     ("STALLED_STEPS", CAPACITY_CODES + NODE_CPU_CODES),
+    # A pod at its CPU limit in some step (one with failed requests, say: F19) was the limit, whatever the peak's own
+    # reading: "the node was not the limit" is not said beside it (CONFLICTS)
+    ("POD_AT_CPU_LIMIT", ("NODE_NOT_LIMIT",)),
     # The node was not the limit at the peak: the main run's failures past it need not be an overload of the node, and
     # the two are never said together (CONFLICTS)
     ("NODE_NOT_LIMIT", ("OVERLOADED",)),

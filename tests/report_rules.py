@@ -35,7 +35,6 @@ KNOWN_FAULTS = (
     ("F14", "k8s-window", (None,)),
     ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),
     ("F18", "ab-delays", ("CONNECTION_DELAYS",)),
-    ("F19", "limit-and-not-limit", ("NODE_NOT_LIMIT",)),
     ("F20", "plural", (None,)),
     ("F21", "pause-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
     ("F22", "generator-and-errors", GENERATOR_CODES),
