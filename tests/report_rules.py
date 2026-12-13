@@ -489,11 +489,15 @@ def cpu_rules(run, rep):
                 for key in ("Avg CPU (%)", "Peak CPU (%)"):
                     if abs(shown[key] - true) > CPU_MARGIN:
                         out.append("%s: main-run %s %.1f, true %.1f" % (rule, key, shown[key], true))
+        # the summary's figure is the busiest node's (F2, phase 7 Q3)
+        busiest = max(rows, key=lambda row: number(row.get("Avg CPU (%)")))
+        summary = re.search(r"CPU averaged (\d+)% \(peak (\d+)%\) during this run", rep.summary) or \
+            re.search(r"during this run \(measured\): about (\d+)% on average, peak (\d+)%", rep.summary)
+        if summary and abs(float(summary.group(1)) - number(busiest.get("Avg CPU (%)"))) > 1:
+            out.append("cpu: summary says %s%% but the table's busiest node %.1f%%"
+                       % (summary.group(1), number(busiest.get("Avg CPU (%)"))))
         if len(rows) == 1:
             average, highest = number(rows[0].get("Avg CPU (%)")), number(rows[0].get("Peak CPU (%)"))
-            summary = re.search(r"CPU averaged (\d+)% \(peak (\d+)%\) during this run", rep.summary)
-            if summary and abs(float(summary.group(1)) - average) > 1:
-                out.append("cpu: summary says %s%% but the table says %.1f%%" % (summary.group(1), average))
             logged = re.search(r"measured_node_cpu_main_run=(\d+)% avg, (\d+)% peak", run.log)
             if logged and (abs(float(logged.group(1)) - average) > 1 or abs(float(logged.group(2)) - highest) > 1):
                 out.append(("k8s-window" if _long_windows(run) else "log-cpu") + ": the log says %s%% avg, %s%% peak; the report %.1f, %.1f"

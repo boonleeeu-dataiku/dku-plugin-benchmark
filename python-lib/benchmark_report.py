@@ -217,6 +217,8 @@ MESSAGES = {
                       "close to out of CPU. That does not mean this rate is the node's maximum: past its peak, throughput "
                       "can drop. Run the concurrency ramp to find the peak.",
     "CPU_SINGLE_RUN": "API node CPU during this run (measured): about **{avg}%** on average, peak {peak}%.",
+    "CPU_SINGLE_RUN.busiest": "CPU of the busiest of the {n} {what} ({node}) during this run (measured): about **{avg}%** "
+                              "on average, peak {peak}%.",
     "TARGET_NOT_MEASURED": "Latency target ({p} of {ms} ms): {p} was not measured in this run.",
     "TARGET_MET": "Latency target ({p} response time of {ms} ms): **met** in this run ({p} {value}). This says nothing "
                   "about higher concurrency.",
@@ -972,8 +974,12 @@ def _render_single_run(f):
         msg = _m(code, head=_m("NODE_SATURATED." + d.get("variant", "one"), n=d.get("nodes"), what=what,
                                node=_Data(d.get("node"))),
                  avg="%.0f" % d["avg"], peak="%.0f" % d["peak"])
-    elif code == "CPU_SINGLE_RUN":
-        msg = _m(code, avg="%.0f" % d["avg"], peak="%.0f" % d["peak"])
+    elif code == "CPU_SINGLE_RUN":   # variants one, busiest
+        if d.get("variant") == "busiest":
+            msg = _m("CPU_SINGLE_RUN.busiest", n=d["nodes"], node=_Data(d.get("node")), avg="%.0f" % d["avg"],
+                     peak="%.0f" % d["peak"], what=_m("NODE_SATURATED.pods" if d.get("pods") else "NODE_SATURATED.nodes"))
+        else:
+            msg = _m(code, avg="%.0f" % d["avg"], peak="%.0f" % d["peak"])
     elif code in ("TARGET_NOT_MEASURED", "TARGET_MET", "TARGET_EXCEEDED"):
         fields = {"p": "p%d" % d["percentile"], "ms": "%g" % d["ms"]}
         if code != "TARGET_NOT_MEASURED":

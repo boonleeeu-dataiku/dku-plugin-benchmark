@@ -437,8 +437,11 @@ def single_run_findings(main, target_ms=None, target_percentile=95, open_loop=Fa
         out.append(_finding("NODE_SATURATED", "warn", variant="busiest" if several else "one", avg=node_cpu["avg"],
                             peak=node_cpu.get("peak") or node_cpu["avg"], node=node_cpu.get("node"),
                             nodes=node_cpu.get("nodes") or 1, pods=bool(node_cpu.get("pods"))))
-    elif node_cpu and node_cpu.get("avg") is not None and node_cpu.get("nodes") == 1:
-        out.append(_finding("CPU_SINGLE_RUN", "info", avg=node_cpu["avg"], peak=node_cpu.get("peak") or node_cpu["avg"]))
+    elif node_cpu and node_cpu.get("avg") is not None:   # with several nodes, the busiest one's (phase 7, Q3)
+        several = (node_cpu.get("nodes") or 1) > 1
+        out.append(_finding("CPU_SINGLE_RUN", "info", variant="busiest" if several else "one", avg=node_cpu["avg"],
+                            peak=node_cpu.get("peak") or node_cpu["avg"], node=node_cpu.get("node"),
+                            nodes=node_cpu.get("nodes") or 1, pods=bool(node_cpu.get("pods"))))
     if target_ms:
         key = "p%d" % target_percentile
         value = main.get(key)

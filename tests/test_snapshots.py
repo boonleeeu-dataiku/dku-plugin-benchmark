@@ -81,6 +81,10 @@ REPORTS = {
     "saturated-load-generator": _scenario("saturated-load-generator"),
     "short-run-ssh": (config("python", "ssh", num_requests=100), Server()),
     "very-slow-server": _scenario("slower-than-a-ramp-step"),
+    # several nodes, none saturated: the summary gives the busiest one's CPU (phase 7, Q3)
+    "two-nodes-single-run-ssh": (config("python", "ssh", False, num_requests=3000), Server(nodes=(1.0, 0.5), full_cpu=60.0)),
+    "two-pods-single-run-kubernetes": (config("python", "kubernetes", False, num_requests=3000),
+                                       Server(nodes=(1.0, 0.5), full_cpu=60.0)),
 }
 
 

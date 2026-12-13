@@ -103,7 +103,7 @@ def test_latency_target_of_a_single_run(p95, code):
 # -- the main run ----------------------------------------------------------------
 
 @pytest.mark.parametrize("avg,nodes,code", [(90.0, 1, "NODE_SATURATED"), (89.9, 1, "CPU_SINGLE_RUN"),
-                                            (90.0, 2, "NODE_SATURATED"), (50.0, 2, None)])
+                                            (90.0, 2, "NODE_SATURATED"), (50.0, 2, "CPU_SINGLE_RUN")])
 def test_node_cpu_of_a_single_run(avg, nodes, code):
     found = bv.single_run_findings(_step(), node_cpu={"avg": avg, "peak": None, "nodes": nodes})
     assert [c for c in _codes(found) if c != "NO_PEAK_SINGLE_RUN"] == ([code] if code else [])

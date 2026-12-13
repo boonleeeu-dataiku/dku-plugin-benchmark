@@ -317,10 +317,10 @@ def expected(run):
             if repeated:
                 enough = None   # the pauses take readings away
             hot = _above(main_cpu, SATURATED_CPU, CPU_MARGIN / 2)
-            one_node = len(server.nodes) == 1
             codes["NODE_SATURATED"] = False if enough is False or hot is False else \
                 None if enough is None or hot is None else True
-            codes["CPU_SINGLE_RUN"] = False if enough is False or hot is True or not one_node else \
+            # agreed (phase 7, Q3): with several nodes, the busiest one's CPU
+            codes["CPU_SINGLE_RUN"] = False if enough is False or hot is True else \
                 None if enough is None or hot is None else True
 
     if kind == "inconclusive":
