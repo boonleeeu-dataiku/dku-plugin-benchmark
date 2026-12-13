@@ -459,7 +459,8 @@ def analyze_capacity(steps, latency_target_ms=None, target_percentile=95):
     - target: for a latency target, the best step that stays within it (status met/all/none/unavailable) and the
       lowest concurrency that exceeded it.
     """
-    usable = [s for s in steps if s.get("rps") and not s.get("stalled")]   # stalled steps say nothing about the node
+    # stalled steps say nothing about the node, and a step slower than one response measured no throughput (F24)
+    usable = [s for s in steps if s.get("rps") and not s.get("stalled") and not s.get("slow")]
     if not usable:
         return None
     # A step with failed requests does not define the peak or the recommendation (unless every step failed).

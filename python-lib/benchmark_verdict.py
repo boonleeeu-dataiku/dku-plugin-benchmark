@@ -24,6 +24,7 @@ RAMP_MISSED_PEAK_FACTOR = 1.1   # main run throughput above this times the ramp'
 USABLE_SUCCESS_FRACTION = 0.99  # F1: a ramp step counts as usable only with at least this share successful
 SINGLE_RUN_MAX_FAILED = 0.01    # F1: a single closed-loop run above this failed share is unusable
 MIN_RUN_READINGS = 2         # readings needed to quote CPU for a run
+MIN_USABLE_STEPS = 2         # F24 (decided 2026-12-13): a ramp with fewer usable steps gives no peak or recommendation
 FEW_SAMPLES = 3              # rows resting on fewer samples get the "fewer than 3 samples" note
 # Ramp step long enough for three readings: 75 s after the 15 s window, one reading at most every 20 s or so.
 K8S_STEP_FOR_MORE_READINGS_S = 90
@@ -276,6 +277,22 @@ def _usable(x):
     """A ramp step (or run) with at least USABLE_SUCCESS_FRACTION of its requests successful. No requests: not judged."""
     total = x.get("total") or 0
     return not total or total - (x.get("failed") or 0) >= USABLE_SUCCESS_FRACTION * total
+
+
+def usable_steps(ramp):
+    """The ramp steps a peak can rest on: they measured a throughput (not slower than one response: F24), did not
+    stall, and had at least USABLE_SUCCESS_FRACTION of their requests succeed."""
+    return [s for s in ramp if s.get("rps") and not s.get("slow") and not s.get("stalled") and _usable(s)]
+
+
+def capacity(ramp, target_ms=None, target_pct=95, ramp_stop=None):
+    """benchmark_collectors.analyze_capacity, or None when fewer than MIN_USABLE_STEPS steps are usable (F24): one step
+    alone cannot show a peak, and the peak would fall on whatever is left (a step with failed requests, say). Not when
+    the load generator saturated or steps stalled: their own findings give no peak and say why."""
+    generator = ramp_stop == "generator_bound" or bool(ramp and ramp_stop == "errors" and ramp[-1].get("gen_bound"))
+    if len(usable_steps(ramp)) < MIN_USABLE_STEPS and not generator and not any(s.get("stalled") for s in ramp):
+        return None
+    return bc.analyze_capacity(ramp, target_ms, target_pct)
 
 
 def unusable_finding(ramp, main, open_loop=False):
@@ -574,7 +591,11 @@ def ramp_cpu_lag_findings(ramp, step_seconds=None, min_readings=3):
 def slower_than_step_finding(ramp, step_s, where="summary", repeats=1):
     """F12: the ramp ran but gave no capacity result. Variant "slow": a request took longer than a ramp step, so no
     step measured its throughput; "no_throughput": no step measured a usable throughput for another reason."""
-    slow = [s for s in ramp if step_s and (s.get("latency_ms") or 0) >= 1000.0 * step_s]
+    slow = [s for s in ramp if s.get("slow") or (step_s and (s.get("latency_ms") or 0) >= 1000.0 * step_s)]
+    usable = usable_steps(ramp)
+    if len(usable) == 1:   # F24: one usable step cannot show a peak
+        return _finding("SLOWER_THAN_STEP", "warn", where, variant="one_step", concurrency=usable[0]["concurrency"],
+                        levels=[s["concurrency"] for s in slow], step_s=step_s, runs=repeats)
     if slow:
         return _finding("SLOWER_THAN_STEP", "warn", where, variant="slow", concurrency=slow[0]["concurrency"],
                         latency_ms=slow[0]["latency_ms"], step_s=step_s, levels=[s["concurrency"] for s in slow],
@@ -837,8 +858,10 @@ def decide(ev):
     delays = None if unusable else bc.inconclusive_verdict(ramp, ev["main_stats"], ev["main_node_cpu"], ev["retrans"])
     if delays:
         delays["keep_alive"] = ev["keep_alive"]
-    inferred = (bc.infer_utilization([st for st in ramp if not st.get("stalled")], ev["main_rps"], ev["cores"], ev["main_c"])
-                if ramp and not delays and not unusable else None)
+    # stalled steps, and steps slower than one response (F24), say nothing about the node's capacity
+    steps = [st for st in ramp if not st.get("stalled") and not st.get("slow")]
+    inferred = (bc.infer_utilization(steps, ev["main_rps"], ev["cores"], ev["main_c"])
+                if steps and not delays and not unusable else None)
     if unusable:
         kind = "unusable"
         # the conclusions a usable run would have drawn are made, so that `suppressed` lists them

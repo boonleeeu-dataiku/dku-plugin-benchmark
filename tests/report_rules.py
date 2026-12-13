@@ -35,7 +35,6 @@ KNOWN_FAULTS = (
     ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),
     ("F20", "plural", (None,)),
     ("F21", "pause-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
-    ("F24", "slow-server", (None, "RECOMMENDED", "SAFE_CEILING")),
 )
 VOID_TAGS = {"img", "br", "hr", "meta", "input"}
 
@@ -251,14 +250,23 @@ def count_rules(run, rep):
         rows = rep.table("Ramp: results per concurrency level")
         if [number(r.get("Concurrent requests")) for r in rows] != [l.concurrency for l in run.ramp]:
             out.append("counts: ramp table levels differ from the levels run")
+        # a step the plugin marks as having requests longer than the step measured no throughput inside it, and says
+        # so (F24): its figure is every request over the time they took, which is not the true rate
+        marked = [l for row, l in zip(rows, run.ramp) if "requests longer than the step" in (row.get("Note") or "")]
+        for load in marked:
+            if not _slow_step(run, load):
+                out.append("counts: ramp c=%d is marked as having requests longer than the step; true mean %.0f ms"
+                           % (load.concurrency, load.latency_ms or 0))
         for row, load in zip(rows, run.ramp):
+            if load in marked and number(row.get("Failed")) == load.failed:
+                continue
             if not _close(number(row.get("Requests/s")), load.rps) or number(row.get("Failed")) != load.failed:
                 out.append("%s: ramp c=%d shows %s req/s, %s failed; true %.1f, %d" % (
                     _throughput_rule(run, load), load.concurrency, row.get("Requests/s"), row.get("Failed"), load.rps,
                     load.failed))
         drawn = [(x, y) for x, y in run.world.plots if x == [l.concurrency for l in run.ramp]]
         if len(run.ramp) >= 2 and not _slower_than_a_step(run) and (
-                not drawn or any(not _close(y, l.rps) for y, l in zip(drawn[0][1], run.ramp))):
+                not drawn or any(not _close(y, l.rps) for y, l in zip(drawn[0][1], run.ramp) if l not in marked)):
             slow = any(_slow_step(run, l) for l in run.ramp)
             late = any(_throughput_rule(run, l) == "vegeta-drain" for l in run.ramp)
             out.append("%s: the ramp chart does not plot the measured throughput"

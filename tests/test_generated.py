@@ -23,17 +23,21 @@ def test_a_generated_scenario(seed):
     assert generated.result(settings).problems == [], "seed %d: %r" % (seed, settings)
 
 
-def test_a_draw_is_the_same_every_time_and_can_be_shrunk():
+def test_a_draw_is_the_same_every_time_and_can_be_shrunk(monkeypatch):
     assert generated.draw(7) == generated.draw(7) and generated.draw(7) != generated.draw(8)
-    failing = {"generator": "python", "mode": "ssh", "ramp": True, "phase": 1,   # F24: a step shorter than a response
-               "server": {"capacity": 100, "knee": 16, "rps_at": {32: 8.0, 64: 7.2, 128: 6.48}, "full_cpu": 99.0},
-               "form": {"keep_alive": True}}
-    known = report_rules.known
-    report_rules.known = lambda problem: False   # shrink a known fault, to have something to shrink
-    try:
-        wanted = [generated.signature(p) for p in generated.result(failing).problems if p.rule == "slow-server"]
-        small = generated.shrink(failing, wanted[0])
-    finally:
-        report_rules.known = known
-    assert small["form"] == {} and "full_cpu" not in small["server"] and small["server"]["rps_at"] == {32: 8.0, 64: 7.2, 128: 6.48} \
-        and small["mode"] == "none"
+    # a planted problem, shown by any run with a slow tail and the ramp on, to have something to shrink
+    failing = {"generator": "vegeta", "mode": "ssh", "ramp": True, "phase": 1,
+               "server": {"capacity": 250, "knee": 16, "tail": [0.08, 3000.0], "full_cpu": 75.0},
+               "form": {"keep_alive": True, "concurrency": 16}}
+    unexplained = report_rules.unexplained
+
+    def planted(run):
+        found = unexplained(run)
+        if run.world.server.tail and run.ramp:
+            found = found + [report_rules.Problem("planted", "a slow tail with the ramp on")]
+        return found
+    monkeypatch.setattr(report_rules, "unexplained", planted)
+    wanted = [generated.signature(p) for p in generated.result(failing).problems if p.rule == "planted"]
+    small = generated.shrink(failing, wanted[0])
+    assert small == {"generator": "python", "mode": "none", "ramp": True, "phase": 0,
+                     "server": {"capacity": 100, "knee": 4, "tail": [0.08, 3000.0]}, "form": {}}, small

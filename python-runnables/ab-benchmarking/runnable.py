@@ -271,10 +271,13 @@ class MyRunnable(Runnable):
                 return {'rps': r['rps'], 'latency_ms': r['latency_ms'], 'failed': r['failed'], 'total': r['total'],
                         'p50': r['percentiles_ms'][50], 'p95': r['percentiles_ms'][95], 'p99': r['percentiles_ms'][99],
                         'gen_cpu_pct': r['generator_cpu_pct'], 'gen_bound': r['generator_bound'],
-                        'errors': r.get('errors'), 'error_samples': r.get('error_samples'), 'load_end': r.get('load_end')}
+                        'errors': r.get('errors'), 'error_samples': r.get('error_samples'), 'load_end': r.get('load_end'),
+                        # not every worker finished a request inside the step: it measured no throughput (F24)
+                        'slow': bool(r.get('slower_than_run'))}
             text, gen = lg.run_ab(build_ab_args(0, c, duration=seconds))
             step = bc.parse_ab_text(text)
             step.update(bc.parse_ab_details(text))
+            step['slow'] = (step.get('latency_ms') or 0) >= 1000.0 * seconds   # requests longer than the step
             if gen:   # ab is single-threaded: its budget is one core
                 step['gen_cpu_pct'], step['gen_bound'] = gen['generator_cpu_pct'], gen['generator_bound']
             return step
@@ -307,7 +310,7 @@ class MyRunnable(Runnable):
             logger.info("Ramp stopped at concurrency %d: %s", ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
         target_ms = self.config.get('latency_target_ms') or None
         target_pct = int(str(self.config.get('latency_target_percentile') or 'p95').lstrip('p'))
-        cap = bc.analyze_capacity(ramp, target_ms, target_pct) if ramp else None
+        cap = bv.capacity(ramp, target_ms, target_pct, ramp_stop) if ramp else None
 
         ab_start = time.time() - t0
 
@@ -355,7 +358,7 @@ class MyRunnable(Runnable):
         if stalled_steps and ramp_stop == 'knee_confirmed' and not bc.knee_confirmed_without_stalled(ramp):
             ramp_stop = 'knee_unconfirmed'   # CPU readings for the last steps arrived late: the knee rests on stalled steps
         if stalled_steps:
-            cap = bc.analyze_capacity(ramp, target_ms, target_pct)   # without the stalled steps
+            cap = bv.capacity(ramp, target_ms, target_pct, ramp_stop)   # without the stalled steps
             logger.info("STALLED RAMP STEPS (throughput collapsed while node CPU was low, excluded from the capacity result): "
                         + "; ".join("c=%d %.0f req/s at %.0f%% CPU" % (st['concurrency'], st['rps'], st['node_cpu_avg'])
                                     for st in stalled_steps))

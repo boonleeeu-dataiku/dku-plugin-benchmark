@@ -351,8 +351,12 @@ MESSAGES = {
     "NO_PEAK_SINGLE_RUN.one_run": "this single run",
     "SLOWER_THAN_STEP.slow": "**The ramp gave no peak: requests took longer than a ramp step.** At {at} a request took "
                              "about {ms} on average, longer than the {step_s} s each step lasted, so no step measured "
-                             "its throughput. Peak throughput, recommended concurrency and the safe ceiling are not "
+                             "its throughput inside the step. Peak throughput, recommended concurrency and the safe ceiling are not "
                              "available. Run again with a **Ramp step duration** several times the response time.",
+    "SLOWER_THAN_STEP.one_step": "**The ramp gave no peak: only one ramp step was usable** (at {at}). A peak needs at "
+                                 "least two steps that measured their throughput with nearly every request succeeding, "
+                                 "so peak throughput, recommended concurrency and the safe ceiling are not available. "
+                                 "See the ramp table.",
     "SLOWER_THAN_STEP.no_throughput": "**The ramp gave no peak:** no ramp step measured a usable throughput, so peak "
                                       "throughput, recommended concurrency and the safe ceiling are not available. See "
                                       "the ramp table.",
@@ -401,6 +405,7 @@ MESSAGES = {
     "TEXT.row.stalled": "stalled (node not busy)",
     "TEXT.row.delayed": "delayed requests",
     "TEXT.row.highest_usable": "highest usable step",
+    "TEXT.row.slow": "requests longer than the step, not used",
 }   # end of MESSAGES
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -1128,6 +1133,8 @@ def _slower_than_step(d):
     if d["variant"] == "slow":
         return _m("SLOWER_THAN_STEP.slow", at=_concurrent_exact(d["concurrency"]), ms=_ms(d["latency_ms"]),
                   step_s="%g" % d["step_s"])
+    if d["variant"] == "one_step":
+        return _m("SLOWER_THAN_STEP.one_step", at=_concurrent_exact(d["concurrency"]))
     return _m("SLOWER_THAN_STEP.no_throughput")
 
 
@@ -1225,11 +1232,13 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
             tags.append("failed")
         if s.get("delayed"):
             tags.append("delayed")
+        if s.get("slow"):   # measured no throughput: not used for the peak (F24)
+            tags.append("slow")
         note = ", ".join(render_html(_m("TEXT.row." + t)) for t in tags)
         style = ""
         if "degraded" in tags:
             style = ' style="background:#fde8df;color:#111"'
-        elif "stalled" in tags or "delayed" in tags:
+        elif "stalled" in tags or "delayed" in tags or "slow" in tags:
             style = ' style="background:#fdf3d0;color:#111"'
         elif "peak" in tags or "recommended" in tags:
             style = ' style="background:#dff3ea;color:#111;font-weight:bold"'

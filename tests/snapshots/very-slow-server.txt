@@ -1,12 +1,14 @@
 ## Run summary
 - Single run, not a capacity test. This is one measurement at 8 concurrent requests: about 0.4 requests/s (p50 16760 ms, p95 17444 ms, p99 17505 ms).
-- The ramp gave no peak: requests took longer than a ramp step. At 1 concurrent request a request took about 8000 ms on average, longer than the 5 s each step lasted, so no step measured its throughput. Peak throughput, recommended concurrency and the safe ceiling are not available. Run again with a Ramp step duration several times the response time.
+- The ramp gave no peak: requests took longer than a ramp step. At 1 concurrent request a request took about 8000 ms on average, longer than the 5 s each step lasted, so no step measured its throughput inside the step. Peak throughput, recommended concurrency and the safe ceiling are not available. Run again with a Ramp step duration several times the response time.
 ## Concurrency ramp: 5 s steps at concurrency 1, 2, 4
+### Ramp: throughput and response time by concurrency (measured from outside the node)
+[picture: Throughput and response time against concurrency]
 ### Ramp: results per concurrency level (measured from outside the node)
 Concurrent requests | Requests/s | Mean | p50 | p95 | p99 | Failed | Load generator CPU (of one core) | Note |
-1 | 0 | 8000 ms | 8000 ms | 8000 ms | 8000 ms | 0 | 10% | |
-2 | 0 | 8020 ms | 8020 ms | 8038 ms | 8040 ms | 0 | 10% | |
-4 | 0 | 8060 ms | 8060 ms | 8114 ms | 8119 ms | 0 | 10% | |
+1 | 0.1 | 8000 ms | 8000 ms | 8000 ms | 8000 ms | 0 | 10% | requests longer than the step, not used |
+2 | 0.2 | 8020 ms | 8020 ms | 8038 ms | 8040 ms | 0 | 10% | requests longer than the step, not used |
+4 | 0.4 | 8060 ms | 8060 ms | 8114 ms | 8119 ms | 0 | 10% | requests longer than the step, not used |
 Ramp stopped at concurrency 4 because the maximum ramp concurrency was reached without confirming a knee (raise it, or the server may scale further).
 ## Main run: 20 requests, concurrency 8 (closed loop)
 PYTHON LOAD GENERATOR:

@@ -219,6 +219,12 @@ def expected(run):
         kind = "inconclusive"
     else:
         kind = "capacity" if ramp else "single_run"
+    # agreed (F24, 2026-12-13): a ramp with fewer than 2 usable levels (more than 99% successful, not stalled) gives no
+    # peak, unless the load generator or a stalled level is what stopped it (their own findings say so)
+    usable = [l for l, st in zip(ramp, stalls) if st is not True and share_failed(l) <= FAILED_SHARE]
+    if kind == "capacity" and len(usable) < 2:
+        near = any(abs(share_failed(l) - FAILED_SHARE) < 0.002 for l in ramp)
+        kind = None if bound is None or stalled is None or near else kind if bound or stalled else "single_run"
 
     # -- the main run, whatever the kind --------------------------------------
     # every request of the detailed run failing without the run being unusable (an open loop): not agreed (F23)
@@ -301,7 +307,8 @@ def expected(run):
 
     if kind == "single_run":
         codes["SINGLE_RUN"] = True   # its first line; report_rules checks its variant (phase 7, Q8)
-        codes["NO_PEAK_SINGLE_RUN"] = True
+        codes["NO_PEAK_SINGLE_RUN"] = not ramp
+        codes["SLOWER_THAN_STEP"] = bool(ramp)   # the ramp ran but gave no peak: it says why (F12, F24)
         codes["MAIN_FAILURES"] = main.failed > 0 and not repeated and (generator == "ab" or not open_loop or main.failed > 0)
         if measured:
             enough = _enough_readings(run)

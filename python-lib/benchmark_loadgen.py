@@ -207,7 +207,12 @@ def run_load(url, body, n, concurrency, api_key=None, timeout_s=60, keep_alive=F
                          percentile(lags, 99) if lags else None)
     out = summarize(records, wall, "closed", concurrency=int(concurrency), gen_load=gen)
     out["load_end"] = load_end
-    if window and window[1] > 0:
+    # A timed run in which not every worker finished a request inside the window measured no throughput there (a
+    # server slower than the run, F24): its throughput is every request over the time they took, and it says so.
+    timed = bool(duration_s or min_duration_s)
+    if timed and window and window[0] < max(1, int(concurrency)):
+        out["slower_than_run"] = True
+    elif window and window[1] > 0:
         out["rps"] = window[0] / float(window[1])
     return out
 
@@ -370,6 +375,8 @@ def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60,
     if window and window["done"] >= (1 if rate else max(1, int(concurrency))):
         out["rps"] = window["done"] / duration
         load_end = min(load_end, window["deadline"])
+    elif window:
+        out["slower_than_run"] = True   # as for the Python generator (F24)
     out["load_end"] = load_end
     return out
 
