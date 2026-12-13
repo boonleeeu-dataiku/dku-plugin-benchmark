@@ -165,8 +165,9 @@ UNUSABLE_REMOVES = ("NODE_SATURATED", "CPU_SINGLE_RUN", "TARGET_MET", "TARGET_EX
                     "NO_PEAK_SINGLE_RUN", "CPU_ESTIMATE", "RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK",
                     "OPEN_LOOP_BELOW_PEAK_FAILURES")
 
-# Precedence, in order: each finding present removes the codes listed with it (one that was removed itself removes
-# nothing). The removed findings go to the verdict's `suppressed`, each with the code that removed it.
+# Precedence, in order: each finding present in the summary removes the codes listed with it (one that was removed
+# itself removes nothing, and one shown only in a section, such as the main run's "every request failed" warning,
+# removes nothing either). The removed findings go to the verdict's `suppressed`, each with the code that removed it.
 SUPPRESSES = (
     # F1: no ramp step (or single closed-loop run) with enough successful requests: nothing about capacity or the node's
     # CPU can be concluded. Failure counts, error kinds and QUEUE_FULL stay; as for CONNECTION_DELAYS, decide() takes
@@ -236,10 +237,11 @@ def _level(step):
 
 
 def apply_suppresses(findings):
-    """findings -> (kept, suppressed) by the SUPPRESSES table; suppressed: [{code, by}] in the findings' order."""
+    """findings -> (kept, suppressed) by the SUPPRESSES table; suppressed: [{code, by}] in the findings' order. Only a
+    finding shown in the summary removes others."""
     removed = {}
     for by, codes in SUPPRESSES:
-        if any(f["code"] == by and f["code"] not in removed for f in findings):
+        if any(f["code"] == by and f["code"] not in removed and "summary" in f["where"] for f in findings):
             for f in findings:
                 if f["code"] in codes and f["code"] != by:
                     removed.setdefault(f["code"], by)

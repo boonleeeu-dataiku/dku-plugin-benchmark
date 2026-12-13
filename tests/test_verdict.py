@@ -123,3 +123,13 @@ def test_the_cpu_scale_is_one_pods_limit_not_the_sum():   # F3
     html = br.utilization_notes_html([{"code": "CPU_SCALE", "severity": "info", "where": ["main"],
                                        "data": {"variant": "limit_per_pod", "cores": 2.0, "pods": 2}}])
     assert "100% = 2 cores, the limit of one pod (2 pods, 4 cores in all)" in html
+
+
+def test_the_main_runs_every_request_failed_warning_removes_nothing():
+    # beside a usable ramp, an open-loop main run whose requests all failed keeps the capacity summary (F1's row is
+    # for an unusable run, whose RESULTS_UNUSABLE is in the summary)
+    kept, suppressed = bv.apply_suppresses([bv._finding("PEAK", "ok"),
+                                            bv._finding("RESULTS_UNUSABLE", "warn", "main", variant="every_request_failed")])
+    assert [f["code"] for f in kept] == ["PEAK", "RESULTS_UNUSABLE"] and suppressed == []
+    kept, suppressed = bv.apply_suppresses([bv._finding("PEAK", "ok"), bv._finding("RESULTS_UNUSABLE", "warn")])
+    assert [f["code"] for f in kept] == ["RESULTS_UNUSABLE"] and suppressed == [{"code": "PEAK", "by": "RESULTS_UNUSABLE"}]
