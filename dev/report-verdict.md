@@ -1,6 +1,6 @@
 # Report verdict: decide, then render
 
-Status: **steps 1 to 4 done** (2026-12-12; see the four "as built" sections), steps 5 and 6 to do. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not released: [docs/design.md](../docs/design.md) describes the plugin as it is.
+Status: **steps 1 to 5 done** (steps 1 to 4 on 2026-12-12, step 5 on 2026-12-13 as local commits waiting for the user's review; see the "as built" sections), step 6 to do. Agreed 2026-12-12; built in the [test plan](../tests/TEST_PLAN.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Not released: [docs/design.md](../docs/design.md) describes the plugin as it is.
 
 This is a design record for developers. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. When the work is done, set the status to done and add a short description of the result to `docs/design.md`.
 
@@ -57,7 +57,7 @@ The constants that already exist stay in `benchmark_collectors.py` and are impor
 | `POD_LIMIT_CPU_PCT` | 90 | pod at its CPU limit |
 | `SATURATED_CPU_PCT` | 90 | single run: node saturated |
 | `AT_LIMIT_CPU_PCT` | 95 | ramp stopped with the node at its CPU limit |
-| `OVERLOAD_CPU_PCT` | 90 (decided 2026-12-13; the code still says 85 until step 5) | "overloaded" needs measured CPU at or above this, or failed requests (F7, F11) |
+| `OVERLOAD_CPU_PCT` | 90 (decided 2026-12-13; set at step 5) | "overloaded" needs measured CPU at or above this, or failed requests (F7, F11) |
 | `OVERLOAD_COST_RATIO` | 2 | CPU per request at the collapse against at the peak |
 | `RAMP_MISSED_PEAK_FACTOR` | 1.1 | main run above the ramp's peak |
 | `USABLE_SUCCESS_FRACTION` | 0.99 | F1: a ramp step counts as usable only with at least this share successful |
@@ -219,6 +219,22 @@ Commits `725cc94` to `e240c13`, one per moved function or renderer. After each o
 - **Checked** over every corpus case (three sampling phases): no unexplained verdict or rendering problem.
 - **Outside the test suite**, two CPU rules fail on the corpus's `short-run` SSH options: the main-run table averages a reading only partly inside the run, under the "fewer than 3 samples" note. Phase 5 recorded it as F16.
 
+## Step 5 as built (2026-12-13)
+
+Commits `d4f4753` to the docs commit, local, not pushed. One commit per fault (F7 and F11 together), then a follow-up for a fault the F1 commit introduced, two wording follow-ups and schema 2. Before and after text of every change, and the open questions, are in [phase7-review.md](phase7-review.md).
+
+- **F1.** `unusable_finding()` makes `RESULTS_UNUSABLE` (variants `ramp`, `single_run`) from `USABLE_SUCCESS_FRACTION` and `SINGLE_RUN_MAX_FAILED`; `decide()` checks it first, and skips the connection-delay check and the inference. Its `SUPPRESSES` row removes the capacity, node CPU and single-run conclusions, `CPU_ESTIMATE` and the main run against the ramp (`UNUSABLE_REMOVES`); the `SECTION_KEPT_CODES` lose their summary place, as for an inconclusive run. `runnable.py` shows `unusable_summary_html` and greys the figures as for an inconclusive run. The main run's "every request failed" warning is the same finding's `main` place (`every_request_failed` in its data).
+- **Precedence only from the summary.** `apply_suppresses` lets a finding remove others only when it is shown in the summary: the main-run warning above has the code `RESULTS_UNUSABLE` too, and removed a usable ramp's capacity summary until the follow-up `03da4ac`.
+- **F2.** `evidence()` averages the main run's readings per node: `node_cpu` is the busiest node with at least `MIN_RUN_READINGS` readings, and `main_node_cpu` (the delay check) the busiest node's average. `NODE_SATURATED` has variants `one` and `busiest`.
+- **F16.** `bc.main_run_gaps()` always leaves out the start of the run (no `min_keep`). `NO_UTILIZATION` has a variant `left_out` for a run whose readings all began before it.
+- **F7, F11.** `OVERLOADED` is a finding of its own (`overloaded_finding()`), after `OPEN_LOOP_ABOVE_PEAK` or `MAIN_ABOVE_SAFE`, only with the busiest node's main-run CPU at `OVERLOAD_CPU_PCT` or failed requests; `NODE_NOT_LIMIT` removes it (a `SUPPRESSES` row). Neither note says "overloaded" any more.
+- **F3.** `K8sCollector.pod_cores` (each pod's own limit or request); `runnable._scale_cores()` passes it as `collector_cores`. `CPU_SCALE` has variants `limit_per_pod` and `limit_differs`. `cores` stays the sum (the utilization-law estimate).
+- **F12.** `SLOWER_THAN_STEP` (variants `slow`, `no_throughput`) replaces `NO_PEAK_SINGLE_RUN`, in the summary and under the main run, whenever the ramp ran but gave no `cap`. `_rps` prints two significant digits below 1. The ramp table's 0 requests/s for a step shorter than one response is F24 (phase 8).
+- **F19.** `SUPPRESSES` row: `POD_AT_CPU_LIMIT` removes `NODE_NOT_LIMIT`.
+- **F22.** `ctx["generator_limited"]` is also true when the ramp stopped on errors at a step that saturated the generator.
+- **F23.** `single_run_lines` and `open_loop_line` say every request failed when the detailed open-loop run served none (descriptive text, no code of its own).
+- **Schema 2.** New codes `OVERLOADED`, `SLOWER_THAN_STEP`; kind `unusable` produced.
+
 ## How the tests change
 
 Planned in the [test plan](../tests/TEST_PLAN.md#structured-verdict), which owns the test side.
@@ -233,7 +249,7 @@ Each step is its own commit, with all tests passing and the snapshots unchanged 
 2. **Done 2026-12-12** (see "Step 2 as built"). **Move the notes** in `benchmark_report.py`, then the inline notes in `runnable.py`, one function per commit. The corpus and the snapshots stay identical.
 3. **Done 2026-12-12** (see "Step 3 as built"). **Switch to `MESSAGES` and the renderers.** Remove the `.replace()` patches and the HTML inside sentences. Add `data-finding` and the `BENCHMARK VERDICT` log line. The corpus (apart from the new log line) and the snapshots stay identical. If a change in spacing can't be avoided, it is its own commit with the diff read.
 4. **Done 2026-12-12** (see "Step 4 as built"). **Tests:** `expected(run)`, the verdict rules, the rendering rules, the `CONFLICTS` test, and known faults by code. Then delete the corpus. Phase 5 (generated scenarios, metamorphic relations) builds on these.
-5. **Fixes, one commit per fault.** Each is a change to `decide()`, a constant or `SUPPRESSES`, plus its template:
+5. **Done 2026-12-13** (see "Step 5 as built"). **Fixes, one commit per fault.** Each is a change to `decide()`, a constant or `SUPPRESSES`, plus its template:
    - F1: `RESULTS_UNUSABLE`
    - F2: busiest node
    - F3: per-pod cores in `CPU_SCALE`

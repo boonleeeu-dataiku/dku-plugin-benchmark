@@ -18,6 +18,7 @@ NEEDED_S = {"kubernetes": 60, "ssh": 30}     # the run length the too-short note
 RATIO_MARGIN = 0.03                          # relative, for throughput against a threshold
 CPU_MARGIN = 6.0                             # percentage points
 SSH_CARRIED = 0.3                            # share of the step before in an SSH step's average, at most
+PLUGIN_SSH_SPAN_S = 1.2                      # how long before its timestamp the plugin takes an SSH reading to begin
 
 # every code the verdict can hold (test_verdict_rules.py checks the list against benchmark_verdict.py)
 CODES = (
@@ -66,6 +67,11 @@ def _above(value, threshold, margin):
     if value >= threshold + margin:
         return True
     return False if value <= threshold - margin else None
+
+
+def _same(a, b):
+    """a when both answers agree, otherwise None."""
+    return a if a == b else None
 
 
 def _any(values):
@@ -147,9 +153,32 @@ def _too_slow(run):
 
 
 def _main_readings(run):
-    """How many CPU readings per node fall inside the main run."""
+    """How many CPU readings per node fall inside the main run: (fewest, most) the plugin may keep. An SSH reading that
+    began before the run is not the run's (F16). The plugin leaves out every reading that may have, taking a reading
+    to begin PLUGIN_SSH_SPAN_S before its timestamp, so one that began just after the start may be kept or not."""
     start, end = run.main[0].start, run.main[-1].end
-    return len([t for t, _ in run.world.readings(end + 60) if start <= t <= end])
+    inside = [(t, span) for t, span in run.world.readings(end + 60) if start <= t <= end]
+    if run.world.mode != "ssh":
+        return len(inside), len(inside)
+    return (len([t for t, _ in inside if t - PLUGIN_SSH_SPAN_S > start]),
+            len([t for t, span in inside if t - span >= start]))
+
+
+def _enough_readings(run):
+    """Whether the main run has the 3 readings a figure needs (True), none (False), or a number in between or
+    unsure (None)."""
+    fewest, most = _main_readings(run)
+    return False if most == 0 else True if fewest >= 3 else None
+
+
+def _main_cpu_seen(run, main):
+    """The main run's busiest node CPU as far as the plugin can know it: None without a reading of the run's own,
+    "unsure" when it may or may not have one."""
+    cpu = _busiest(run, main)
+    if cpu is None or run.world.mode != "ssh":
+        return cpu
+    fewest, most = _main_readings(run)
+    return None if most == 0 else "unsure" if fewest == 0 else cpu
 
 
 def _said_anyway(run):
@@ -181,7 +210,10 @@ def expected(run):
 
     # -- which kind of verdict ----------------------------------------------
     main_cpu = _busiest(run, main)
-    delays = _any([_delayed(main, main_cpu),
+    seen = _main_cpu_seen(run, main)
+    # without a reading of the main run's own the plugin cannot tell a busy node from delays (F16)
+    main_delayed = _same(_delayed(main, main_cpu), _delayed(main, None)) if seen == "unsure" else _delayed(main, seen)
+    delays = _any([main_delayed,
                    {True: True, None: None, False: False}[
                        True if sum(_delayed(l, _busiest(run, l)) is True for l in ramp) >= 2 else
                        None if sum(_delayed(l, _busiest(run, l)) is not False for l in ramp) >= 2 else False]])
@@ -232,9 +264,8 @@ def expected(run):
     # -- the node while the main run ran --------------------------------------
     codes["COLLECTOR_WARNINGS"] = measured and bool(server.collector_errors)
     if measured:
-        readings = _main_readings(run)
-        codes["NO_UTILIZATION"] = True if readings == 0 else False if readings >= 3 else None
-        table = False if readings == 0 else True if readings >= 3 else None
+        table = _enough_readings(run)
+        codes["NO_UTILIZATION"] = None if table is None else not table
         for code in ("FEW_SAMPLES", "START_READINGS_LEFT_OUT", "EARLY_READINGS_KEPT", "READINGS_IN_WINDOW",
                      "PAUSES_LEFT_OUT"):
             codes[code] = False if table is False else None
@@ -282,8 +313,7 @@ def expected(run):
         codes["NO_PEAK_SINGLE_RUN"] = True
         codes["MAIN_FAILURES"] = main.failed > 0 and not repeated and (generator == "ab" or not open_loop or main.failed > 0)
         if measured:
-            readings = _main_readings(run)
-            enough = False if readings == 0 else True if readings >= 3 else None
+            enough = _enough_readings(run)
             if repeated:
                 enough = None   # the pauses take readings away
             hot = _above(main_cpu, SATURATED_CPU, CPU_MARGIN / 2)
@@ -380,8 +410,7 @@ def _capacity(run, codes, numbers, bound, stalls, stalled, main, main_c, within)
     # agreed (F7, F11): "overloaded", beside a main run past the peak or the safe ceiling, needs failed requests or the
     # busiest node's measured CPU at 90% or more; never beside "the node was not the limit"
     past = codes["OPEN_LOOP_ABOVE_PEAK" if open_loop else "MAIN_ABOVE_SAFE"]
-    readings = _main_readings(run) if measured else 0
-    enough = False if readings == 0 else True if readings >= 3 else None
+    enough = _enough_readings(run) if measured else False
     hot = False if not enough and enough is not None else None if enough is None else \
         _above(_busiest(run, main), SATURATED_CPU, CPU_MARGIN)
     grounds = True if main.failed else hot

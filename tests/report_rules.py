@@ -21,7 +21,8 @@ CPU_MARGIN = 3.0   # percentage points
 # fault, rule, the finding codes it shows under (None: a figure or the page rather than a finding)
 # findings that a vegeta attack's wall time, or an average over uneven nodes, can get wrong
 DRAIN_CODES = ("RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK", "GENERATOR_LIMITED", "GENERATOR_NEAR_SATURATION", "FLATTENED", "NO_SLOWDOWN",
-               "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "MAIN_GENERATOR_BOUND", "AB_GENERATOR_BOUND", "NODE_NOT_LIMIT", "PEAK", "RECOMMENDED", "SAFE_CEILING")
+               "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "MAIN_GENERATOR_BOUND", "AB_GENERATOR_BOUND", "NODE_NOT_LIMIT", "PEAK", "RECOMMENDED", "SAFE_CEILING",
+               "OVERLOADED")  # beside a wrong "the node was not the limit", OVERLOADED is not said
 GENERATOR_CODES = ("GENERATOR_LIMITED", "PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN",
                    "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_AT_CPU_LIMIT", "NODE_NOT_LIMIT")
 KNOWN_FAULTS = (
@@ -37,7 +38,7 @@ KNOWN_FAULTS = (
     ("F18", "ab-delays", ("CONNECTION_DELAYS",)),
     ("F20", "plural", (None,)),
     ("F21", "pause-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
-    ("F24", "slow-server", (None,)),
+    ("F24", "slow-server", (None, "RECOMMENDED", "SAFE_CEILING")),
 )
 VOID_TAGS = {"img", "br", "hr", "meta", "input"}
 

@@ -1,6 +1,6 @@
 # Test plan
 
-Status on 2026-12-13: **phases 1 to 5 done. Phase 6 (Layer C) built; its simulator calibration is open. Phases 7 to 9 not started.**
+Status on 2026-12-13: **phases 1 to 5 done. Phase 6 (Layer C) built; its simulator calibration is open. Phase 7: the fixes (step 5) done as local commits, waiting for the user's review; the release (step 6) not started. Phases 8 and 9 not started.**
 
 ## Pick up here
 
@@ -27,7 +27,9 @@ Status on 2026-12-13: **phases 1 to 5 done. Phase 6 (Layer C) built; its simulat
 - F14 reproduced in the simulator.
 - **New faults F16 to F23**, recorded as strict xfails, none fixed. F16, F19, F22 and F23 join phase 7 (decided 2026-12-13); the others go to phase 8.
 
-**Next: phase 7**, the fixes: F1, F2, F3, F7, F11, F12, F16, F19, F22 and F23, with `OVERLOAD_CPU_PCT` = 90 (both decided 2026-12-13). It changes report text, so the user reads each fix's snapshot diff. Phase 6 follow-ups (calibration of the simulator's metrics-server timings, the whole macro under Layer C, fixtures) are separate.
+**Phase 7, step 5 done** (2026-12-13, local commits `d4f4753` to the docs commit, not pushed): F1, F2, F3, F7, F11, F12, F16, F19, F22 and F23 fixed, one commit each (F7 and F11 together), plus a follow-up that fixes a fault the F1 commit introduced, two wording follow-ups and the verdict's schema 2. `OVERLOAD_CPU_PCT` is 90. What each fix changes in the report, with before and after text and the open questions, is in [dev/phase7-review.md](../dev/phase7-review.md). The F12 fix left a measurement fault of its own, recorded as F24 (phase 8). Suite: 662 passed, 28 skipped, 14 xfailed.
+
+**Next:** the user reads `dev/phase7-review.md` and answers its questions; then push, run the manual checks (`tests.yml` on 3.9 to 3.11, Layer C), and do step 6 (the release). Phase 6 follow-ups (calibration of the simulator's metrics-server timings, the whole macro under Layer C, fixtures) are separate.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
@@ -77,34 +79,34 @@ Layer B is the whole macro run against a simulated node (built: `tests/simulator
 
 ## Open faults
 
-All present in 0.7.50. F1 to F14 and F16 to F23 each have a strict expected failure in `tests/test_known_faults.py`, and F15 in `tests/layer_c/test_generators.py`.
+All present in 0.7.50; F24 was split from F12 when it was fixed. The faults not yet fixed each have a strict expected failure in `tests/test_known_faults.py` (F15 in `tests/layer_c/test_generators.py`); a fixed fault's row says so, and its expected failure is gone.
 
 | # | Fault | How known |
 |---|---|---|
-| F1 | Every request fails (HTTP 401) with the ramp on: "Peak throughput: about 900 requests/s ... Recommended concurrency: 1" | reproduced |
-| F2 | Two hosts or pods, one at 100% CPU and one at 4%: the summary averages them to 52% and gives no saturation warning. Ramp steps use the busiest node instead. (0.7.50 added measured CPU to the no-ramp summary for a single host or pod only.) | reproduced |
-| F3 | Kubernetes with several replicas: the note says "100% = N cores" with N summed over all pods, but each pod's CPU % is relative to its own limit | reproduced |
+| F1 | Every request fails (HTTP 401) with the ramp on: "Peak throughput: about 900 requests/s ... Recommended concurrency: 1" | reproduced; **fixed in phase 7** (`d4f4753, 03da4ac, 62365f3`, not released) |
+| F2 | Two hosts or pods, one at 100% CPU and one at 4%: the summary averages them to 52% and gives no saturation warning. Ramp steps use the busiest node instead. (0.7.50 added measured CPU to the no-ramp summary for a single host or pod only.) | reproduced; **fixed in phase 7** (`c18119b, 79d6114`, not released) |
+| F3 | Kubernetes with several replicas: the note says "100% = N cores" with N summed over all pods, but each pod's CPU % is relative to its own limit | reproduced; **fixed in phase 7** (`05b3a47`, not released) |
 | F4 | The ramp's "no CPU reading" note asks for steps of at least 30 s; the run is refused below 45 s | reproduced |
 | F5 | The short-run note says the SSH collector samples every 5 s; it samples every 1 s | reproduced |
 | F6 | One failure in 100,000 prints "with 0.0% of requests failing" | reproduced |
-| F7 | Open-loop rate above the ramp's peak says "the node was overloaded" with no CPU reading and no failures (0.7.30 removed this claim elsewhere) | reproduced |
+| F7 | Open-loop rate above the ramp's peak says "the node was overloaded" with no CPU reading and no failures (0.7.30 removed this claim elsewhere) | reproduced; **fixed in phase 7** (`9a3bd02`, not released) |
 | F8 | vegeta throughput includes the wait for the last responses; the Python generator excludes it (0.7.34, 0.7.36). The same server can give different requests/s | reproduced |
 | F9 | The macro log's `measured_node_cpu_main_run` keeps the Kubernetes start-of-run readings that the report table leaves out | reproduced |
 | F10 | SSH with 5 s ramp steps: a step's CPU includes the reading left over from the step before (99% shown as 91%) | reproduced |
-| F11 | After a collapse the main-run note says "an overloaded node" whenever CPU was measured, even at 40% | reproduced |
-| F12 | A server slower than a ramp step: the summary says to tick "Run a concurrency ramp" although it ran, and shows "about 0 requests/s" | reproduced |
+| F11 | After a collapse the main-run note says "an overloaded node" whenever CPU was measured, even at 40% | reproduced; **fixed in phase 7** (`9a3bd02`, not released) |
+| F12 | A server slower than a ramp step: the summary says to tick "Run a concurrency ramp" although it ran, and shows "about 0 requests/s" | reproduced; **fixed in phase 7** (`2692c0e`, not released) |
 | F13 | The too-few-readings note says the reading mostly shows idle time when the ramp had just run, and for Kubernetes that a 15 s reading covers more than a 60 s run | reproduced |
 | F14 | Kubernetes: the plugin takes every metrics-server reading to average 15 s (`K8S_METRICS_WINDOW_S`) and ignores the reading's own `window`. In `kind`, 53 of 128 windows were longer than 15 s (up to 33 s), so a reading counted as settled, or kept as inside the run, can include load from before its ramp step or before the main run. Layer C: 3 readings in 3 runs where the 15 s assumption is off by more than 10 points. In one, a reading with a 17.8 s window read 69.9%, matching the pod's cgroup over those 17.8 s (68.9%); the 15 s the plugin assumes held 82% | seen in Layer C; reproduced in the simulator with `Server(window=(25, 33))`: an idle-node main run after the ramp shows 52% peak CPU where the node used 26%, under the note that every reading used was taken well after the run began. Fix in phase 8 by reading `window` per reading |
 | F15 | vegeta: an error's label is cut to 60 characters (`parse_vegeta_json`). vegeta's error text starts with `Post "<URL>": `, so for an ordinary URL the label keeps the URL and loses the error kind: a timeout shows as `Post "http://127.0.0.1:8080/public/api/v1/svc/ep/predict": c`, and different errors of one URL can share a label | found by Layer C; strict xfail `test_vegeta_error_label_names_the_error_kind` (runs in `tests.yml`, no server needed). Fix in phase 8: drop the `Post "<URL>": ` prefix before cutting |
-| F16 | SSH main run of a few seconds: the table and summary average a reading that began before the run. A node at 99% is shown at 90% with no saturation warning, and with slow requests the lower figure turns the whole run into "connection delays" | found by generated scenarios; reproduced |
+| F16 | SSH main run of a few seconds: the table and summary average a reading that began before the run. A node at 99% is shown at 90% with no saturation warning, and with slow requests the lower figure turns the whole run into "connection delays" | found by generated scenarios; reproduced; **fixed in phase 7** (`5d4c7aa`, not released) |
 | F17 | With a ramp that had no failures, the Python or vegeta closed-loop main run's failures (30% of them, say) are not in the capacity summary | reproduced |
 | F18 | Apache Bench, server slower than about 1 s: a timed ramp step's mean time per request is wall time x concurrency / completed requests, which counts the unfinished ones, so the report says requests were delayed before being served and gives no result | found by generated scenarios; reproduced in the simulator with ab's own formula |
-| F19 | A ramp step with failed requests takes a pod to its CPU limit: the summary says both "the pod is at its CPU limit" and "the node was not the limit" (at the peak, a lower step) | found by generated scenarios; reproduced |
+| F19 | A ramp step with failed requests takes a pod to its CPU limit: the summary says both "the pod is at its CPU limit" and "the node was not the limit" (at the peak, a lower step) | found by generated scenarios; reproduced; **fixed in phase 7** (`7a362e5`, not released) |
 | F20 | "11 concurrent request": the capacity summary uses the singular after any number ending in 1 | reproduced (kept by the phase 4 refactor) |
 | F21 | Repeated main runs with a metrics-server slower than usual: when leaving out the pauses between repeats would leave fewer than 2 readings, all are kept, and the note says all were taken well after the run began | found by generated scenarios; reproduced |
-| F22 | The load generator is saturated and the same ramp step has a failed request: the ramp stops "for errors", and a peak and recommendation are given instead of "limited by the load generator" | found by generated scenarios; reproduced |
-| F23 | An open-loop run, or one repeat of it, fails entirely: the first line is about that run, "about 0 requests/s ... (mean n/a)" | found by generated scenarios; reproduced |
-| F24 | A ramp step shorter than one response: the Python generator counts no request in it, so the ramp table and chart show 0 requests/s (true 7.2) | split from F12 at its fix (2026-12-13): the summary no longer says to tick the ramp, but the step's figure is still 0; found by generated scenarios. Phase 8 |
+| F22 | The load generator is saturated and the same ramp step has a failed request: the ramp stops "for errors", and a peak and recommendation are given instead of "limited by the load generator" | found by generated scenarios; reproduced; **fixed in phase 7** (`97114ba`, not released) |
+| F23 | An open-loop run, or one repeat of it, fails entirely: the first line is about that run, "about 0 requests/s ... (mean n/a)" | found by generated scenarios; reproduced; **fixed in phase 7** (`0621ec2`, not released) |
+| F24 | A ramp step shorter than one response: the Python generator counts no request in it, so the ramp table and chart show 0 requests/s (true 7.2). When every step that succeeded is such a step, the peak and recommendation fall on a step with failed requests | split from F12 at its fix (2026-12-13): the summary no longer says to tick the ramp, but the step's figure is still 0; found by generated scenarios. Phase 8 |
 
 **Also seen by generated scenarios, the same causes as faults above** (each fix should be checked against these): F1, all requests failing also prints "Latency target ... not available for this load generator"; F2, the delay check uses the nodes' average CPU, so a slow tail with one node at 99% and one idle is "connection delays"; F8, vegeta's wait for late responses also lowers the load generator's CPU share and the main run's node CPU, and can make an open-loop rate look above the peak; F12, a ramp step shorter than the response time shows 0 requests/s, counts it as a collapse, and can advise a level whose requests failed.
 
@@ -114,7 +116,7 @@ All present in 0.7.50. F1 to F14 and F16 to F23 each have a strict expected fail
 
 **Known gaps in the current checks:**
 
-- A known fault hides problems by rule name and finding code, and `_rule` in `tests/report_rules.py` gives a fault's name only in a run that has what the fault needs. In such a run (two uneven nodes for F2, an SSH run under 5 s for F16) a second problem with the same codes goes unnoticed until the fault is fixed.
+- A known fault hides problems by rule name and finding code, and `_rule` in `tests/report_rules.py` gives a fault's name only in a run that has what the fault needs. In such a run (vegeta with a slow tail for F8, say) a second problem with the same codes goes unnoticed until the fault is fixed. Fixing F2 and F16 showed one each (both F8, now named so).
 - Most generated draws have at least one finding with no agreed answer (most often the table notes, the ramp-against-main findings, and anything the run's kind removes). `python tests/generated.py` prints the count per code; those are the next rules to write.
 - Not checked by any rule: Apache Bench main-run figures other than the request count; the latency lines in the charts.
 
@@ -211,7 +213,7 @@ Built in `tests/test_metamorphic.py`: 8 draws per relation on every push, `METAM
 
 - More capacity never lowers the peak or the recommended concurrency.
 - Making every request slower never raises throughput.
-- Adding an idle second node does not change the verdict, wherever the busy one is listed. Not asked with the ramp off or a slow tail, where the nodes are averaged (F2).
+- Adding an idle second node does not change the verdict, wherever the busy one is listed. Since the F2 fix, also asked with the ramp off and with a slow tail.
 - Failures added only above the peak do not change the peak.
 - The same server through python, vegeta and ab gives the same verdict (checked for chosen scenarios in phase 3; extended to generated ones, leaving out slow servers: F18).
 - Moving the CPU sampling phase, or scaling throughput a few percent away from a threshold, does not change the verdict (likewise).
