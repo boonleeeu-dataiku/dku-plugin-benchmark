@@ -25,7 +25,6 @@ DRAIN_CODES = ("RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK", "G
 GENERATOR_CODES = ("GENERATOR_LIMITED", "PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN",
                    "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_AT_CPU_LIMIT", "NODE_NOT_LIMIT")
 KNOWN_FAULTS = (
-    ("F1", "failed-capacity", CAPACITY + NODE_CPU + ("RESULTS_UNUSABLE", None)),
     ("F2", "node-saturation", (None,) + CODES),   # which verdict problems get this rule name: see _rule
     ("F3", "cores-note", (None,)),
     ("F4", "advice-step", (None,)),
@@ -120,7 +119,7 @@ class Report(HTMLParser):
 
     def handle_data(self, data):
         self.parts.append(data)
-        if self.section() in ("Capacity summary", "Run summary", "Results not conclusive") and len(self._divs) == 1:
+        if self.section() in SUMMARY_TITLES and len(self._divs) == 1:
             self.summary.append(data)
         if not self._details:
             self.body.append(data)
@@ -424,7 +423,7 @@ def verdict_rules(run, rep):
             if code in found and found[code]["data"]["variant"] in ("ok", "repeats_ok"):
                 out.append(Problem("verdict", "%s says there were no failures, but %d requests failed" % (code, failed),
                                    code))
-        telling = ("MAIN_FAILURES", "OPEN_LOOP_RATE", "REPEATS_SPREAD", "RAMP_STEP_FAILED", "CONNECTION_DELAYS",
+        telling = ("RESULTS_UNUSABLE", "MAIN_FAILURES", "OPEN_LOOP_RATE", "REPEATS_SPREAD", "RAMP_STEP_FAILED", "CONNECTION_DELAYS",
                    "QUEUE_FULL", "FAILED_PEAK")
         if not any("summary" in found[c]["where"] for c in telling if c in found):
             # F17: beside a ramp that had no failures of its own, a closed-loop main run's go unsaid
@@ -450,7 +449,7 @@ def verdict_rules(run, rep):
     return out
 
 
-SUMMARY_TITLES = ("Capacity summary", "Run summary", "Results not conclusive")
+SUMMARY_TITLES = ("Capacity summary", "Run summary", "Results not conclusive", "Results not usable")
 
 
 def _place(title):
@@ -465,7 +464,8 @@ def rendering_rules(run, rep):
     """The report shows each finding of the verdict where the verdict says, and no other."""
     want = {(f["code"], place) for f in verdict_of(run)["findings"] for place in f["where"]}
     shown = {(code, _place(title)) for code, title in rep.findings}
-    shown.discard(("CONNECTION_DELAYS", "warnings"))   # the "Reference only" line above the greyed figures
+    for code in ("CONNECTION_DELAYS", "RESULTS_UNUSABLE"):
+        shown.discard((code, "warnings"))   # the "Reference only" line above the greyed figures
     return [Problem("rendering", "%s is in the verdict for the %s but not shown there" % (c, p), c)
             for c, p in sorted(want - shown)] + \
            [Problem("rendering", "%s is shown in the %s without being in the verdict there" % (c, p), c)

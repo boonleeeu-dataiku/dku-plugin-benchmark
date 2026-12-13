@@ -58,6 +58,11 @@ def _concurrent(n, trim=True):
     return _m("TEXT.concurrent_request" if trim and str(n).endswith("1") else "TEXT.concurrent_requests", n=n)
 
 
+def _concurrent_exact(n):
+    """"1 concurrent request", "11 concurrent requests" (_concurrent's trim makes the second singular: F20)."""
+    return _m("TEXT.concurrent_request" if n == 1 else "TEXT.concurrent_requests", n=n)
+
+
 # ---------------------------------------------------------------------------
 # Wording: the catalogue and its renderers
 # ---------------------------------------------------------------------------
@@ -212,6 +217,19 @@ MESSAGES = {
                            "certificate, tick **Trust all SSL certificates** and run again.",
     "RESULTS_UNUSABLE.every_request_failed": "**Warning:** every request failed, so the latency and requests/s figures are "
                                              "not meaningful.",
+    "RESULTS_UNUSABLE.ramp": "**These results cannot be used for sizing.** No ramp step had at least {share} of its "
+                             "requests succeed, so no peak, recommendation or safe ceiling is given.",
+    "RESULTS_UNUSABLE.single_run": "**These results cannot be used for sizing.** {failed} of {total} requests failed in "
+                                   "this run ({pct}%){kinds}. With more than {max} of requests failing, neither the "
+                                   "throughput nor the response times describe the node.",
+    "RESULTS_UNUSABLE.step": "Ramp at {at}: {failed} of {total} requests failed{kinds}.",
+    "RESULTS_UNUSABLE.main": "Main run: {failed} of {total} requests failed{kinds}.",
+    "RESULTS_UNUSABLE.fix": "Fix what causes these errors and run the test again.",
+    "RESULTS_UNUSABLE.foot": "The figures below are kept as evidence of what happened. Do not use them for capacity "
+                             "decisions.",
+    "RESULTS_UNUSABLE.reference_only": "**Reference only: not usable for capacity decisions.**",
+    "RESULTS_UNUSABLE.log": "RESULTS NOT USABLE: {what} No capacity figures are given. Fix what causes these errors and "
+                            "run the test again.",
     "MAIN_GENERATOR_BOUND": "**Warning: generator-bound.** The load generator was close to saturated, so throughput may be "
                             "capped by the generator and latencies include client-side delay. The server's real capacity "
                             "is likely higher than measured. Lower the rate/concurrency, run from a less loaded host, or "
@@ -580,6 +598,40 @@ def inconclusive_summary_text(v):
                           steps=", ".join(str(c) for c in d["steps"]) or "none"))
 
 
+def _unusable_lines(v):
+    """The lines of the box shown instead of the summary when too many requests failed (F1). v: decide()'s verdict."""
+    f = next(f for f in _summary_findings(v["findings"]) if f["code"] == "RESULTS_UNUSABLE")
+    d, code, lines = f["data"], f["code"], []
+    m = d["main"]
+    if d["variant"] == "ramp":
+        lines.append(Line(f["severity"], code, _m("RESULTS_UNUSABLE.ramp", share=_pct_text(d["success_share"]))))
+        for st in d["steps"]:
+            lines.append(Line(f["severity"], code, _m("RESULTS_UNUSABLE.step", at=_concurrent_exact(st["concurrency"]),
+                                                      failed=st["failed"], total=st["total"],
+                                                      kinds=_kinds(st["errors"]))))
+        if m["failed"]:
+            lines.append(Line(f["severity"], code, _m("RESULTS_UNUSABLE.main", failed=m["failed"], total=m["total"],
+                                                      kinds=_kinds(m["errors"]))))
+    else:
+        lines.append(Line(f["severity"], code, _m(
+            "RESULTS_UNUSABLE.single_run", failed=m["failed"], total=m["total"],
+            pct="%.1f" % (100.0 * m["failed"] / m["total"]), kinds=_kinds(m["errors"]),
+            max=_pct_text(d["max_failed_share"]))))
+    lines.append(Line("info", code, _m("RESULTS_UNUSABLE.fix")))
+    return lines
+
+
+def unusable_summary_html(v):
+    """The box that replaces the capacity summary when too many requests failed to measure anything (F1)."""
+    return _summary_box("Results not usable", _unusable_lines(v), render_html(_m("RESULTS_UNUSABLE.foot")),
+                        "RESULTS_UNUSABLE")
+
+
+def unusable_summary_text(v):
+    lines = _unusable_lines(v)
+    return render_text(_m("RESULTS_UNUSABLE.log", what=" ".join(line.plain for line in lines[:-1])))
+
+
 def ssl_tip_html(findings):
     """Under the Python or vegeta generator's error counts."""
     if "SSL_CERTIFICATE_TIP" not in _shown(findings, "main"):
@@ -591,8 +643,8 @@ def main_result_warnings_html(findings):
     """Warnings under the Python or vegeta generator's main run."""
     shown = _shown(findings, "main")
     html = ""
-    if "RESULTS_UNUSABLE" in shown:
-        html += _p("RESULTS_UNUSABLE", _m("RESULTS_UNUSABLE." + shown["RESULTS_UNUSABLE"]["variant"]))
+    if shown.get("RESULTS_UNUSABLE", {}).get("every_request_failed"):
+        html += _p("RESULTS_UNUSABLE", _m("RESULTS_UNUSABLE.every_request_failed"))
     if "MAIN_GENERATOR_BOUND" in shown:
         html += _p("MAIN_GENERATOR_BOUND", _m("MAIN_GENERATOR_BOUND"))
     return html
@@ -693,10 +745,9 @@ def timeline_title(with_ramp):
     return "API node CPU and memory over the whole test (%s)" % ("main run and ramp" if with_ramp else "main run")
 
 
-def reference_only_open_html():
-    """Opens the greyed block that holds the figures of an inconclusive run."""
-    return '<div style="opacity:.6">' + _p("CONNECTION_DELAYS", _m("CONNECTION_DELAYS.reference_only"),
-                                           attrs=' style="margin:8px 0"')
+def reference_only_open_html(code="CONNECTION_DELAYS"):
+    """Opens the greyed block that holds the figures of an inconclusive (or unusable: RESULTS_UNUSABLE) run."""
+    return '<div style="opacity:.6">' + _p(code, _m(code + ".reference_only"), attrs=' style="margin:8px 0"')
 
 
 def _stalled_lines(f):
@@ -1077,6 +1128,8 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
     rows = ""
     for s in ramp:
         tags = list(labels.get(s["concurrency"], []))
+        if cap is None and s.get("failed"):   # no capacity result (an unusable or inconclusive run): still say so
+            tags.append("failed")
         if s.get("delayed"):
             tags.append("delayed")
         note = ", ".join(render_html(_m("TEXT.row." + t)) for t in tags)

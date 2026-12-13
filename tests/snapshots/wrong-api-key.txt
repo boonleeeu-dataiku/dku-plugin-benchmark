@@ -1,14 +1,14 @@
-## Capacity summary
-- Peak throughput: about 25 requests/s, reached with 1 concurrent request (typical response mean n/a).
-- Recommended concurrency: 1. It is the lowest level that reaches 90% of the peak throughput; it is the highest level tested, so higher levels were not tried.
-- No slowdown was seen up to 1 concurrent request, so the real limit may be higher. The ramp stopped because a step had failed requests, so higher concurrency was not tried (see the failed column).
-- One request on its own typically (median) takes about n/a.
-- Some requests failed during the ramp, so it stopped early. See the failed column below.
-Measured from the DSS host in steps of 5 s at concurrency levels 1; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
+## Results not usable
+- These results cannot be used for sizing. No ramp step had at least 99% of its requests succeed, so no peak, recommendation or safe ceiling is given.
+- Ramp at 1 concurrent request: 125 of 125 requests failed (HTTP 401 x125).
+- Main run: 3000 of 3000 requests failed (HTTP 401 x3000).
+- Fix what causes these errors and run the test again.
+The figures below are kept as evidence of what happened. Do not use them for capacity decisions.
+Reference only: not usable for capacity decisions.
 ## Concurrency ramp: 5 s steps at concurrency 1
 ### Ramp: results per concurrency level (measured from outside the node)
 Concurrent requests | Requests/s | Mean | p50 | p95 | p99 | Failed | Load generator CPU (of one core) | Note |
-1 | 25 | n/a | n/a | n/a | n/a | 125 | 10% | peak, recommended, failed requests |
+1 | 25 | n/a | n/a | n/a | n/a | 125 | 10% | failed requests |
 Failed requests in the ramp.
 - 1 concurrent requests: 125 failed (HTTP 401: 125)
 First error response: HTTP 401: {"message": "Unauthorized"}
@@ -28,7 +28,6 @@ HTTP 401: 3000
 ### First error response body
 HTTP 401: {"message": "Unauthorized"}
 Warning: every request failed, so the latency and requests/s figures are not meaningful.
-The ramp did not find the node's peak. This main run reached 100 requests/s with 8 concurrent requests, 300% above the ramp's peak of 25 requests/s at 1. Treat the Capacity summary's peak, recommendation and safe ceiling with care (see any stalled steps in the ramp table) and repeat the ramp.
 How to read this report
 - Concurrent requests (concurrency): how many requests are in flight at the same time. In closed-loop runs (and the ramp) each simulated client sends a request, waits for the answer, then sends the next.
 - Requests/s: how many answers the node returns per second.

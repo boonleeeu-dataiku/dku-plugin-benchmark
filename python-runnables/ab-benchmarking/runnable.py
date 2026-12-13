@@ -423,8 +423,11 @@ class MyRunnable(Runnable):
         # What the report concludes: inconclusive (requests lost seconds while the node was not busy, so nothing in this
         # run can size the node), a capacity result from the ramp, or a single run
         decision = bv.decide(ev)
-        inconclusive = decision['kind'] == 'inconclusive'
-        if inconclusive:
+        unusable = decision['kind'] == 'unusable'   # too many failed requests to measure anything (F1)
+        inconclusive = decision['kind'] == 'inconclusive' or unusable   # either way the figures are reference only
+        if unusable:
+            logger.info(br.unusable_summary_text(decision))
+        elif inconclusive:
             logger.info(br.inconclusive_summary_text(decision))
         inferred = decision['numbers']['inferred']
         if inferred:
@@ -436,7 +439,9 @@ class MyRunnable(Runnable):
                            + text_output + "</pre>" + br.ab_warnings_html(decision['findings'])
                            + "<h3>Main run: response time of each request, ranked from fastest to slowest</h3>" + img_tag)
         summary_html = ""
-        if inconclusive:
+        if unusable:
+            summary_html = br.unusable_summary_html(decision)
+        elif inconclusive:
             summary_html = br.inconclusive_summary_html(decision)
         elif cap:
             ctx = ev['ctx']
@@ -496,7 +501,7 @@ class MyRunnable(Runnable):
         warnings = util["warnings"]
         if inconclusive:   # figures stay as evidence, greyed, with no derived notes (peak comparison, "no peak" hints)
             main_block = br.section_html("Main run: %s" % main_desc, report_html + repeat_html + util["main"])
-            return (summary_html + br.reference_only_open_html() + ramp_block + main_block + timeline_block + warnings + "</div>"
+            return (summary_html + br.reference_only_open_html('RESULTS_UNUSABLE' if unusable else 'CONNECTION_DELAYS') + ramp_block + main_block + timeline_block + warnings + "</div>"
                     + br.legend_html(open_loop) + br.conditions_html(conditions))
         main_note = (((br.main_rate_note_html(cap, target_rate, findings=decision['findings']) if open_loop else br.main_run_note_html(cap, main_c, main_rps, findings=decision['findings'])) if cap else br.no_peak_note_html(repeats, decision['findings'])))
         main_block = br.section_html("Main run: %s" % main_desc, report_html + repeat_html + util["main"] + main_note)

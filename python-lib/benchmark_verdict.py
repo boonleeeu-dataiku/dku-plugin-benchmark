@@ -21,8 +21,8 @@ AT_LIMIT_CPU_PCT = 95        # ramp stopped with the node at its CPU limit
 OVERLOAD_CPU_PCT = 85        # to confirm before step 5: "overloaded" needs measured CPU at or above this (F7, F11)
 OVERLOAD_COST_RATIO = 2      # CPU per request at the collapse against at the peak
 RAMP_MISSED_PEAK_FACTOR = 1.1   # main run throughput above this times the ramp's peak: the ramp missed the peak
-USABLE_SUCCESS_FRACTION = 0.99  # F1 (step 5): a ramp step counts as usable only with at least this share successful
-SINGLE_RUN_MAX_FAILED = 0.01    # F1 (step 5): a single closed-loop run above this failed share is unusable
+USABLE_SUCCESS_FRACTION = 0.99  # F1: a ramp step counts as usable only with at least this share successful
+SINGLE_RUN_MAX_FAILED = 0.01    # F1: a single closed-loop run above this failed share is unusable
 MIN_RUN_READINGS = 2         # readings needed to quote CPU for a run
 FEW_SAMPLES = 3              # rows resting on fewer samples get the "fewer than 3 samples" note
 # Ramp step long enough for three readings: 75 s after the 15 s window, one reading at most every 20 s or so.
@@ -146,10 +146,20 @@ CAPACITY_TAIL_CODES = ("OPEN_LOOP_RATE", "REPEATS_SPREAD", "TARGET_UNAVAILABLE",
                        "GENERATOR_NEAR_SATURATION", "RAMP_STEP_FAILED")
 # Of those, the ones a report section shows as well: kept when the run is inconclusive
 SECTION_KEPT_CODES = ("GENERATOR_NEAR_SATURATION", "MAIN_FAILURES", "RAMP_STEP_FAILED",)
+# What else an unusable run (F1) does not say: the single run's conclusions, the CPU estimate and the main run against
+# the ramp
+UNUSABLE_REMOVES = ("NODE_SATURATED", "CPU_SINGLE_RUN", "TARGET_MET", "TARGET_EXCEEDED", "TARGET_NOT_MEASURED",
+                    "NO_PEAK_SINGLE_RUN", "CPU_ESTIMATE", "RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE", "OPEN_LOOP_ABOVE_PEAK",
+                    "OPEN_LOOP_BELOW_PEAK_FAILURES")
 
 # Precedence, in order: each finding present removes the codes listed with it (one that was removed itself removes
 # nothing). The removed findings go to the verdict's `suppressed`, each with the code that removed it.
 SUPPRESSES = (
+    # F1: no ramp step (or single closed-loop run) with enough successful requests: nothing about capacity or the node's
+    # CPU can be concluded. Failure counts, error kinds and QUEUE_FULL stay; as for CONNECTION_DELAYS, decide() takes
+    # "summary" out of the places of the SECTION_KEPT_CODES.
+    ("RESULTS_UNUSABLE", ("CONNECTION_DELAYS", "GENERATOR_LIMITED", "STALLED_STEPS") + CAPACITY_CODES + NODE_CPU_CODES
+     + tuple(c for c in CAPACITY_TAIL_CODES if c not in SECTION_KEPT_CODES) + UNUSABLE_REMOVES),
     # 0.7.50: an inconclusive run gets no capacity summary at all. The failure counts and warnings the sections still
     # show (SECTION_KEPT_CODES) are not removed: decide() takes "summary" out of their places instead.
     ("CONNECTION_DELAYS", ("GENERATOR_LIMITED", "STALLED_STEPS") + CAPACITY_CODES + NODE_CPU_CODES
@@ -239,6 +249,31 @@ def repeat_finding(rep):
         return _finding("OPEN_LOOP_RATE", "warn",
                         variant="repeats_all_rejected" if len(bad) == len(runs) else "repeats_some_rejected", repeat=rep)
     return _finding("REPEATS_SPREAD", "warn" if bad else "ok", variant="failures" if bad else "ok", repeat=rep)
+
+
+def _usable(x):
+    """A ramp step (or run) with at least USABLE_SUCCESS_FRACTION of its requests successful. No requests: not judged."""
+    total = x.get("total") or 0
+    return not total or total - (x.get("failed") or 0) >= USABLE_SUCCESS_FRACTION * total
+
+
+def unusable_finding(ramp, main, open_loop=False):
+    """F1: RESULTS_UNUSABLE when no ramp step had enough successful requests or, with the ramp off, a closed-loop run
+    had more than SINGLE_RUN_MAX_FAILED of its requests failing. None when the results can be used."""
+    main = main or {}
+    m = {"failed": main.get("failed") or 0, "total": main.get("total") or 0, "errors": main.get("errors")}
+    if ramp:
+        if any(_usable(s) for s in ramp):
+            return None
+        steps = [{"concurrency": s["concurrency"], "failed": s.get("failed") or 0, "total": s.get("total") or 0,
+                  "errors": s.get("errors") or {}} for s in ramp]
+        return _finding("RESULTS_UNUSABLE", "warn", variant="ramp", steps=steps, main=m,
+                        success_share=USABLE_SUCCESS_FRACTION)
+    total = m["total"]
+    if open_loop or not total or m["failed"] <= SINGLE_RUN_MAX_FAILED * total:
+        return None
+    return _finding("RESULTS_UNUSABLE", "warn", variant="single_run", steps=[], main=m,
+                    max_failed_share=SINGLE_RUN_MAX_FAILED)
 
 
 def inconclusive_findings(v):
@@ -585,8 +620,9 @@ def main_result_findings(r):
     if r["errors"] and any(("ertificate" in k or "SSL" in k)
                            for k in list(r["errors"]) + list((r.get("error_samples") or {}).values())):
         out.append(_finding("SSL_CERTIFICATE_TIP", "info", "main"))
-    if r["failed"] == r["total"]:
-        out.append(_finding("RESULTS_UNUSABLE", "warn", "main", variant="every_request_failed"))
+    if r["failed"] == r["total"]:   # shown under the main run (as part of the summary's finding when the run is unusable)
+        out.append(_finding("RESULTS_UNUSABLE", "warn", "main", variant="every_request_failed",
+                            every_request_failed=True))
     if r.get("generator_bound"):
         out.append(_finding("MAIN_GENERATOR_BOUND", "warn", "main"))
     return out
@@ -675,7 +711,7 @@ def section_findings(ev, kind, inferred):
                                        ev["ramp"])
     out += utilization_findings(ev["collector"], samples, ev["collector_errors"], ev["collector_cores"], ev["ab_start"],
                                 ev["ab_end"], ev["pauses"], ev["pause_lag"], ev["ramp"], ev["ramp_stop"],
-                                None if kind == "inconclusive" else ev["cap"])
+                                ev["cap"] if kind == "capacity" else None)
     if ev["ramp"]:
         out += ramp_failure_findings(ev["ramp"])
         if ev["collector"] == "kubernetes":
@@ -712,17 +748,29 @@ def add_places(findings, extra):
 
 
 def decide(ev):
-    """evidence() -> the verdict: dict(schema, kind, numbers, findings, suppressed). kind is one of unusable (not used
-    until F1 is fixed), inconclusive, capacity, single_run. Reproduces 0.7.50's decisions, faults included."""
+    """evidence() -> the verdict: dict(schema, kind, numbers, findings, suppressed). kind is one of unusable,
+    inconclusive, capacity, single_run."""
     ramp, cap = ev["ramp"], ev["cap"]
+    # Too many failed requests to measure anything (F1)? Then no capacity or CPU conclusion at all.
+    unusable = unusable_finding(ramp, ev["main"], ev["open_loop"])
     # Did a share of the requests lose seconds while the node was not busy? Then nothing in this run can size the node.
     # (Marks the affected ramp steps 'delayed'.)
-    delays = bc.inconclusive_verdict(ramp, ev["main_stats"], ev["main_node_cpu"], ev["retrans"])
+    delays = None if unusable else bc.inconclusive_verdict(ramp, ev["main_stats"], ev["main_node_cpu"], ev["retrans"])
     if delays:
         delays["keep_alive"] = ev["keep_alive"]
     inferred = (bc.infer_utilization([st for st in ramp if not st.get("stalled")], ev["main_rps"], ev["cores"], ev["main_c"])
-                if ramp and not delays else None)
-    if delays:
+                if ramp and not delays and not unusable else None)
+    if unusable:
+        kind = "unusable"
+        # the conclusions a usable run would have drawn are made, so that `suppressed` lists them
+        findings = [unusable] + (capacity_findings(cap, None, ev["ctx"]) if cap else
+                                 [] if ramp else single_run_findings(ev["main"], ev["target_ms"], ev["target_pct"],
+                                                                     ev["open_loop"], ev["rate"], ev["repeat"],
+                                                                     ev["node_cpu"]))
+        for f in findings:
+            if f["code"] in SECTION_KEPT_CODES:
+                f["where"] = []   # no capacity summary: only the section that shows it adds a place
+    elif delays:
         kind = "inconclusive"
         findings = inconclusive_findings(delays) + (capacity_findings(cap, None, ev["ctx"]) if cap else [])
         for f in findings:

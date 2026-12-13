@@ -295,9 +295,9 @@ def expected(run):
     elif kind == "capacity":
         _capacity(run, codes, numbers, bound, stalls, stalled, main, main_c, within if target else None)
     elif kind == "unusable":
-        # agreed (F1): no capacity or CPU conclusion; what else such a report says is settled by the fix
-        codes.update({code: False for code in CAPACITY + NODE_CPU})
-        codes.update({code: None for code in AFTER_F1 + ("CONNECTION_DELAYS",)})
+        # agreed (F1): no capacity or CPU conclusion, nothing about the main run against the ramp, no advice to run the
+        # ramp; only the "results not usable" box with the failures, and what the sections show about the main run
+        codes.update({code: False for code in CAPACITY + NODE_CPU + AFTER_F1 + ("CONNECTION_DELAYS", "GENERATOR_LIMITED")})
         codes.update(_said_anyway(run))
     return Expected(kind, numbers, codes, unusable(run))
 

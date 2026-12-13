@@ -99,7 +99,7 @@ def test_inconclusive_run_keeps_the_section_warnings_out_of_the_summary():
 
 
 def test_the_main_run_adds_its_place_to_the_summary_finding():
-    ab = ("Complete requests:      100\nFailed requests:        4\nRequests per second:    25.00 [#/sec] (mean)\n"
+    ab = ("Complete requests:      100\nFailed requests:        1\nRequests per second:    25.00 [#/sec] (mean)\n"
           "Time per request:       4.000 [ms] (mean)\n")
     v = bv.decide(bv.evidence(generator="ab", ab_text=ab, concurrency=8, main_rps=25.0))
     found = {f["code"]: f for f in v["findings"]}
