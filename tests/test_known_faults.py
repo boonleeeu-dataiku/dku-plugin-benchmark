@@ -30,8 +30,6 @@ FAULTS = [
     ("F17", "main-failures-unmentioned", (config("python", ramp_max_concurrency=4),
                                           Server(failing=share(0.3, 8))),
      "the main run's failures are not in the summary when the ramp had none"),
-    ("F18", "ab-delays", (config("ab"), Server(capacity=2, knee=8)),
-     "a server slower than 1 s, measured by ab, is reported as connection delays"),
     ("F20", "plural", (config("python", ramp_max_concurrency=11), Server(capacity=1100, knee=64)),
      "'11 concurrent request'"),
     ("F21", "pause-readings", (config("vegeta", "kubernetes", False, repeat_runs=3), Server(metrics_every=(50, 70))),

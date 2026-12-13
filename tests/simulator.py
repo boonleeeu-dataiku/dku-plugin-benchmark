@@ -257,6 +257,9 @@ class World(object):
         lines += ["Requests per second:    %.2f [#/sec] (mean)" % (load.total / wall),
                   "Time per request:       %.3f [ms] (mean)" % (1000.0 * c * wall / load.total),
                   "Time per request:       %.3f [ms] (mean, across all concurrent requests)" % (1000.0 * wall / load.total),
+                  "", "Connection Times (ms)", "              min  mean[+/-sd] median   max",
+                  "Total:        %5d %5d %5.1f %6d %7d" % (pct(0), int(round(sum(every) / len(every))), 0.0, pct(50),
+                                                             pct(100)),
                   "", "Percentage of the requests served within a certain time (ms)"]
         lines += ["  %d%%    %d" % (p, pct(p)) for p in (50, 66, 75, 80, 90, 95, 98, 99)]
         lines.append(" 100%%    %d (longest request)" % pct(100))

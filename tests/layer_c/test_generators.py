@@ -204,6 +204,17 @@ def test_ab_timed_run(server, ab, body_file, mode):
     assert total <= len(log) <= total + 4
 
 
+def test_ab_timed_run_mean_time_of_slow_requests(server, ab, body_file, mode):
+    """F18: with requests slower than a second, a timed step's mean time per request is what the completed requests
+    took, not ab's 'Time per request' (concurrency x time taken / completed), which counts the unanswered ones."""
+    server.configure(delay_ms=1500, tag="ab-timed-slow")
+    text, _ = lg.run_ab(ab_args(server.url, body_file, c=4, duration=4))
+    log = [x for x in predict(server.log()) if x.get("sent")]
+    shown = bc.parse_ab_text(text)["latency_ms"]
+    record("ab_timed_slow_" + mode, {"latency_ms": shown, "server_p50_ms": server_p50_ms(log), "text": text[-900:]})
+    assert close_to(shown, server_p50_ms(log) + 2), (shown, server_p50_ms(log))
+
+
 # --------------------------------------------------------------------------
 # vegeta
 # --------------------------------------------------------------------------

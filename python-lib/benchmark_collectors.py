@@ -387,12 +387,20 @@ def parse_ab_text(text):
     """
     rps = re.search(r"Requests per second:\s+([\d.]+)", text)
     lat = re.search(r"Time per request:\s+([\d.]+) \[ms\] \(mean\)\s*\n", text)
+    latency = float(lat.group(1)) if lat else None
+    # "Time per request" is concurrency x time taken / completed requests. In a timed run (-t, the ramp steps) the time
+    # taken includes the requests still unanswered at the end, which ab drops, so with responses of a second or more it
+    # is well above what a request took (F18). "Total" under Connection Times is the mean of the completed requests,
+    # in whole ms: used when "Time per request" is above it by more than that rounding.
+    total = re.search(r"^Total:\s+\d+\s+(\d+)", text, flags=re.M)
+    if total and latency is not None and latency > max(float(total.group(1)) + 1, 1.1 * float(total.group(1))):
+        latency = float(total.group(1))
     failed = re.search(r"Failed requests:\s+(\d+)", text)
     non2xx = re.search(r"Non-2xx responses:\s+(\d+)", text)
     n_non2xx = int(non2xx.group(1)) if non2xx else 0
     n_failed = (int(failed.group(1)) + n_non2xx) if failed else (n_non2xx or None)
     return {"rps": float(rps.group(1)) if rps else None,
-            "latency_ms": float(lat.group(1)) if lat else None,
+            "latency_ms": latency,
             "failed": n_failed, "non_2xx": n_non2xx}
 
 

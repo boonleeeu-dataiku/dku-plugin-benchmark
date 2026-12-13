@@ -354,6 +354,32 @@ def test_k8s_limits_text():
 AB_NO_KA = "Complete requests:      5000\nFailed requests:        0\nKeep-Alive requests:    0\n"
 
 
+AB_TIMED_SLOW = """Concurrency Level:      4
+Time taken for tests:   4.002 seconds
+Complete requests:      8
+Failed requests:        0
+Requests per second:    2.00 [#/sec] (mean)
+Time per request:       2001.000 [ms] (mean)
+Time per request:       500.250 [ms] (mean, across all concurrent requests)
+
+Connection Times (ms)
+              min  mean[+/-sd] median   max
+Connect:        0    0   0.1      0       1
+Processing:  1500 1502   1.2   1502    1505
+Waiting:     1500 1502   1.2   1502    1505
+Total:       1500 1502   1.2   1502    1505
+"""
+
+
+def test_ab_mean_time_leaves_out_unanswered_requests_of_a_timed_run():
+    """F18: in a 4 s ab -t run with 1.5 s requests, 'Time per request' (4 x 4 s / 8) counts the 4 unanswered ones."""
+    assert bc.parse_ab_text(AB_TIMED_SLOW)["latency_ms"] == 1502.0
+    # within the whole-ms rounding of "Total", Time per request (more precise) is kept
+    fast = AB_TIMED_SLOW.replace("2001.000 [ms] (mean)\n", "1502.400 [ms] (mean)\n")
+    assert bc.parse_ab_text(fast)["latency_ms"] == 1502.4
+    assert bc.parse_ab_text(AB_NO_KA + "Time per request:       2.300 [ms] (mean)\n")["latency_ms"] == 2.3
+
+
 def test_parse_ab_keepalive():
     assert bc.parse_ab_keepalive(AB_NO_KA) == (0, 5000)
     assert bc.parse_ab_keepalive("Complete requests: 100\nKeep-Alive requests:    97\n") == (97, 100)

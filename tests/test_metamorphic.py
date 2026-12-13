@@ -124,9 +124,9 @@ def test_failures_above_the_peak_do_not_move_it():
 
 
 def test_the_three_generators_agree():
-    def keep(draw):   # slow servers are judged differently by ab's mean time (F18)
+    def keep(draw):   # slow servers too, since ab's mean time no longer counts unfinished requests (F18)
         settings = healthy_ramp(draw)
-        if settings is None or settings["server"]["capacity"] / settings["server"]["knee"] < 10:
+        if settings is None:
             return None
         form = {k: v for k, v in settings["form"].items() if k not in ("repeat_runs", "target_rate", "loop_type")}
         return dict(settings, form=form, generator="python", mode="none" if draw["mode"] == "none" else "ssh")

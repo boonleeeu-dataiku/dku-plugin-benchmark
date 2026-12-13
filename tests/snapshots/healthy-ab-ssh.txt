@@ -36,6 +36,9 @@ Failed requests: 0
 Requests per second: 100.00 [#/sec] (mean)
 Time per request: 80.000 [ms] (mean)
 Time per request: 10.000 [ms] (mean, across all concurrent requests)
+Connection Times (ms)
+min mean[+/-sd] median max
+Total: 64 80 0.0 80 96
 Percentage of the requests served within a certain time (ms)
 50% 80
 66% 85

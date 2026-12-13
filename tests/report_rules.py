@@ -33,7 +33,6 @@ KNOWN_FAULTS = (
     ("F13", "short-run-note", (None,)),
     ("F25", "k8s-early-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
     ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),
-    ("F18", "ab-delays", ("CONNECTION_DELAYS",)),
     ("F20", "plural", (None,)),
     ("F21", "pause-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
     ("F24", "slow-server", (None, "RECOMMENDED", "SAFE_CEILING")),
