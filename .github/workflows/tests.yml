@@ -19,8 +19,9 @@ permissions:
   contents: read
 
 # A newer push cancels the run of the previous one on the same branch or pull request.
+# Keyed by trigger too, so a manual run does not cancel a push run.
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
