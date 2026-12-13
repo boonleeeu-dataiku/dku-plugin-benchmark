@@ -736,16 +736,15 @@ class MyRunnable(Runnable):
                                                 0, new_conn, ramp, findings)
         if samples:
             df = pd.DataFrame(samples)
-            table = bv.table_readings(samples, ab_start, ab_end, pauses, pause_lag_s)
+            kube = self.config.get('collector') == 'kubernetes'
+            table = bv.table_readings(samples, ab_start, ab_end, pauses, pause_lag_s, kube)
             window, readings = df.iloc[table['kept']], table['readings']
             in_run = readings >= bv.MIN_RUN_READINGS   # one reading averages a window longer than a short run: not usable
             if not in_run:
+                left_out = bv.table_readings(samples, ab_start, ab_end)['readings'] - readings
                 html += br.no_utilization_note_html(self.config.get('collector'), ab_end - ab_start, main_rps, main_c, by_requests,
-                                                    main_p50, main_gen_cpu, readings, new_conn, ramp, findings)
+                                                    main_p50, main_gen_cpu, readings, new_conn, ramp, findings, left_out)
             if in_run:
-                kube = self.config.get('collector') == 'kubernetes'
-                if kube:   # leave out readings whose window began before the run, if enough readings remain
-                    window = df.iloc[bv.steady_readings(samples, table['kept'], ab_start)[0]]
                 summary = window.groupby('node').agg(avg_cpu=('cpu_pct', 'mean'), peak_cpu=('cpu_pct', 'max'),
                                                      avg_mem_mb=('mem_used_mb', 'mean'), peak_mem_mb=('mem_used_mb', 'max'),
                                                      samples=('t', 'count')).round(1)

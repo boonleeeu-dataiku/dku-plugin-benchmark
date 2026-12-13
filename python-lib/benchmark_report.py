@@ -278,13 +278,6 @@ MESSAGES = {
     "START_READINGS_LEFT_OUT.many": "the first {n} readings",
     "START_READINGS_LEFT_OUT.ramp": "the end of the ramp",
     "START_READINGS_LEFT_OUT.idle": "idle time before the load",
-    "EARLY_READINGS_KEPT": "**{early} of the {readings} {noun} per pod {verb} time before the main run began** ({what}), "
-                           "and {kept} kept because too few readings would remain without {them}. So the average {average}; "
-                           "the peak is the better figure. A main run of at least 60 s avoids this.",
-    "EARLY_READINGS_KEPT.ramp": "the end of the ramp",
-    "EARLY_READINGS_KEPT.idle": "idle time",
-    "EARLY_READINGS_KEPT.average_ramp": "may not reflect the main run",
-    "EARLY_READINGS_KEPT.average_idle": "is understated",
     "READINGS_IN_WINDOW": "Each reading averages pod usage over metrics-server's window before it (usually about 15 s); the "
                           "window of every reading used here began after the main run began.",
     "PAUSES_LEFT_OUT": "Average, peak and Samples leave out {what}.",
@@ -297,6 +290,10 @@ MESSAGES = {
                                       "generator CPU column), so those results may reflect the generator, not the node.",
     "NO_UTILIZATION.some_readings": "**Only {readings} CPU/memory reading fell inside this run, which is not enough to show "
                                     "utilization.** The main run lasted {run_s} s, but {refresh}, so {why}.",
+    "NO_UTILIZATION.some_left_out": "**Only {readings} CPU/memory reading fell inside this run alone, which is not enough "
+                                    "to show utilization.** The main run lasted {run_s} s, but {refresh}. The other "
+                                    "{others} taken during it also {verb} time before the run (or a pause between "
+                                    "repeats), so {pronoun} not used.",
     "NO_UTILIZATION.why.shorter": "a single reading covers a longer window than the run and mostly reflects {before}",
     "NO_UTILIZATION.why.before.ramp": "the end of the ramp before it",
     "NO_UTILIZATION.why.before.idle": "idle time before the load",
@@ -743,14 +740,6 @@ def utilization_notes_html(findings):
              left=_m("START_READINGS_LEFT_OUT.one") if d["skipped"] == 1
              else _m("START_READINGS_LEFT_OUT.many", n="%d" % d["skipped"]),
              covers=_m("START_READINGS_LEFT_OUT.ramp" if d["ramp"] else "START_READINGS_LEFT_OUT.idle"))
-    d = shown.get("EARLY_READINGS_KEPT")
-    if d:
-        early, readings, ramp = d["early"], d["readings"], d["ramp"]
-        note("EARLY_READINGS_KEPT", early="%d" % early, readings="%d" % readings,
-             noun=_plural(readings, "reading", "readings"), verb=_plural(early, "covers", "cover"),
-             what=_m("EARLY_READINGS_KEPT.ramp" if ramp else "EARLY_READINGS_KEPT.idle"),
-             kept=_plural(early, "is", "are"), them=_plural(early, "it", "them"),
-             average=_m("EARLY_READINGS_KEPT.average_ramp" if ramp else "EARLY_READINGS_KEPT.average_idle"))
     if "READINGS_IN_WINDOW" in shown:
         note("READINGS_IN_WINDOW")
     d = shown.get("PAUSES_LEFT_OUT")
@@ -1025,12 +1014,12 @@ def single_run_summary_text(lines):
 
 
 def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_requests=True, p50_ms=None,
-                             gen_cpu_pct=None, readings=0, new_conn=False, ramp=None, findings=None):
+                             gen_cpu_pct=None, readings=0, new_conn=False, ramp=None, findings=None, left_out=0):
     """Shown in place of the utilization table when fewer than 2 collector readings fell inside the main run.
     findings: the verdict's (benchmark_verdict.decide); made from the other arguments when not given."""
     if findings is None:
         findings = bv.no_utilization_findings(collector, run_s, rps, concurrency, by_requests, p50_ms, gen_cpu_pct,
-                                              readings, new_conn, ramp)
+                                              readings, new_conn, ramp, left_out)
     shown = _shown(findings, "main")
     d = shown.get("NO_UTILIZATION")
     if not d:
@@ -1038,7 +1027,12 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
     code = "NO_UTILIZATION"
     refresh = _m("NO_UTILIZATION.refresh." + (d["collector"] if d["collector"] in ("kubernetes", "ssh") else "other"))
     fields = {"run_s": "%.1f" % d["run_s"], "refresh": refresh}
-    if d["variant"] == "some_readings":
+    variant = d["variant"]
+    if variant == "some_readings" and d.get("left_out"):   # readings were left out, not too few taken (F25)
+        variant, n = "some_left_out", d["left_out"]
+        fields.update(readings="%d" % d["readings"], others=_plural(n, "reading", "%d readings" % n),
+                      verb=_plural(n, "covers", "cover"), pronoun=_plural(n, "it is", "they are"))
+    elif variant == "some_readings":
         fields["readings"] = "%d" % d["readings"]
         # why one reading is not enough: it covers more than the run, or the run holds too few (F13)
         fields["why"] = (_m("NO_UTILIZATION.why.shorter", before=_m("NO_UTILIZATION.why.before."
@@ -1050,7 +1044,7 @@ def no_utilization_note_html(collector, run_s, rps=None, concurrency=None, by_re
         fields.update(readings=_plural(n, "reading", "%d readings" % n), verb=_plural(n, "covers", "cover"),
                       pronoun=_plural(n, "it is", "they are"))
     need = d["need_s"]
-    head = [_m("NO_UTILIZATION." + d["variant"], **fields), _m("NO_UTILIZATION.need", need="%d" % need)]
+    head = [_m("NO_UTILIZATION." + variant, **fields), _m("NO_UTILIZATION.need", need="%d" % need)]
     html = "<h3>API node utilization (%s)</h3>" % d["collector"]
     port_note = ""
     port = shown.get("PORT_EXHAUSTION_RISK")

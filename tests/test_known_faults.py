@@ -18,17 +18,11 @@ def _from(name, generator="python", mode="none", **form):
 # fault, the rule that sees it, the run that shows it, what is wrong
 FAULTS = [
     ("F6", "rate-zero", _from("one-failure-in-the-main-run"), "a failure shown as 0.0%"),
-    ("F9", "log-cpu", (config("python", "kubernetes", concurrency=1, num_requests=900), Server()),
-     "the log's main-run CPU includes readings the report leaves out"),
-    ("F25", "k8s-early-readings", (config("python", "kubernetes", False, num_requests=2000), Server(window=(25.0, 33.0))),
-     "too few readings begin inside the main run, so the summary judges the pod's CPU on readings that began before it"),
     ("F17", "main-failures-unmentioned", (config("python", ramp_max_concurrency=4),
                                           Server(failing=share(0.3, 8))),
      "the main run's failures are not in the summary when the ramp had none"),
     ("F20", "plural", (config("python", ramp_max_concurrency=11), Server(capacity=1100, knee=64)),
      "'11 concurrent request'"),
-    ("F21", "pause-readings", (config("vegeta", "kubernetes", False, repeat_runs=3), Server(metrics_every=(50, 70))),
-     "readings from the pauses between repeats are averaged in, and no note says so"),
 ]
 
 

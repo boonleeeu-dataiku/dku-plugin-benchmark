@@ -27,11 +27,8 @@ GENERATOR_CODES = ("GENERATOR_LIMITED", "PEAK", "RECOMMENDED", "SAFE_CEILING", "
                    "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_AT_CPU_LIMIT", "NODE_NOT_LIMIT")
 KNOWN_FAULTS = (
     ("F6", "rate-zero", (None,)),
-    ("F9", "log-cpu", (None,)),
-    ("F25", "k8s-early-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
     ("F17", "main-failures-unmentioned", ("MAIN_FAILURES",)),
     ("F20", "plural", (None,)),
-    ("F21", "pause-readings", (None, "NODE_SATURATED", "CPU_SINGLE_RUN")),
 )
 VOID_TAGS = {"img", "br", "hr", "meta", "input"}
 

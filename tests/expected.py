@@ -22,7 +22,7 @@ PLUGIN_SSH_SPAN_S = 1.2                      # how long before its timestamp the
 # every code the verdict can hold (test_verdict_rules.py checks the list against benchmark_verdict.py)
 CODES = (
     "AB_GENERATOR_BOUND", "AB_NO_KEEPALIVE", "COLLECTOR_WARNINGS", "CONNECTION_DELAYS", "CPU_AT_RECOMMENDED",
-    "CPU_ESTIMATE", "CPU_HIGH_DURING_COLLAPSE", "CPU_SCALE", "CPU_SINGLE_RUN", "CPU_UNSETTLED", "EARLY_READINGS_KEPT",
+    "CPU_ESTIMATE", "CPU_HIGH_DURING_COLLAPSE", "CPU_SCALE", "CPU_SINGLE_RUN", "CPU_UNSETTLED",
     "ERRATIC_PAST_PEAK", "FAILED_PEAK", "FEW_SAMPLES", "FLATTENED", "GENERATOR_LIMITED", "GENERATOR_NEAR_SATURATION",
     "IDLE_LATENCY", "LOW_HEADROOM", "MAIN_ABOVE_SAFE", "MAIN_FAILURES", "MAIN_GENERATOR_BOUND", "NODE_AT_CPU_LIMIT",
     "NODE_NOT_LIMIT", "NODE_SATURATED", "NO_PEAK_SINGLE_RUN", "NO_SLOWDOWN", "NO_UTILIZATION",
@@ -148,6 +148,12 @@ def _main_readings(run):
     to begin PLUGIN_SSH_SPAN_S before its timestamp, so one that began just after the start may be kept or not."""
     start, end = run.main[0].start, run.main[-1].end
     inside = [(t, span) for t, span in run.world.readings(end + 60) if start <= t <= end]
+    if run.world.mode == "kubernetes":
+        # metrics-server gives each reading's window: one that began before the run or reaches into a pause between
+        # repeats is never kept (F9, F21, F25)
+        gaps = [(a.end, b.start) for a, b in zip(run.main, run.main[1:])]
+        kept = [t for t, span in inside if t - span >= start and not any(g0 < t and t - span <= g1 for g0, g1 in gaps)]
+        return len(kept), len(kept)
     if run.world.mode != "ssh":
         return len(inside), len(inside)
     return (len([t for t, _ in inside if t - PLUGIN_SSH_SPAN_S > start]),
@@ -262,11 +268,11 @@ def expected(run):
     if measured:
         table = _enough_readings(run)
         codes["NO_UTILIZATION"] = None if table is None else not table
-        for code in ("FEW_SAMPLES", "START_READINGS_LEFT_OUT", "EARLY_READINGS_KEPT", "READINGS_IN_WINDOW",
+        for code in ("FEW_SAMPLES", "START_READINGS_LEFT_OUT", "READINGS_IN_WINDOW",
                      "PAUSES_LEFT_OUT"):
             codes[code] = False if table is False else None
         if mode == "ssh":
-            codes["START_READINGS_LEFT_OUT"] = codes["EARLY_READINGS_KEPT"] = codes["READINGS_IN_WINDOW"] = False
+            codes["START_READINGS_LEFT_OUT"] = codes["READINGS_IN_WINDOW"] = False
         else:
             codes["CPU_SCALE"] = table
         if not repeated and mode == "kubernetes":

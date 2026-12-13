@@ -58,23 +58,24 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
     collector detected (cores also falls back to the number entered in the form). by_requests, main_p50,
     main_gen_cpu, new_conn: what the advice on a too-short run is worked out from.
 
-    This is the log's and the summary's reading selection. The utilization table makes its own (table_readings; F9,
-    until phase 8).
+    This is the reading selection of the log, the summary and the utilization table alike (main_run_readings; F9).
     """
     kube = collector == "kubernetes"
     use_python = generator in ("python", "vegeta")   # generators returning a benchmark_loadgen.summarize() dict
     open_loop = bool(target_rate)   # the load is the rate, not the Concurrency field
 
     # Node CPU readings for the main run, without those covering idle or earlier load: the pauses between repeats and,
-    # for SSH, the first reading (Kubernetes start-of-run readings are dropped by readings_in_run below).
+    # for SSH, the first reading; for Kubernetes, the readings whose window began before the run. They are left out
+    # even when that leaves too few readings to show, as F16 does for SSH: a figure from a reading that covers time
+    # before the run or a pause is not shown as the run's (F21, F25)
     pause_lag = ssh_reading_span_s
     if collector == "ssh":
         pauses = bc.main_run_gaps(samples, ab_start, ab_end, pauses, pause_lag)
     elif kube:
         pause_lag = k8s_reading_span_s
-        pauses = bc.pauses_to_leave_out(samples, ab_start, ab_end, pauses, pause_lag, window_s=bc.K8S_METRICS_WINDOW_S)
+        pauses = list(pauses)
     main_samples = bc.without_pauses(samples, pauses, pause_lag)
-    main_readings = bc.readings_in_run(main_samples, ab_start, ab_end, bc.K8S_METRICS_WINDOW_S if kube else 0.0)[0]
+    main_readings = [samples[i] for i in main_run_readings(samples, ab_start, ab_end, pauses, pause_lag, kube)]
     main_cpu = [x["cpu_pct"] for x in main_readings]
     # Judged by the busiest node (F2): an idle node must not average a saturated one away.
     per_node = {}
@@ -142,8 +143,8 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "pauses": pauses, "pause_lag": pause_lag, "main_samples": main_samples, "main_cpu": main_cpu,
         # the busiest node's average (F2): what the delay check and the single run's CPU findings are judged on
         "main_node_cpu": by_node[busiest]["avg"] if busiest is not None else None, "node_cpu": node_cpu,
-        # every reading inside the main run, pauses excluded: the black-box inference's log line
-        "main_cpu_in_window": [x["cpu_pct"] for x in main_samples if ab_start <= x["t"] <= ab_end],
+        # the black-box inference's log line uses the same readings as the summary and the table (F9)
+        "main_cpu_in_window": main_cpu,
         "ctx": ctx,
     }
 
@@ -198,7 +199,7 @@ SUPPRESSES = (
 _CAPACITY_CONCLUSIONS = ("PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN", "NODE_AT_CPU_LIMIT")
 _NODE_CONCLUSIONS = ("CPU_AT_RECOMMENDED", "CPU_UNSETTLED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_NOT_LIMIT",
                      "CPU_HIGH_DURING_COLLAPSE")
-_TABLE_NOTES = ("FEW_SAMPLES", "CPU_SCALE", "START_READINGS_LEFT_OUT", "EARLY_READINGS_KEPT", "READINGS_IN_WINDOW")
+_TABLE_NOTES = ("FEW_SAMPLES", "CPU_SCALE", "START_READINGS_LEFT_OUT", "READINGS_IN_WINDOW")
 CONFLICTS = (
     ("CONNECTION_DELAYS", _CAPACITY_CONCLUSIONS + _NODE_CONCLUSIONS + ("GENERATOR_LIMITED", "STALLED_STEPS")),
     ("GENERATOR_LIMITED", _CAPACITY_CONCLUSIONS + _NODE_CONCLUSIONS + ("STALLED_STEPS",)),
@@ -221,8 +222,7 @@ CONFLICTS = (
     ("TARGET_MET", ("TARGET_EXCEEDED", "TARGET_NOT_MEASURED")),
     ("TARGET_EXCEEDED", ("TARGET_NOT_MEASURED",)),
     ("NO_UTILIZATION", _TABLE_NOTES),
-    ("READINGS_IN_WINDOW", ("START_READINGS_LEFT_OUT", "EARLY_READINGS_KEPT")),
-    ("START_READINGS_LEFT_OUT", ("EARLY_READINGS_KEPT",)),
+    ("READINGS_IN_WINDOW", ("START_READINGS_LEFT_OUT",)),
     ("CPU_ESTIMATE", _NODE_CONCLUSIONS + ("NODE_SATURATED", "CPU_SINGLE_RUN")),   # measured CPU replaces the estimate
 )
 
@@ -489,28 +489,27 @@ def single_run_findings(main, target_ms=None, target_percentile=95, open_loop=Fa
     return out
 
 
-def table_readings(samples, ab_start, ab_end, pauses=(), pause_lag_s=0.0):
-    """The utilization table's own selection of readings (it differs from the summary's: F9, until phase 8).
-    kept: positions in samples of the readings inside the main run, pauses excluded; readings: the most any node has."""
-    kept = [i for i, x in enumerate(samples) if ab_start <= x["t"] <= ab_end]
-    # the start of the run and the idle gaps between repeated main runs are not part of the run
-    kept = [i for i in kept if not bc.in_a_pause(samples[i], pauses, pause_lag_s)]
-    return {"kept": kept, "readings": max(_per_node(samples, kept), default=0)}
+def main_run_readings(samples, ab_start, ab_end, pauses=(), pause_lag_s=0.0, kube=False):
+    """The main run's readings, for the log, the summary and the utilization table alike (F9): positions in samples
+    of the readings inside the run with a CPU figure, without those covering a pause (for SSH, the start of the run
+    is one) and, for Kubernetes, without those whose window began before the run."""
+    return [i for i, x in enumerate(samples)
+            if ab_start <= x["t"] <= ab_end and x.get("cpu_pct") is not None
+            and not bc.in_a_pause(x, pauses, pause_lag_s)
+            and not (kube and bc.reading_start(x, bc.K8S_METRICS_WINDOW_S) < ab_start)]
+
+
+def table_readings(samples, ab_start, ab_end, pauses=(), pause_lag_s=0.0, kube=False):
+    """The utilization table's readings. kept: main_run_readings(); readings: the most any node has; skipped:
+    Kubernetes readings inside the run, outside the pauses, left out because their window began before it."""
+    kept = main_run_readings(samples, ab_start, ab_end, pauses, pause_lag_s, kube)
+    skipped = len(main_run_readings(samples, ab_start, ab_end, pauses, pause_lag_s)) - len(kept)
+    return {"kept": kept, "readings": max(_per_node(samples, kept), default=0), "skipped": skipped}
 
 
 def _per_node(samples, kept):
     """How many of the kept readings each node has."""
     return Counter(samples[i]["node"] for i in kept).values()
-
-
-def steady_readings(samples, kept, ab_start):
-    """Kubernetes: leave out the readings whose window began before the run, if enough readings remain.
-    Returns (kept, how many were left out)."""
-    steady = [i for i in kept if bc.reading_start(samples[i], bc.K8S_METRICS_WINDOW_S) >= ab_start]
-    # default nan, not 0: with no reading left, int() raises as the pandas code did (a run of 60 s or more has some)
-    if len(steady) < len(kept) and int(max(_per_node(samples, steady), default=float("nan")) or 0) >= MIN_RUN_READINGS:
-        return steady, len(kept) - len(steady)
-    return kept, 0
 
 
 def requests_for_run(rps, seconds):
@@ -743,7 +742,7 @@ def table_findings(samples, table, ab_start, pauses, kube, cores, with_ramp):
     """The notes under the utilization table. table: table_readings(), with enough readings to show it; cores: what a
     collector detected: for Kubernetes each pod's CPU limit or request (a list, one per pod), which is what a pod's
     CPU % is relative to (F3), or one number."""
-    kept, skipped = steady_readings(samples, table["kept"], ab_start) if kube else (table["kept"], 0)
+    kept, skipped = table["kept"], table["skipped"]
     out = []
     if min(_per_node(samples, kept)) < FEW_SAMPLES:
         out.append(_finding("FEW_SAMPLES", "warn", "main"))
@@ -754,12 +753,8 @@ def table_findings(samples, table, ab_start, pauses, kube, cores, with_ramp):
             "limit_per_pod" if len(distinct) == 1 else "limit_differs"
         out.append(_finding("CPU_SCALE", "info", "main", variant=variant, cores=distinct[0] if len(distinct) == 1 else
                             (distinct or None), pods=len(per_pod)))
-        early = [i for i in kept if bc.reading_start(samples[i], bc.K8S_METRICS_WINDOW_S) < ab_start]
-        if skipped:
+        if skipped:   # a reading whose window began before the run is never kept (F25): EARLY_READINGS_KEPT is gone
             out.append(_finding("START_READINGS_LEFT_OUT", "info", "main", skipped=skipped, ramp=with_ramp))
-        elif early:
-            out.append(_finding("EARLY_READINGS_KEPT", "warn", "main", early=max(_per_node(samples, early)),
-                                readings=table["readings"], ramp=with_ramp))
         else:   # no reading's window reaches back before the run
             out.append(_finding("READINGS_IN_WINDOW", "info", "main"))
     first_second = any(start < ab_start for start, _ in pauses)
@@ -776,7 +771,7 @@ def utilization_findings(collector, samples, errors, cores, ab_start, ab_end, pa
     collectors' own warnings. cores: detected by a collector; cap: None for an inconclusive run."""
     out = []
     if samples:
-        table = table_readings(samples, ab_start, ab_end, pauses, pause_lag_s)
+        table = table_readings(samples, ab_start, ab_end, pauses, pause_lag_s, collector == "kubernetes")
         if table["readings"] >= MIN_RUN_READINGS:
             out += table_findings(samples, table, ab_start, pauses, collector == "kubernetes", cores, bool(ramp))
     if ramp:
@@ -804,7 +799,8 @@ def section_findings(ev, kind, inferred):
     if ev["has_collectors"] and not ev["collector_errors"] and not samples:
         readings = 0
     if samples:
-        table = table_readings(samples, ev["ab_start"], ev["ab_end"], ev["pauses"], ev["pause_lag"])
+        table = table_readings(samples, ev["ab_start"], ev["ab_end"], ev["pauses"], ev["pause_lag"],
+                               ev["collector"] == "kubernetes")
         if table["readings"] < MIN_RUN_READINGS:   # one reading averages a window longer than a short run
             readings = table["readings"]
             left_out = table_readings(samples, ev["ab_start"], ev["ab_end"])["readings"] - readings

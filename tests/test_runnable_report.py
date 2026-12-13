@@ -228,14 +228,16 @@ def test_main_run_cpu_leaves_out_the_reading_left_over_from_the_ramp():
     assert bc.main_run_gaps(col.samples, 10.5, 12.5, [], 1.2) == [(10.499, 10.5)]
 
 
-@pytest.mark.parametrize("with_ramp,cause", [(False, "idle time"), (True, "the end of the ramp")])
-def test_kubernetes_note_says_when_readings_from_before_the_run_are_kept(with_ramp, cause):
+@pytest.mark.parametrize("with_ramp", [False, True])
+def test_kubernetes_readings_from_before_the_run_are_left_out_however_few_remain(with_ramp):
     r = runnable.MyRunnable.__new__(runnable.MyRunnable)
     r.config = {"collector": "kubernetes", "load_generator": "python", "ramp_step_seconds": 30}
     col = _collector([(-16, 0.1), (5.5, 8.0), (15.5, 100.0), (33.5, 100.0)])
     html = r._utilization_html(bc, [col], _ramp() if with_ramp else None, None, None, None, 2.0, 4.0, 34.0, 32, 1695,
                                True, 5, 25, False, parts=True)["main"]
-    assert "of the 3 readings per pod cover" in html and cause in html
+    # one reading began inside the run: no figure, and the note says why (F25; was EARLY_READINGS_KEPT)
+    assert 'data-finding="NO_UTILIZATION"' in html and "The other 2 readings taken during it also cover time before" in html
+    assert "Avg CPU" not in html   # no utilization table
 
 
 @pytest.mark.parametrize("extra,message", [

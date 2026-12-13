@@ -215,26 +215,32 @@ def _samples(times, node="pod-1"):
 
 def test_the_tables_readings():
     samples = _samples([9.0, 10.0, 20.0, 30.0, 40.0, 41.0])
-    assert bv.table_readings(samples, 10.0, 40.0) == {"kept": [1, 2, 3, 4], "readings": 4}
+    assert bv.table_readings(samples, 10.0, 40.0) == {"kept": [1, 2, 3, 4], "readings": 4, "skipped": 0}
     # a pause leaves out what was read inside it and for the reading's span after it
-    assert bv.table_readings(samples, 10.0, 40.0, [(10.0, 20.0)], 10.0) == {"kept": [1, 4], "readings": 2}
+    assert bv.table_readings(samples, 10.0, 40.0, [(10.0, 20.0)], 10.0) == {"kept": [1, 4], "readings": 2, "skipped": 0}
 
 
-def test_readings_begun_before_the_run_are_left_out_when_two_remain():
+def test_readings_begun_before_the_run_are_always_left_out():
+    """Kubernetes: a reading whose window began before the run is left out even when too few remain (F25), as one that
+    covers a pause between repeats is (F21); the log, the summary and the table use this one selection (F9)."""
     samples = _samples([14.9, 15.0, 20.0])
-    assert bv.steady_readings(samples, [0, 1, 2], 0.0) == ([1, 2], 1)
-    assert bv.steady_readings(samples, [0, 1], 0.0) == ([0, 1], 0)
+    assert bv.main_run_readings(samples, 0.0, 60.0, kube=True) == [1, 2]
+    assert bv.main_run_readings(samples[:2], 0.0, 60.0, kube=True) == [1]
+    assert bv.table_readings(samples[:2], 0.0, 60.0, kube=True) == {"kept": [1], "readings": 1, "skipped": 1}
+    assert bv.main_run_readings(samples, 0.0, 60.0) == [0, 1, 2]   # without kube, no window is assumed
+    # a reading whose own window reaches into a pause is left out, however few remain
+    own = [dict(x, window_s=w) for x, w in zip(_samples([20.0, 40.0]), (15.0, 15.0))]
+    assert bv.main_run_readings(own, 0.0, 60.0, [(22.0, 30.0)], 15.0, kube=True) == [0]
 
 
 @pytest.mark.parametrize("times,codes", [
     ([15.0, 20.0, 30.0], ["CPU_SCALE", "READINGS_IN_WINDOW"]),
     ([15.0, 20.0], ["FEW_SAMPLES", "CPU_SCALE", "READINGS_IN_WINDOW"]),
     ([14.9, 20.0, 30.0], ["FEW_SAMPLES", "CPU_SCALE", "START_READINGS_LEFT_OUT"]),
-    ([14.9, 20.0, 30.0, 40.0], ["CPU_SCALE", "START_READINGS_LEFT_OUT"]),
-    ([14.9, 30.0], ["FEW_SAMPLES", "CPU_SCALE", "EARLY_READINGS_KEPT"])])
+    ([14.9, 20.0, 30.0, 40.0], ["CPU_SCALE", "START_READINGS_LEFT_OUT"])])
 def test_notes_under_the_utilization_table(times, codes):
     samples = _samples(times)
-    table = bv.table_readings(samples, 0.0, 60.0)
+    table = bv.table_readings(samples, 0.0, 60.0, kube=True)
     found = bv.table_findings(samples, table, 0.0, (), True, 2.0, False)
     assert _codes(found) == codes
 
