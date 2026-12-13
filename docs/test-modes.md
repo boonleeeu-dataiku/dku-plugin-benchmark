@@ -50,7 +50,7 @@ Apache Bench is not supported in this mode (the run is rejected). Use the Python
 
 ### Kubernetes timing rules
 
-A metrics-server reading averages pod usage over about the previous 15 s, and a new one appears only about every 15 s (sometimes 20 s or more). So:
+A metrics-server reading averages pod usage over a window before its timestamp, usually about 15 s (seen from 4 to 33 s), and a new one appears only about every 15 s (sometimes 20 s or more). Each reading gives its own window, and the plugin uses it. So:
 
 | Setting | Left empty | Too short |
 |---|---|---|
@@ -59,9 +59,9 @@ A metrics-server reading averages pod usage over about the previous 15 s, and a 
 | Python main run | sends Requests, then keeps going until 60 s have passed | not refused |
 
 - The Python rule means the endpoint can receive far more requests than entered. Keep **Reuse connections** ticked for long runs, or the generator opens a very large number of connections.
-- A ramp step uses only readings whose 15 s window lies inside the step. A step with none is marked **lagging** in the ramp table: its figure includes earlier, lighter load, so a low value does not show that the node was idle.
-- In the main run, readings from its first 15 s are left out when at least two others remain. Otherwise they are kept and a note under the table says so.
-- With Repeat main run, readings that cover a pause between repeats (up to 20 s after it) are also left out.
+- A ramp step uses only readings whose window lies inside the step. A step with none is marked **lagging** in the ramp table: its figure includes earlier, lighter load, so a low value does not show that the node was idle.
+- In the main run, readings whose window began before the run are left out when at least two others remain. Otherwise they are kept and a note under the table says so.
+- With Repeat main run, readings whose window reaches into a pause between repeats are also left out.
 
 ### Checking CPU throttling (Kubernetes)
 

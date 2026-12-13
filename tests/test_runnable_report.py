@@ -265,7 +265,7 @@ def test_kubernetes_main_note_is_accurate_when_no_reading_predates_the_run():
     col = _collector([(25, 99.0), (40, 99.5), (55, 99.7)])
     html = r._utilization_html(bc, [col], None, None, None, None, 2.0, 4.0, 64.0, 32, 2700, True, 4, 36, False,
                                parts=True)["main"]
-    assert "at least that long after the main run began" in html and "idle time" not in html
+    assert "began after the main run began" in html and "idle time" not in html
 
 
 def test_kubernetes_main_run_cpu_leaves_out_readings_covering_the_pauses():

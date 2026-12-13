@@ -17,7 +17,7 @@ Concurrent requests | Requests/s | Mean | p50 | p95 | p99 | Failed | Load genera
 4 | 100 | 40.0 ms | 40.0 ms | 47.2 ms | 47.8 ms | 0 | 10% | 99% (peak 99%) | 3 | peak, recommended |
 8 | 100 | 79.9 ms | 80.0 ms | 94.4 ms | 95.7 ms | 0 | 10% | 99% (peak 99%) | 3 | |
 16 | 100 | 160 ms | 160 ms | 189 ms | 191 ms | 0 | 10% | 99% (peak 99%) | 3 | |
-Each Kubernetes CPU reading averages pod usage over the previous 15 s or so. The figures use only readings taken at least that long after their step began. Fewer than 3 readings in the step at concurrency 2, so treat it as approximate; a Ramp step duration of 90 s gives more.
+Each Kubernetes CPU reading averages pod usage over metrics-server's window before it (usually about 15 s). The figures use only readings whose window lies inside their step. Fewer than 3 readings in the step at concurrency 2, so treat it as approximate; a Ramp step duration of 90 s gives more.
 Ramp stopped at concurrency 16 because the throughput knee was confirmed by two later steps that did not scale (flat or lower).
 ## Main run: concurrency 8 for 60 s (closed loop; Requests is not used)
 VEGETA:

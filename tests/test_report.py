@@ -337,7 +337,7 @@ def test_ramp_table_shows_cpu_readings_and_lag_note():
     assert "CPU readings" in br.ramp_table_html(ramp)
     assert "CPU readings" not in br.ramp_table_html([dict(s) for s in RUN2P[:3]])
     h = br.ramp_cpu_lag_note_html(ramp, 45)
-    assert "previous 15 s" in h and "steps at concurrency 1, 2" in h and "90 s" in h
+    assert "window before it" in h and "steps at concurrency 1, 2" in h and "90 s" in h
     assert "Fewer than" not in br.ramp_cpu_lag_note_html(
         [dict(s, node_cpu_avg=1.0, node_cpu_samples=4) for s in ramp])
     assert br.ramp_cpu_lag_note_html([dict(s) for s in RUN2P[:3]]) == ""
@@ -510,7 +510,7 @@ def test_lagging_cpu_is_not_reported_as_the_node_not_being_the_limit():
 def test_ramp_cpu_note_mentions_lagging_only_when_a_step_is_lagging():
     step = {"concurrency": 8, "node_cpu_avg": 100.0, "node_cpu_samples": 3, "node_cpu_settled": True}
     clean = br.ramp_cpu_lag_note_html([step])
-    assert "lagging" not in clean and "only readings taken" in clean
+    assert "lagging" not in clean and "only readings whose window lies inside" in clean
     assert "lagging" in br.ramp_cpu_lag_note_html([step, dict(step, concurrency=16, node_cpu_settled=False)])
 
 

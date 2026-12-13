@@ -285,8 +285,8 @@ MESSAGES = {
     "EARLY_READINGS_KEPT.idle": "idle time",
     "EARLY_READINGS_KEPT.average_ramp": "may not reflect the main run",
     "EARLY_READINGS_KEPT.average_idle": "is understated",
-    "READINGS_IN_WINDOW": "Each reading averages pod usage over about the previous 15 s (metrics-server's window); all those "
-                          "used here were taken at least that long after the main run began.",
+    "READINGS_IN_WINDOW": "Each reading averages pod usage over metrics-server's window before it (usually about 15 s); the "
+                          "window of every reading used here began after the main run began.",
     "PAUSES_LEFT_OUT": "Average, peak and Samples leave out {what}.",
     "PAUSES_LEFT_OUT.first_second": "the first second of the run (its reading mostly shows the time before it)",
     "PAUSES_LEFT_OUT.between_repeats": "the idle pauses between the repeated runs",
@@ -325,9 +325,10 @@ MESSAGES = {
                             "check, run `ss -s` on the generator host during or just after a run: a `timewait` count close "
                             "to the number of requests sent means the generator holds the ports; a low count means the "
                             "server closes first. Tick **Reuse connections (keep-alive)** to avoid the risk.",
-    "RAMP_CPU_LAG": "Each Kubernetes CPU reading averages pod usage over the previous 15 s or so.",
-    "RAMP_CPU_LAG.settled": " The figures use only readings taken at least that long after their step began.",
-    "RAMP_CPU_LAG.lagging": " Figures marked **lagging** have no reading taken that long after their step began, so they "
+    "RAMP_CPU_LAG": "Each Kubernetes CPU reading averages pod usage over metrics-server's window before it (usually about "
+                    "15 s).",
+    "RAMP_CPU_LAG.settled": " The figures use only readings whose window lies inside their step.",
+    "RAMP_CPU_LAG.lagging": " Figures marked **lagging** have no reading whose window lies inside their step, so they "
                             "include the load before it: do not read them as the CPU at that concurrency. The other figures "
                             "use only readings from within their own step.",
     "RAMP_CPU_LAG.few": " Fewer than {min} readings in the {steps} at concurrency {levels}, so treat {them} as "
