@@ -229,8 +229,9 @@ MESSAGES = {
     "RESULTS_UNUSABLE.ramp": "**These results cannot be used for sizing.** No ramp step had at least {share} of its "
                              "requests succeed, so no peak, recommendation or safe ceiling is given.",
     "RESULTS_UNUSABLE.single_run": "**These results cannot be used for sizing.** {failed} of {total} requests failed in "
-                                   "this run ({pct}%){kinds}. With more than {max} of requests failing, neither the "
+                                   "this run ({pct}%{kinds}). With more than {max} of requests failing, neither the "
                                    "throughput nor the response times describe the node.",
+    "RESULTS_UNUSABLE.kinds": "; {kinds}",
     "RESULTS_UNUSABLE.step": "Ramp at {at}: {failed} of {total} requests failed{kinds}.",
     "RESULTS_UNUSABLE.main": "Main run: {failed} of {total} requests failed{kinds}.",
     "RESULTS_UNUSABLE.fix": "Fix what causes these errors and run the test again.",
@@ -647,7 +648,8 @@ def _unusable_lines(v):
     else:
         lines.append(Line(f["severity"], code, _m(
             "RESULTS_UNUSABLE.single_run", failed=m["failed"], total=m["total"],
-            pct="%.1f" % (100.0 * m["failed"] / m["total"]), kinds=_kinds(m["errors"]),
+            pct="%.1f" % (100.0 * m["failed"] / m["total"]),
+            kinds=_m("RESULTS_UNUSABLE.kinds", kinds=_kind_list(m["errors"])) if m["errors"] else "",
             max=_pct_text(d["max_failed_share"]))))
     lines.append(Line("info", code, _m("RESULTS_UNUSABLE.fix")))
     return lines
