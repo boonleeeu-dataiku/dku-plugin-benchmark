@@ -413,8 +413,12 @@ def run_vegeta(url, body, n, concurrency, rate=None, api_key=None, timeout_s=60,
     gen = generator_load(cpu_s, busy, float(os.cpu_count() or 1)) if cpu_s is not None else None
     out = summarize(records, wall, "open" if rate else "closed", concurrency=None if rate else int(concurrency),
                     target_rate=rate, generator="vegeta", gen_load=gen)
+    # served: the successful responses per second, counted as throughput is. For an open loop above what the node
+    # can take, throughput is mostly quick rejections, so it says little about what the node served (F29)
+    out["served_rps"] = ((out["total"] - out["failed"]) / wall) if wall > 0 else None
     if window and window["done"] >= (1 if rate else max(1, int(concurrency))):
         out["rps"] = window["done"] / duration
+        out["served_rps"] = window["ok_done"] / duration
         load_end = min(load_end, window["deadline"])
     elif window:
         out["slower_than_run"] = True   # as for the Python generator (F24)
@@ -428,7 +432,8 @@ VEGETA_BUSY_SHARE = 0.95   # the generator's CPU share is taken over the time un
 
 def vegeta_window(records, duration):
     """The attack's window from vegeta's own timestamps: dict(deadline = first request + duration (epoch seconds),
-    done = requests that finished by then), or None without timestamps or duration."""
+    done = requests that finished by then, ok_done = those of them that succeeded), or None without timestamps or
+    duration."""
     starts = [r["start"] for r in records if r.get("start") is not None]
     if not starts or not duration or duration <= 0:
         return None
@@ -437,6 +442,8 @@ def vegeta_window(records, duration):
     ends = sorted(r["end"] for r in records if r.get("end") is not None)
     # vegeta's timestamps are rounded to the microsecond: a request that ends at the deadline is inside it
     done = sum(1 for e in ends if e <= deadline + VEGETA_END_SLACK_S)
+    ok_done = sum(1 for r in records if r["ok"] and r.get("end") is not None
+                  and r["end"] <= deadline + VEGETA_END_SLACK_S)
     # how long the generator was busy: until most requests were back, not through the wait for the last ones (F8)
     busy_until = ends[min(len(ends) - 1, int(VEGETA_BUSY_SHARE * len(ends)))] if ends else deadline
-    return {"deadline": deadline, "done": done, "busy_s": busy_until - first}
+    return {"deadline": deadline, "done": done, "ok_done": ok_done, "busy_s": busy_until - first}

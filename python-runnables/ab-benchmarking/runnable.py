@@ -596,7 +596,8 @@ class MyRunnable(Runnable):
             return "n/a" if v is None else "%.2f" % v
         lines = ["BENCHMARK SUMMARY (%s): total=%d failed=%d wall=%.2fs rps=%s mean=%sms min=%sms max=%sms" % (
             r['generator'], r['total'], r['failed'], r['wall_s'], f(r['rps']), f(r['latency_ms']),
-            f(r['min_ms']), f(r['max_ms']))]
+            f(r['min_ms']), f(r['max_ms']))
+            + (" served=%s" % f(r['served_rps']) if r.get('mode') == 'open' and r.get('served_rps') is not None else "")]
         lines.append("Percentiles (ms): " + ", ".join("p%s=%s" % (p, f(v)) for p, v in r['percentiles_ms'].items()))
         if r.get('generator_cpu_pct') is not None:
             lines.append("Generator CPU: %.0f%%, loop lag p99: %s, generator_bound=%s" % (
@@ -674,10 +675,13 @@ class MyRunnable(Runnable):
 
         html = "<pre> " + ("VEGETA" if r['generator'] == 'vegeta' else "PYTHON LOAD GENERATOR") + ": \n" + call_desc + "\n </pre>"
         html += "<h3>Main run: result</h3>"
+        # an open loop shows what the node served: above its capacity most answers are quick rejections (F29)
+        open_loop = r.get('mode') == 'open'
         html += "<table border='1' cellpadding='4'><tr><th>Requests</th><th>Failed</th><th>Wall time (s)</th>" \
-                "<th>Requests/s</th><th>Mean (ms)</th><th>Min (ms)</th><th>Max (ms)</th></tr>"
+                "<th>%s</th><th>Mean (ms)</th><th>Min (ms)</th><th>Max (ms)</th></tr>" % (
+                    br.SERVED_HEAD if open_loop else "Requests/s")
         html += "<tr><td>%d</td><td>%d</td><td>%.2f</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr></table>" % (
-            r['total'], r['failed'], r['wall_s'], fmt(r['rps']), fmt(r['latency_ms']),
+            r['total'], r['failed'], r['wall_s'], fmt(br._served(r) if open_loop else r['rps']), fmt(r['latency_ms']),
             fmt(r['min_ms']), fmt(r['max_ms']))
         html += "<h3>Main run: latency percentiles (successful requests)</h3><table border='1' cellpadding='4'><tr>"
         html += "".join("<th>p%s</th>" % p for p in r['percentiles_ms'])

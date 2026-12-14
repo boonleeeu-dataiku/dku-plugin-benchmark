@@ -685,3 +685,27 @@ def test_a_summary_line_names_a_few_error_kinds_and_counts_the_rest():
                     "2 other kinds x169)")
     assert br.render_text(br._m("TEXT.error_kinds", kinds=br._kind_list({"HTTP 503": 2, "EOF": 1}))) == (
         " (HTTP 503 x2, EOF x1)")
+
+
+def test_an_open_loop_shows_what_the_node_served_not_every_answer():
+    """F29: above capacity most answers are quick 503s. The phase 9 SSH vegeta run's table said 1238 requests/s for
+    2000 sent, while the node served about 509; the legend called the figure the rate we sent."""
+    runs = [dict(_run(44728, 31627, 42853, total=60000), rps=1238.0, served_rps=509.0),
+            dict(_run(42897, 33327, 56178, total=60000), rps=1138.0, served_rps=488.0)]
+    table = br.repeat_table_html(runs, rate=2000)
+    assert "<th>Served/s</th>" in table and "<th>Requests/s</th>" not in table
+    assert ">509<" in table and ">1238<" not in table
+    kind, text = br.repeat_line({"runs": runs, "run_s": 30, "rate": 2000})
+    assert "the node served about 488 to 509 requests/s" in text
+    closed = br.repeat_table_html(runs, concurrency=8)
+    assert "<th>Requests/s</th>" in closed and ">1238<" in closed
+    legend = br.legend_html(open_loop=True)
+    assert "rate we sent" in legend and "Served/s" in legend and "subtract the failed" not in legend
+
+
+def test_served_falls_back_to_the_successful_share_of_throughput():
+    """Results saved before F29 have no served figure."""
+    assert br._served({"rps": 1000.0, "failed": 750, "total": 1000}) == 250.0
+    assert br._served({"rps": 1000.0, "served_rps": 300.0, "failed": 750, "total": 1000}) == 300.0
+    kind, text = br.repeat_line({"runs": [_run(9000, None, None)] * 2, "run_s": 30, "rate": 300})
+    assert "served" not in text

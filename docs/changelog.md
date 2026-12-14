@@ -3,9 +3,10 @@
 # Changelog
 
 ## 0.9.3 (not released yet)
-A report whose requests failed with connection errors stays readable, after a real SSH vegeta run (test plan phase 9).
+A report whose requests failed stays readable and says what the node served, after a real SSH vegeta run (test plan phase 9).
 - vegeta's connection errors are named without the connection's addresses (`read: connection reset by peer`), so the failures of thousands of connections count as one kind of error instead of one kind each. That run's report had 17,758 error rows and a summary line of 1.7 MB.
 - With every generator, a result keeps the 10 most frequent kinds of error and counts the others together ("12 other kinds of error"), and a summary line names the 4 most frequent and counts the rest ("2 other kinds x169"). Long error names are cut between words.
+- An open-loop main run shows what the node served: the main-run and per-run tables have a "Served/s" column (successful responses per second during the run) instead of "Requests/s", and the summary line for repeated runs gives the served rate. Above the node's capacity most answers are quick rejections, so the old figure (every answer, failed ones included) read high: 1238 requests/s in that run, while only 15,272 of its 60,000 requests succeeded. "How to read this report" no longer calls that figure the rate we sent.
 
 ## 0.9.2
 The capacity summary separates what the ramp found from the main run, after a real Kubernetes run (test plan phase 9).

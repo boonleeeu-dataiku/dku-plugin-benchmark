@@ -132,7 +132,8 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
                    "rps": main.get("rps"), "failed": (main.get("failed") or 0) + (main.get("non_2xx") or 0)}
     if open_loop and py_result:
         pc = py_result["percentiles_ms"]
-        ctx["open_loop"] = {"rate": target_rate, "rps": py_result["rps"], "p95": pc[95], "p99": pc[99],
+        ctx["open_loop"] = {"rate": target_rate, "rps": py_result["rps"], "served_rps": py_result.get("served_rps"),
+                            "p95": pc[95], "p99": pc[99],
                             "failed": py_result["failed"], "total": py_result["total"],
                             "errors": py_result.get("errors")}
 

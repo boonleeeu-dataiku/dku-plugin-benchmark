@@ -258,9 +258,11 @@ def count_rules(run, rep):
         if number(row.get("Requests")) != shown_run.total or number(row.get("Failed")) != shown_run.failed:
             out.append("counts: main-run table says %s requests, %s failed; sent %d, %d failed"
                        % (row.get("Requests"), row.get("Failed"), shown_run.total, shown_run.failed))
-        if not _close(number(row.get("Requests/s")), shown_run.rps):
-            out.append("%s: main-run requests/s %s, true %.1f"
-                       % (_throughput_rule(run, shown_run), row.get("Requests/s"), shown_run.rps))
+        # an open loop shows what the node served, a closed loop every answer (F29)
+        col, true = ("Served/s", shown_run.served) if shown_run.rate else ("Requests/s", shown_run.rps)
+        if not _close(number(row.get(col)), true):
+            out.append("%s: main-run %s %s, true %.1f"
+                       % (_throughput_rule(run, shown_run), col, row.get(col), true))
         pcts = (rep.table("Main run: latency percentiles") or [{}])[0]
         for p, true in (("p50", shown_run.p50), ("p95", shown_run.p95), ("p99", shown_run.p99)):
             shown_right = number(pcts.get(p)) is None if true is None else _close(number(pcts.get(p)), true)
@@ -277,10 +279,10 @@ def count_rules(run, rep):
         if len(rows) != len(run.main):
             out.append("counts: repeat table has %d rows for %d runs" % (len(rows), len(run.main)))
         for row, load in zip(rows, run.main):
-            if number(row.get("Failed")) != load.failed or not _close(number(row.get("Requests/s")), load.rps):
-                out.append("%s: repeat row %s shows %s failed at %s req/s; true %d at %.1f" % (
-                    _throughput_rule(run), row.get("Run"), row.get("Failed"), row.get("Requests/s"), load.failed,
-                    load.rps))
+            col, true = ("Served/s", load.served) if load.rate else ("Requests/s", load.rps)
+            if number(row.get("Failed")) != load.failed or not _close(number(row.get(col)), true):
+                out.append("%s: repeat row %s shows %s failed at %s %s; true %d at %.1f" % (
+                    _throughput_rule(run), row.get("Run"), row.get("Failed"), row.get(col), col, load.failed, true))
 
     if run.ramp:
         rows = rep.table("Ramp: results per concurrency level")

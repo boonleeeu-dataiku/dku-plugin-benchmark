@@ -94,7 +94,8 @@ class Server(object):
 
 
 # one load the generator sent: what really happened
-Load = namedtuple("Load", "start end concurrency rate total failed rps latency_ms p50 p95 p99 cpu")
+# served: successful responses per second (an open loop's table shows it, F29)
+Load = namedtuple("Load", "start end concurrency rate total failed rps latency_ms p50 p95 p99 cpu served")
 
 def _percentiles(values):
     if len(values) < 2:
@@ -181,7 +182,8 @@ class World(object):
         p50, p95, p99 = _percentiles(good)
         true_rps = rate or rps
         self.loads.append(Load(self.now, self.now + wall, concurrency, rate, total, failed, true_rps,
-                               sum(good) / len(good) if good else None, p50, p95, p99, server.cpu(rps, concurrency)))
+                               sum(good) / len(good) if good else None, p50, p95, p99, server.cpu(rps, concurrency),
+                               (total - failed) / wall if wall else None))
         straggle = server.straggler_s if seconds and done is None else 0.0
         self.now += wall + straggle
         self._cpu_time += wall * server.generator_cpu

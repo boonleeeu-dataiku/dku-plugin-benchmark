@@ -7,7 +7,7 @@
 - Throughput flattened at about 100 requests/s: more than 4 concurrent requests only adds waiting. No collapse was seen up to 16 concurrent requests.
 - One request on its own typically (median) takes about 38.1 ms.
 - Your load (main run: 130 requests/s, open loop, 3 runs of 30 s)
-- Every run rejected requests (read: connection reset by peer x2700), with 23.1% of requests failing. Worst p99 47.8 ms. This rate is not sustainable; plan real traffic below it.
+- Every run rejected requests (read: connection reset by peer x2700), with 23.1% of requests failing, and the node served about 100 requests/s. Worst p99 47.8 ms. This rate is not sustainable; plan real traffic below it.
 - API node CPU during the main run (measured): about 99% on average, peak 99%, with the main run at about 130% of the ramp's peak throughput.
 Measured from the DSS host in steps of 5 s at concurrency levels 1, 2, 4, 8, 16; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
 ## Concurrency ramp: 5 s steps at concurrency 1, 2, 4, 8, 16
@@ -34,8 +34,8 @@ VEGETA:
 vegeta, open loop at 130 req/s for 30 s, repeated 3 times, a new TCP connection per request
 POST http://127.0.0.1:9/public/api/v1/s/e/predict
 ### Main run: result
-Requests | Failed | Wall time (s) | Requests/s | Mean (ms) | Min (ms) | Max (ms) |
-3900 | 900 | 30.00 | 130.00 | 39.96 | 32.00 | 48.00 |
+Requests | Failed | Wall time (s) | Served/s | Mean (ms) | Min (ms) | Max (ms) |
+3900 | 900 | 30.00 | 100.00 | 39.96 | 32.00 | 48.00 |
 ### Main run: latency percentiles (successful requests)
 p50 | p75 | p90 | p95 | p99 | p99.9 |
 39.92 ms | 44.00 ms | 46.40 ms | 47.21 ms | 47.84 ms | 48.00 ms |
@@ -44,10 +44,10 @@ read: connection reset by peer: 900
 ### Main run: response time of each request, ranked from fastest to slowest
 [picture: Main run: response time of each request, ranked from fastest to slowest]
 ### Main open-loop run at 130 requests/s, one row per repeat
-Run | Requests/s | Failed | p50 | p95 | p99 | Max |
-1 | 130 | 900 (23.1%) | 39.9 ms | 47.2 ms | 47.8 ms | 48.0 ms |
-2 | 130 | 900 (23.1%) | 39.9 ms | 47.2 ms | 47.8 ms | 48.0 ms |
-3 | 130 | 900 (23.1%) | 39.9 ms | 47.2 ms | 47.8 ms | 48.0 ms |
+Run | Served/s | Failed | p50 | p95 | p99 | Max |
+1 | 100 | 900 (23.1%) | 39.9 ms | 47.2 ms | 47.8 ms | 48.0 ms |
+2 | 100 | 900 (23.1%) | 39.9 ms | 47.2 ms | 47.8 ms | 48.0 ms |
+3 | 100 | 900 (23.1%) | 39.9 ms | 47.2 ms | 47.8 ms | 48.0 ms |
 The details above show the worst run (most failures, then highest p99).
 ### API node utilization during the main run (measured: ssh)
 |
@@ -75,7 +75,8 @@ The node was overloaded in this main run: the busiest node's CPU averaged 99%, a
 [picture: API node CPU and memory over time, with the main run and ramp steps marked]
 Grey area = main run; blue and orange bands = ramp steps (c = concurrent requests). SSH: whole-host CPU/memory (MemTotal-MemAvailable).
 How to read this report
-- Open-loop main run: requests are sent at a fixed rate whether or not earlier ones have finished, so Concurrency is not used. If the node stalls, requests pile up and its queue can fill (HTTP 503). Requests/s in the first table is the rate we sent; subtract the failed requests to get what the node served.
+- Open-loop main run: requests are sent at a fixed rate whether or not earlier ones have finished, so Concurrency is not used. If the node stalls, requests pile up and its queue can fill (HTTP 503). The rate we sent is in the main run's title.
+- Served/s (open-loop main run): how many requests per second the node answered successfully during the run. Failed requests are left out: above the node's capacity most answers are quick rejections.
 - Concurrent requests (concurrency): how many requests are in flight at the same time. In closed-loop runs (and the ramp) each simulated client sends a request, waits for the answer, then sends the next.
 - Requests/s: how many answers the node returns per second.
 - p50 / p95 / p99: response time that 50%, 95% or 99% of requests beat. p95 = 95 of every 100 requests were at least that fast. Use p95/p99 for what users feel in the worst cases.

@@ -132,8 +132,9 @@ MESSAGES = {
     "OPEN_LOOP_RATE.repeat_head": "**Open-loop test at {rate} requests/s, {n} runs of {run_s} s:** ",
     "OPEN_LOOP_RATE.repeats_ok": "all {n} runs had no failures. Worst p95 {p95}, worst p99 {p99}. This rate looks "
                                  "sustainable.",
-    "OPEN_LOOP_RATE.repeats_rejected": "{who}{kinds}, with {spread} of requests failing. Worst p99 {p99}. {verdict}; plan "
-                                       "real traffic below it.",
+    "OPEN_LOOP_RATE.repeats_rejected": "{who}{kinds}, with {spread} of requests failing{served}. Worst p99 {p99}. "
+                                       "{verdict}; plan real traffic below it.",
+    "OPEN_LOOP_RATE.repeats_served": ", and the node served about {served} requests/s",
     "OPEN_LOOP_RATE.who.all": "**every run rejected requests**",
     "OPEN_LOOP_RATE.who.some": "**{bad} of {n} runs rejected requests**",
     "OPEN_LOOP_RATE.verdict.all": "This rate is not sustainable",
@@ -600,7 +601,7 @@ def open_loop_line(ol, peak_rps=None, finding=None):
     finding: its OPEN_LOOP_RATE finding (made from ol when not given)."""
     f = finding or bv.open_loop_finding(ol, peak_rps)
     total, failed = ol.get("total") or 0, ol.get("failed") or 0
-    served = (ol.get("rps") or 0) * (total - failed) / total if total else None
+    served = _served(ol)
     head = _m("OPEN_LOOP_RATE.head", rate=ol.get("rate"))
     variant = f["data"]["variant"]
     if variant != "ok" and total and failed == total:   # nothing served: say so, not "about 0 requests/s" (F23)
@@ -615,10 +616,19 @@ def open_loop_line(ol, peak_rps=None, finding=None):
     return Line(f["severity"], f["code"], head, body)
 
 
+def _served(r):
+    """Successful responses per second of a run: its own figure, or (results without one) its throughput times the
+    share of requests that succeeded (F29)."""
+    if r.get("served_rps") is not None:
+        return r["served_rps"]
+    total, failed = r.get("total") or 0, r.get("failed") or 0
+    return (r.get("rps") or 0) * (total - failed) / total if total else None
+
+
 def run_stats(r):
     """The few numbers of one main run kept for the repeat summary. r: a load generator result dict."""
     pc = r.get("percentiles_ms") or {}
-    return {"rps": r.get("rps"), "p50": pc.get(50), "p95": pc.get(95), "p99": pc.get(99), "max": r.get("max_ms"),
+    return {"rps": r.get("rps"), "served_rps": _served(r), "p50": pc.get(50), "p95": pc.get(95), "p99": pc.get(99), "max": r.get("max_ms"),
             "failed": r.get("failed") or 0, "total": r.get("total") or 0, "errors": r.get("errors") or {}}
 
 
@@ -653,7 +663,8 @@ def repeat_line(rep, finding=None, trim=False):
         which = "all" if variant == "repeats_all_rejected" else "some"
         return Line(f["severity"], code, head, _m(
             "OPEN_LOOP_RATE.repeats_rejected", who=_m("OPEN_LOOP_RATE.who." + which, bad=len(bad), n=n),
-            kinds=_kinds(errs), spread=spread, p99=_ms(worst_p99), verdict=_m("OPEN_LOOP_RATE.verdict." + which)))
+            kinds=_kinds(errs), spread=spread, p99=_ms(worst_p99), verdict=_m("OPEN_LOOP_RATE.verdict." + which),
+            served=_served_range(runs)))
     rates = [r["rps"] for r in runs if r.get("rps")]
     head = _m("REPEATS_SPREAD.head", at=_concurrent(rep.get("concurrency"), trim), n=n, run_s=rep.get("run_s"))
     body = _m("REPEATS_SPREAD", low=_rps(min(rates)) if rates else "n/a", high=_rps(max(rates)) if rates else "n/a",
@@ -665,16 +676,31 @@ def repeat_line(rep, finding=None, trim=False):
     return Line(f["severity"], code, head, body, end)
 
 
+def _served_range(runs):
+    """', and the node served about 300 requests/s' (or '280 to 320') for repeated open-loop runs; nothing when every
+    request failed (F29)."""
+    served = sorted(_served(r) for r in runs if _served(r))
+    if not served:
+        return ""
+    low, high = _rps(served[0]), _rps(served[-1])
+    return _m("OPEN_LOOP_RATE.repeats_served", served=low if low == high else _m("TEXT.range", low=low, high=high))
+
+
+SERVED_HEAD = "Served/s"   # an open-loop run's successful responses per second (F29)
+
+
 def repeat_table_html(runs, rate=None, concurrency=None):
     """Per-run table for a repeated main run; runs with failures are highlighted.
-    The heading names the load model: open loop at a rate, or closed loop at a concurrency."""
-    head = ["Run", "Requests/s", "Failed", "p50", "p95", "p99", "Max"]
+    The heading names the load model: open loop at a rate, or closed loop at a concurrency. An open loop shows what
+    the node served (successful responses per second), not every answer: above the node's capacity most answers
+    are quick rejections (F29)."""
+    head = ["Run", SERVED_HEAD if rate else "Requests/s", "Failed", "p50", "p95", "p99", "Max"]
     th = "".join("<th>%s</th>" % h for h in head)
     rows = ""
     for i, r in enumerate(runs, 1):
         style = ' style="background:#fde8df;color:#111"' if r["failed"] else ""
         failed = ("%d (%s%%)" % (r["failed"], _failed_pct(r["failed"], r["total"]))) if r["failed"] else "0"
-        cells = [str(i), _rps(r.get("rps")), failed, _ms(r.get("p50")), _ms(r.get("p95")), _ms(r.get("p99")),
+        cells = [str(i), _rps(_served(r) if rate else r.get("rps")), failed, _ms(r.get("p50")), _ms(r.get("p95")), _ms(r.get("p99")),
                  _ms(r.get("max"))]
         rows += "<tr%s>%s</tr>" % (style, "".join('<td style="white-space:nowrap">%s</td>' % c for c in cells))
     mode = ("open-loop run at %s requests/s" % rate if rate else
@@ -1559,8 +1585,11 @@ def measured_cpu_details_html(ramp, cores):
 
 def legend_html(open_loop=False):
     extra = ("<li><b>Open-loop main run</b>: requests are sent at a fixed rate whether or not earlier ones have finished, so "
-             "Concurrency is not used. If the node stalls, requests pile up and its queue can fill (HTTP 503). Requests/s in "
-             "the first table is the rate we sent; subtract the failed requests to get what the node served.</li>"
+             "Concurrency is not used. If the node stalls, requests pile up and its queue can fill (HTTP 503). The rate "
+             "we sent is in the main run's title.</li>"
+             "<li><b>Served/s</b> (open-loop main run): how many requests per second the node answered successfully "
+             "during the run. Failed requests are left out: above the node's capacity most answers are quick "
+             "rejections.</li>"
              if open_loop else "")
     return ("<details><summary><b>How to read this report</b></summary><ul>" + extra +
             "<li><b>Concurrent requests (concurrency)</b>: how many requests are in flight at the same time. In closed-loop "

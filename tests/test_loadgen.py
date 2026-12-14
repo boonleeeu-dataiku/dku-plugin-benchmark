@@ -408,3 +408,20 @@ def test_summarize_keeps_the_most_frequent_error_kinds():
     assert s["errors"]["kind 29"] == 30
     assert s["errors"]["20 other kinds of error"] == sum(range(1, 21))
     assert sum(s["errors"].values()) == s["failed"]
+
+
+def test_vegeta_open_loop_served_counts_the_successes_inside_the_run(tmp_path):
+    """F29: throughput counts every answer inside the attack, quick rejections included; served counts the
+    successes. 2 s attack: 10 fast 503s and 2 successes inside it, 1 success after it."""
+    lines = [_vegeta_line(i, "", 503) for i in range(10)]
+    lines += [json.dumps({"attack": "", "seq": 10 + i, "code": 200, "timestamp": "2026-01-01T00:00:01.000000000Z",
+                          "latency": 10000000, "error": ""}) for i in range(2)]
+    lines.append(json.dumps({"attack": "", "seq": 12, "code": 200, "timestamp": "2026-01-01T00:00:01.500000000Z",
+                             "latency": 900000000, "error": ""}))
+    lines = [l.replace("00:00:%02d" % (i % 60), "00:00:00", 1) if i < 10 else l for i, l in enumerate(lines)]
+    fake, canned = tmp_path / "vegeta", tmp_path / "canned.json"
+    canned.write_text("\n".join(lines))
+    fake.write_text('#!/bin/sh\nif [ "$1" = "encode" ]; then cat "%s"; fi\n' % canned)
+    fake.chmod(0o755)
+    s = lg.run_vegeta("http://h/x", "{}", 100, 4, rate=50, workdir=str(tmp_path), vegeta_path=str(fake))
+    assert s["rps"] == 6.0 and s["served_rps"] == 1.0
