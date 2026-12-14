@@ -46,6 +46,8 @@ class Report(HTMLParser):
         self._details = 0
         self.body = []           # text outside the collapsed "how to read" and "test conditions" blocks
         self.findings = []       # (data-finding code, title of the block it is in)
+        self.capacity_items = []  # the capacity summary's list in order: ("title", text) or ("finding", code)
+        self._title = None
         self.feed(html)
         self.close()
         self.broken += ["<%s> never closed" % t for t in self._stack]
@@ -60,6 +62,11 @@ class Report(HTMLParser):
             self.images.append((self.section(), dict(attrs).get("alt", "")))
         if dict(attrs).get("data-finding"):
             self.findings.append((dict(attrs)["data-finding"], self.section()))
+        if tag == "li" and self.section() == "Capacity summary" and len(self._divs) == 1:
+            if dict(attrs).get("data-finding"):
+                self.capacity_items.append(("finding", dict(attrs)["data-finding"]))
+            else:
+                self._title = []   # a part's title (it shows no finding)
         if tag in VOID_TAGS:
             return
         self._stack.append(tag)
@@ -93,6 +100,9 @@ class Report(HTMLParser):
                 self._divs[-1] = text
             self.headings.append((tag, self.section(), text))
             self._heading = None
+        elif tag == "li" and self._title is not None:
+            self.capacity_items.append(("title", " ".join("".join(self._title).split())))
+            self._title = None
         elif tag == "table":
             self._table = None
         elif tag in ("td", "th") and self._table is not None:
@@ -109,6 +119,8 @@ class Report(HTMLParser):
             self._heading[1].append(data)
         if self._cell is not None:
             self._cell.append(data)
+        if self._title is not None:
+            self._title.append(data)
 
     def table(self, heading_start):
         """Rows of the first table under a heading that starts like this, as dicts keyed by the header row."""
@@ -484,6 +496,49 @@ def rendering_rules(run, rep):
             for c, p in sorted(shown - want)]
 
 
+# The run each capacity-summary finding is drawn from, decided here from what the finding says rather than taken from
+# the report: the main run (the load that was asked for), the bottom line (the main run weighed against the ramp's
+# peak), or the ramp. Every code the capacity summary can show is listed, so a new one needs a decision here.
+MAIN_SOURCED = ("OPEN_LOOP_RATE", "REPEATS_SPREAD", "MAIN_FAILURES", "MAIN_CPU")
+BOTTOM_LINE_SOURCED = ("MAIN_HEADROOM",)
+RAMP_SOURCED = ("PEAK", "RECOMMENDED", "FAILED_PEAK", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN", "GENERATOR_LIMITED",
+                "STALLED_STEPS", "CPU_UNSETTLED", "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT",
+                "NODE_NOT_LIMIT", "NODE_AT_CPU_LIMIT", "CPU_HIGH_DURING_COLLAPSE", "TARGET_UNAVAILABLE", "TARGET_NONE",
+                "TARGET_ALL", "TARGET_BEST_LEVEL", "IDLE_LATENCY", "ERRATIC_PAST_PEAK", "GENERATOR_NEAR_SATURATION",
+                "RAMP_STEP_FAILED", "CONNECTION_DELAYS", "RETRANSMITS", "QUEUE_FULL")
+SOURCE_TITLES = (("ramp", "What the node can do (ramp"), ("main", "Your load (main run"), ("bottom line", "Bottom line"))
+
+
+def _source(code):
+    return "main" if code in MAIN_SOURCED else "bottom line" if code in BOTTOM_LINE_SOURCED else \
+        "ramp" if code in RAMP_SOURCED else None
+
+
+def summary_source_rules(run, rep):
+    """Each line of the capacity summary sits under the title of the run it is drawn from, so that a claim about the
+    ramp never reads as one about the main run (phase 9: "the pod is at its CPU limit", F7, F11, F17, F19). With one
+    source only, the summary may have no titles."""
+    out, under = [], None
+    sources = {_source(code) for kind, code in rep.capacity_items if kind == "finding"}
+    for kind, value in rep.capacity_items:
+        if kind == "title":
+            under = next((s for s, start in SOURCE_TITLES if value.startswith(start)), None)
+            if under is None:
+                out.append(Problem("summary-source", "a capacity summary title names no run: %r" % value[:80]))
+            continue
+        source = _source(value)
+        if source is None:
+            out.append(Problem("summary-source", "%s is in the capacity summary, but report_rules does not say which "
+                               "run it is drawn from" % value, value))
+        elif under is None and len(sources) > 1:
+            out.append(Problem("summary-source", "%s (from the %s) is in a capacity summary that mixes %s, with no "
+                               "title above it" % (value, source, " and ".join(sorted(map(str, sources)))), value))
+        elif under is not None and under != source:
+            out.append(Problem("summary-source", "%s (from the %s) is shown under the %s's title"
+                               % (value, source, under), value))
+    return out
+
+
 # ---------------------------------------------------------------------------
 def _clean_main_readings(run):
     """Readings inside the main run whose whole span was spent under the main run's load (no ramp, pause or idle)."""
@@ -628,6 +683,6 @@ def unexplained(run):
 
 def check(run):
     rep = Report(run.html)
-    rules = (html_rules, label_rules, count_rules, verdict_rules, rendering_rules, cpu_rules, advice_rules,
-             real_node_rules)
+    rules = (html_rules, label_rules, count_rules, verdict_rules, rendering_rules, summary_source_rules, cpu_rules,
+             advice_rules, real_node_rules)
     return [v if isinstance(v, Problem) else Problem(*v.split(": ", 1)) for rule in rules for v in rule(run, rep)]

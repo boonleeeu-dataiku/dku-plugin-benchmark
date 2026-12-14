@@ -59,3 +59,25 @@ def test_a_conflicting_pair_in_a_verdict_is_reported(macro):
     run = run._replace(log=head + "BENCHMARK VERDICT " + json.dumps(verdict) + "\n" + rest)
     assert "NODE_AT_CPU_LIMIT and NO_SLOWDOWN are both given" in [str(p).split(": ", 1)[-1]
                                                                   for p in report_rules.check(run)]
+
+
+def _capacity_box(*items):
+    lis = "".join('<li data-finding="%s">x</li>' % v if k == "finding" else "<li>%s</li>" % v for k, v in items)
+    return '<div><h2>Capacity summary</h2><ul>%s</ul></div>' % lis
+
+
+def test_summary_source_rule_catches_ramp_and_main_lines_in_one_list():
+    """The layout before 72d050f: a ramp finding beside a main-run one with no titles (phase 9, POD_AT_CPU_LIMIT)."""
+    check = lambda html: report_rules.summary_source_rules(None, report_rules.Report(html))
+    mixed = _capacity_box(("finding", "PEAK"), ("finding", "POD_AT_CPU_LIMIT"), ("finding", "REPEATS_SPREAD"))
+    assert {p.code for p in check(mixed)} == {"PEAK", "POD_AT_CPU_LIMIT", "REPEATS_SPREAD"}
+    wrong = _capacity_box(("title", "What the node can do (ramp: 1, 2 concurrent requests)"), ("finding", "PEAK"),
+                          ("title", "Your load (main run: 2 concurrent requests)"), ("finding", "POD_AT_CPU_LIMIT"))
+    assert [p.code for p in check(wrong)] == ["POD_AT_CPU_LIMIT"]
+    assert check(_capacity_box(("finding", "PEAK"), ("finding", "IDLE_LATENCY"))) == []   # one source: no titles needed
+
+
+def test_summary_source_tables_do_not_overlap_and_are_codes():
+    tables = (report_rules.RAMP_SOURCED, report_rules.MAIN_SOURCED, report_rules.BOTTOM_LINE_SOURCED)
+    named = [c for t in tables for c in t]
+    assert len(named) == len(set(named)) and set(named) <= set(expected.CODES)

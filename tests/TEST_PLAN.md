@@ -95,6 +95,7 @@ Each has a rule that fails on the code before its fix and passes after; 0.7.45 i
 | 0.7.49 | CPU limit warning said the average CPU "looks moderate" beside 100% | Kubernetes, pod at its limit |
 | 0.7.49 | Response time chart axis labelled only 10 ms | latencies mostly within one power of ten |
 | 0.7.50 | Node CPU included the idle time while the generator processed its results | SSH or Kubernetes, large runs |
+| 0.9.1 | Ramp and main-run lines in one capacity-summary list, so "the pod is at its CPU limit" (ramp) read as about the main run; untested until phase 9 (rule `summary-source`) | Kubernetes, ramp on, main run below the peak |
 
 ## Phases
 

@@ -35,6 +35,7 @@ All thresholds are named constants at the top of `benchmark_verdict.py` (node CP
 - `MESSAGES` has one template per code, or `CODE.part` per sentence or variant, plus `TEXT.*` for descriptive wording inside a finding's line. Templates use named fields already formatted as strings, and contain no conditions and no HTML.
 - `**…**` marks bold and `` `…` `` code. `render_html` turns them into tags and escapes text that came from the node or generator; `render_text` drops the marks for the log.
 - Each element that shows a finding carries `data-finding="CODE"`. Tests read this attribute, not the wording.
+- **Every summary line belongs to one source and sits under its title.** A capacity-summary finding is drawn from the ramp (what the node can do), the main run (your load) or the bottom line (one weighed against the other), and is shown under that part's title; with one source only, no titles. F7, F11, F17, F19 and the phase 9 Kubernetes "the pod is at its CPU limit" (a ramp finding read as one about a main run that used far less CPU) all came from ramp and main-run claims in one list, which `72d050f` split into three titled parts. A new summary code must be added to `summary_group()` here and to the source tables in `tests/report_rules.py` (`summary_source_rules`).
 - Ramp-table row notes are tags from `analyze_capacity` (`peak`, `recommended`, `degraded`, `failed`, `stalled`, `highest_usable`), worded by the renderer.
 
 ## Macro log
