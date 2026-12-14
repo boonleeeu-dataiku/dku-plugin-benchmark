@@ -1,12 +1,12 @@
 # Test plan
 
-Status on 2026-12-14: **phases 1 to 8 done; plugin 0.9.0 released (tag `v0.9.0`). Phase 6 (Layer C) has open follow-ups. Phase 9 in progress: the SSH run is done ([Phase 9 runs](#phase-9-runs)); the Kubernetes run is not.** The full record of phases 1 to 8 (faults table, refactor corpus, spike and calibration figures, every decision) is archived in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
+Status on 2026-12-14: **phases 1 to 8 done; plugin 0.9.0 released (tag `v0.9.0`). Phase 6 (Layer C) has open follow-ups. Phase 9 runs done for 0.9.0 (SSH and Kubernetes, [Phase 9 runs](#phase-9-runs)); two candidate faults from them wait for a decision.** The full record of phases 1 to 8 (faults table, refactor corpus, spike and calibration figures, every decision) is archived in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
 
 ## Pick up here
 
 **State.** 0.9.0 has the verdict refactor (phase 4), the phase 7 and 8 fixes and the `BENCHMARK CAPTURE` log line. Faults F1 to F25 are all fixed; no known fault is left (`KNOWN_FAULTS` in `tests/report_rules.py` and `tests/test_known_faults.py` are empty). Last checks, on `551393d` and `eb76d47`: suite 693 passed, 31 skipped; 20,000 generated draws, 0 problems; metamorphic relations at 300 draws, 6 passed. Before the release, `tests.yml` passed on Python 3.9, 3.10 and 3.11, and Layer C passed in both modes, on `18263d3`.
 
-**Next: phase 9, the Kubernetes run**: one real Kubernetes run with 0.9.0, compared with the simulator through its `BENCHMARK CAPTURE` line (remove host names, IPs, pod names and keys before committing a capture). Use vegeta with repeats above 1, to check the run-length advice with repeats (phase 8 review answer; repeats apply to vegeta only, so the SSH python run could not check it). The SSH run is done and the SSH reading span of 1.2 s is confirmed ([Phase 9 runs](#phase-9-runs)). Phase 6 follow-ups (calibration of the simulator's metrics-server timings, the whole macro under Layer C, fixtures) are separate.
+**Next: decide on the two phase 9 candidate faults** ([Phase 9 runs](#phase-9-runs)): a note when the node is near 100% at concurrency 1 (SSH run), and the idle-latency sentence when concurrency-1 response times fall into two groups (Kubernetes run). Each one accepted becomes the next fault number. The real runs found no mismatch in how the plugin times or attributes readings. Phase 6 follow-ups (calibration of the simulator's metrics-server timings, now with real spacing figures, the whole macro under Layer C, fixtures) are separate.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
@@ -99,7 +99,7 @@ Each has a rule that fails on the code before its fix and passes after; 0.7.45 i
 | 6 | Layer C: real generators and collectors against a test server, SSH container and `kind` | Built; follow-ups open (see [Layer C](#layer-c)) |
 | 7 | Fixes to what the report concludes (F1, F2, F3, F7, F11, F12, F16, F19, F22, F23) | Released as 0.8.0 |
 | 8 | Fixes to the rest (F4 to F6, F8 to F10, F13 to F15, F17, F18, F20, F21, F24, F25); capture block in the macro log | Released as 0.9.0 |
-| 9 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | In progress: SSH done for 0.9.0, Kubernetes not run. Done when a mismatch has been traced to the simulator, Layer C or the plugin, and fixed there |
+| 9 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | Runs done for 0.9.0 (SSH and Kubernetes); two candidate faults open. Done when a mismatch has been traced to the simulator, Layer C or the plugin, and fixed there |
 
 **Why this order.** Hand-written scenarios only find faults someone thought of, and the real generators and collectors never run in CI. So the checks that find faults without a real API node (phases 5 and 6) came before the fixes, and real runs (phase 9) only calibrate. The capture block is what makes phase 9 possible: the macro writes step results, CPU readings and the verdict to its log as one JSON line. Remove host names, IPs, pod names and keys before committing a capture: the repository is on GitHub.
 
@@ -151,14 +151,24 @@ Each has a rule that fails on the code before its fix and passes after; 0.7.45 i
 
 ### Phase 9 runs
 
-Captures are kept in `tests/captures/`, one JSON file per run, exactly as the macro logged them (already scrubbed by the plugin: `node-1`, no URLs or addresses). No test reads them yet.
+Captures are kept in `tests/captures/`, one JSON file per run, exactly as the macro logged them (already scrubbed by the plugin: `node-1` or `pod-1`, no URLs or addresses). No test reads them yet.
 
 **SSH, python, 0.9.0, 2026-12-14** ([capture](captures/phase9-ssh-python-2026-12-14.json)). A 2-core API node; ramp of 5 s steps (1 to 32) and a main run of 10,000 requests at concurrency 32, closed loop, keep-alive. A first run the same day, whose log was lost, gave the same shape (peak at 8, collapse at 16, partial recovery at 32) with a peak of 332 req/s against 461 here.
 
 - **SSH reading span: 1.2 s holds.** A reading is the CPU between two reads of `/proc/stat`, so its window is the gap since the previous reading: 1.02 to 1.08 s (median 1.05 s). The reading that straddles the start of the warm-up fits that window to within about 10 ms, so the reading's time has no offset to speak of. With 1.2 s no straddling reading was kept; it dropped one clean reading (concurrency 16: 3 readings kept, 4 clean), with no change to the average. Possible refinement, not a fault: use each reading's own window (previous reading to this one) instead of a fixed span.
 - **Reporting.** The step CPU figures recomputed from the readings with `step_node_cpu` equal the capture's; the verdict follows from the numbers.
 - **The node, not the plugin: CPU not proportional to load.** Idle before the run (1.9% and 1.5%), then 94% of both cores at concurrency 1 (172 req/s, 5.8 ms each: about 10.9 ms of CPU per request), and about 0.6 s of whole-host CPU after the last response (readings of 80% and 29% where about 45% and 2% were expected). Most likely model-library threads that spin while waiting for work (OpenMP in xgboost, lightgbm or MKL). The simulator has no such node. The report's "more capacity needs more CPU cores" (`LOW_HEADROOM`) can be misleading there; a candidate for F26 is a note when the node is near 100% at concurrency 1.
-- **Not checked by this run:** the run-length advice with repeats (vegeta only) and Kubernetes timings.
+- **Not checked by this run:** the run-length advice with repeats (vegeta only) and Kubernetes timings; the Kubernetes run below covers both.
+
+**Kubernetes, vegeta, 0.9.0, 2026-12-14** ([capture](captures/phase9-k8s-vegeta-2026-12-14.json)). One pod with a 2-core CPU limit behind a load balancer; ramp of 60 s steps (1 to 32, stopped at a confirmed knee), then 3 closed-loop runs of 60 s at concurrency 32 with 5 s pauses, keep-alive. Peak 2943 req/s at concurrency 8, flat (no collapse) up to 32; vegeta used 7% of 8 cores.
+
+- **Reading windows and timing: right.** metrics-server readings came 10 to 32 s apart (the simulator assumes about 15 s; `kind` gave 10 to 28 s), and each reading's `window_s` matches its spacing. Readings whose window straddles a step end or a repeat pause match the value expected from the step times and the pod being idle in between: 87.6% expected and logged at the end of concurrency 8, 78.6% against 78.5% across the 16-to-32 boundary, and within 3 points for the 5 readings around the pauses and the end of the main run. So there is no clock offset, and the one 2 s warm-up (before the first step only) is the only load outside the steps.
+- **Reporting.** The step CPU figures recomputed from the readings whose window lies inside each step equal the capture's (2 to 4 readings per step); the verdict follows from the numbers.
+- **Pod CPU proportional to load**, unlike the SSH node: about 0.6 to 0.8 ms of CPU per request at every level (0.83 ms at concurrency 1, 0.64 at 4, 0.68 at 8, 0.72 in the main run). `LOW_HEADROOM` is right here.
+- **CPU-limit throttling fits `POD_AT_CPU_LIMIT`.** The pod sits at about 100% of its limit from concurrency 8, and latency splits into two groups there: p95 3.4 ms but p99 34.5 ms at 8, p95 47.9 ms at 16, p75 4.7 ms but p90 55 ms in the main run. Not confirmed from `cpu.stat`.
+- **Repeats.** The 3 runs were close (2751 to 2763 req/s, p95 61 to 72 ms), so `REPEATS_SPREAD` gave its `ok` variant; the advice for a wide spread was not exercised.
+- **Metrics-server noise at low load.** At a steady concurrency 1, single readings ranged from 18% to 41%. With 60 s steps only 2 or 3 readings fall inside a step; the `RAMP_CPU_LAG` advice (90 s steps) is right.
+- **Candidate fault: the idle-latency sentence.** `IDLE_LATENCY` says one request alone "typically (median) takes about 2.1 ms" (the concurrency-1 p50), while the peak line gives p50 1.3 ms at 8 and concurrency 2 has p50 1.1 ms. At concurrency 1 the mean (1.65 ms) is below the median, so the times fall into two groups (cause unknown: load balancer nodes, or CPU idle states). Possible fix: use the mean when it is below the median, or say the times fall into two groups.
 
 ## Decisions in force
 
