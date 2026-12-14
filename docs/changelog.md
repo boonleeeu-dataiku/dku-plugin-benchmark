@@ -2,10 +2,13 @@
 
 # Changelog
 
-## 0.9.1
-Fixes to the capacity summary's wording and layout, found by real SSH and Kubernetes runs (test plan phase 9).
-- Little CPU headroom: when the node already used 85% or more of its CPU at 1 concurrent request while throughput still at least doubled with more concurrency, the summary says the node's CPU does not follow the load (threads spinning while they wait, as OpenMP or MKL do) and to limit those threads, instead of saying that more capacity needs more CPU cores.
+## 0.9.2
+The capacity summary separates what the ramp found from the main run, after a real Kubernetes run (test plan phase 9).
 - The capacity summary is split into titled parts: what the ramp found about the node, the main run ("Your load"), and a bottom line. The main-run part now gives the node's measured CPU during the main run, so "the pod reaches its CPU limit" (said of the ramp's busiest steps) is no longer read as being about a main run that used far less CPU. The bottom line says whether the main run's load fits: for an open-loop rate below the peak, how much throughput is left and the rate to plan for; for a closed-loop run, its concurrency against the recommended one; or that there is no headroom when the main run itself used all the CPU it may. Verdict schema 3: new codes `MAIN_CPU` and `MAIN_HEADROOM`.
+
+## 0.9.1
+Fixes to the capacity summary's wording, found by real SSH and Kubernetes runs (test plan phase 9).
+- Little CPU headroom: when the node already used 85% or more of its CPU at 1 concurrent request while throughput still at least doubled with more concurrency, the summary says the node's CPU does not follow the load (threads spinning while they wait, as OpenMP or MKL do) and to limit those threads, instead of saying that more capacity needs more CPU cores.
 - One request on its own: when its response times fall into two groups (the mean below 90% of the median), the summary gives the mean and says so, instead of calling the median typical.
 
 ## 0.9.0
