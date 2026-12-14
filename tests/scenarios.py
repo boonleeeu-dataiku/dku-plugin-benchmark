@@ -42,5 +42,7 @@ SCENARIOS = {
                                 {"num_requests": 20, "ramp_max_concurrency": 4}, ("none",)),
     # phase 9 real runs: CPU near full with one request at a time (F26); response times in two groups (F27)
     "cpu-busy-at-one": ({"cpu_at": {1: 95.0, 2: 97.0, 4: 99.0, 8: 99.0, 16: 99.0, 32: 99.0}}, {}, MEASURED),
+    # each failed connection's error names its own local port (phase 9 SSH vegeta run, F28)
+    "connections-reset": ({"failing": share(0.3), "error": "reset"}, {}, ALL),
     "two-latency-groups-at-one": ({"fast_at": {1: (0.4, 0.3)}}, {}, ALL),
 }

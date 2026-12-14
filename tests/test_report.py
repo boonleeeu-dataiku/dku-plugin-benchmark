@@ -674,3 +674,14 @@ def test_a_main_run_line_under_its_title_does_not_repeat_the_title():
     alone = br.capacity_lines(cap, None, {"repeat": ctx["repeat"]},
                               [f for f in found.values() if f["code"] == "OPEN_LOOP_RATE"])
     assert alone[0].plain.startswith("Open-loop test at 2000 requests/s, 3 runs of 60 s:")
+
+
+def test_a_summary_line_names_a_few_error_kinds_and_counts_the_rest():
+    """F28: the summary line named every error kind; with one per connection it ran to 1.7 MB."""
+    errs = {"HTTP 503": 37177, "dial: bind: address already in use": 3646, "EOF": 3129, "timeout": 843,
+            "http: server closed idle connection": 109, "read: connection reset by peer": 60}
+    text = br.render_text(br._m("TEXT.error_kinds", kinds=br._kind_list(errs)))
+    assert text == (" (HTTP 503 x37177, dial: bind: address already in use x3646, EOF x3129, timeout x843, "
+                    "2 other kinds x169)")
+    assert br.render_text(br._m("TEXT.error_kinds", kinds=br._kind_list({"HTTP 503": 2, "EOF": 1}))) == (
+        " (HTTP 503 x2, EOF x1)")

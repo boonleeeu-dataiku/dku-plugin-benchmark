@@ -119,8 +119,11 @@ def test_parameter_reference_states_the_real_defaults(label, phrases):
 
 
 def test_changelog_starts_with_the_plugin_version():
-    newest = re.search(r"^## (\S+)", _read("docs", "changelog.md"), flags=re.M).group(1)
-    assert newest == json.loads(_read("plugin.json"))["version"]
+    """The newest heading is the plugin's version, or a next one marked "(not released yet)" above it."""
+    headings = re.findall(r"^## (\S+)(.*)$", _read("docs", "changelog.md"), flags=re.M)
+    if headings[0][1].strip() == "(not released yet)":
+        headings = headings[1:]
+    assert headings[0][0] == json.loads(_read("plugin.json"))["version"]
 
 
 MARKDOWN = ["README.md", "tests/TEST_PLAN.md"] + sorted(

@@ -54,7 +54,8 @@ class Server(object):
     rps_at, cpu_at     {concurrency: value} overrides, for collapses, stalls and noisy curves
     failures           callable(load number, requests) -> how many of them fail
     failing            callable(concurrency, requests) -> how many of them fail
-    error, error_body  what a failed request gets back: an HTTP status, or "timeout"
+    error, error_body  what a failed request gets back: an HTTP status, "timeout", or "reset": the connection is
+                       reset, and the error names its own local port (phase 9 SSH vegeta run, F28)
     tail               (share of requests, extra ms): requests that lose that long before being served
     straggler_s        a timed run's last response arrives this long after the deadline
     nodes              one CPU factor per host or pod (1.0 = does the full load)
@@ -186,16 +187,18 @@ class World(object):
         self._cpu_time += wall * server.generator_cpu
         return records, wall
 
-    def _error_label(self):
+    def _error_label(self, i=0):
+        if self.server.error == "reset":   # stands for any error named differently each time, to show the cap (F28)
+            return "ClientOSError on port %d" % (32768 + i)
         return "timeout" if self.server.error == "timeout" else "HTTP %d" % self.server.error
 
     # -- Python generator --------------------------------------------------
     async def python_run(self, url, body, n, concurrency, api_key, timeout_s, keep_alive, duration_s=None,
                          verify_ssl=True, abort=None, min_duration_s=None):
         records, wall = self.send(concurrency=concurrency, requests=n, seconds=duration_s, min_seconds=min_duration_s)
-        body = None if self.server.error == "timeout" else self.server.error_body
-        out = [{"latency_ms": ms, "ok": ok, "error": None if ok else self._error_label(),
-                "body": None if ok else body, "end": 0.0} for ms, ok in records]
+        body = None if self.server.error in ("timeout", "reset") else self.server.error_body
+        out = [{"latency_ms": ms, "ok": ok, "error": None if ok else self._error_label(i),
+                "body": None if ok else body, "end": 0.0} for i, (ms, ok) in enumerate(records)]
         load = self.loads[-1]
         # like the real generator: a timed run's throughput counts what finished inside the window
         window = (load.total if wall <= duration_s else 0, duration_s) if duration_s else None
@@ -235,6 +238,9 @@ class World(object):
                 code, error = 200, ""
             elif self.server.error == "timeout":
                 code, error = 0, "timeout"
+            elif self.server.error == "reset":   # as Go names it: each connection by its own local port (F28)
+                code, error = 0, ('Post "http://127.0.0.1:9/predict": read tcp 10.0.0.1:%d->10.0.0.2:13000: read: '
+                                  'connection reset by peer' % (32768 + i % 28000))
             else:
                 code, error = self.server.error, "%d error" % self.server.error
             line = {"code": code, "error": error, "latency": int(ms * 1e6), "timestamp": stamp}

@@ -368,3 +368,43 @@ def test_min_duration_keeps_sending_until_both_count_and_time_are_met(monkeypatc
     assert time.perf_counter() - t0 >= min_s
     assert (out["total"] > n) if extended else (out["total"] == n)
     assert out["rps"] > 100
+
+
+def _vegeta_line(seq, error, code=0):
+    return json.dumps({"attack": "", "seq": seq, "code": code, "timestamp": "2026-01-01T00:00:%02d.000000000Z" % (seq % 60),
+                       "latency": 1000000, "error": error})
+
+
+def test_vegeta_connection_errors_are_one_kind_whatever_the_port():
+    """F28: Go names each connection by its addresses, so every connection's error was a kind of its own (17,000
+    rows in one report). The label keeps what went wrong, not which connection."""
+    url = 'Post "http://10.0.0.2:13000/public/api/v1/s/e/predict": '
+    lines = [_vegeta_line(i, url + "read tcp 10.0.0.1:%d->10.0.0.2:13000: read: connection reset by peer" % (40000 + i))
+             for i in range(50)]
+    lines += [_vegeta_line(50 + i, url + "dial tcp 0.0.0.0:0->10.0.0.2:13000: bind: address already in use")
+              for i in range(3)]
+    lines += [_vegeta_line(60, url + "dial tcp 10.0.0.2:13000: connect: connection refused"),
+              _vegeta_line(61, url + "dial tcp: lookup api-node on 127.0.0.53:53: no such host"),
+              _vegeta_line(62, url + "context deadline exceeded (Client.Timeout exceeded while awaiting headers)")]
+    records, _ = lg.parse_vegeta_json("\n".join(lines))
+    s = lg.summarize(records, 1.0, "open", target_rate=10, generator="vegeta")
+    assert s["errors"] == {"read: connection reset by peer": 50, "dial: bind: address already in use": 3,
+                           "dial: connect: connection refused": 1,
+                           "dial tcp: lookup api-node on 127.0.0.53:53: no such host": 1,
+                           "context deadline exceeded (Client.Timeout exceeded while awaiting headers)": 1}
+
+
+def test_a_long_error_is_cut_between_words():
+    label = lg.vegeta_error_label("x " * 80)
+    assert label.endswith("...") and len(label) <= lg.ERROR_LABEL_LIMIT + 3 and " ..." not in label
+
+
+def test_summarize_keeps_the_most_frequent_error_kinds():
+    """F28: whatever the labels, a result holds a bounded number of error kinds; the rest are counted together."""
+    records = [{"latency_ms": 1.0, "ok": False, "error": "kind %d" % i, "body": None}
+               for i in range(30) for _ in range(i + 1)]
+    s = lg.summarize(records, 1.0, "closed", concurrency=1)
+    assert len(s["errors"]) == lg.ERROR_KINDS_KEPT + 1
+    assert s["errors"]["kind 29"] == 30
+    assert s["errors"]["20 other kinds of error"] == sum(range(1, 21))
+    assert sum(s["errors"].values()) == s["failed"]

@@ -28,6 +28,8 @@ LOOP_PROBE_INTERVAL_S = 0.005
 # --------------------------------------------------------------------------
 
 ERROR_BODY_LIMIT = 500
+ERROR_LABEL_LIMIT = 100   # characters of an error's name
+ERROR_KINDS_KEPT = 10     # a result keeps this many kinds of error, the most frequent; the rest are counted together
 
 
 def percentile(sorted_values, p):
@@ -67,6 +69,8 @@ def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generat
             errors[r["error"]] = errors.get(r["error"], 0) + 1
             if r.get("body") and r["error"] not in error_samples:
                 error_samples[r["error"]] = r["body"]
+    errors = _keep_frequent(errors)
+    error_samples = {k: v for k, v in error_samples.items() if k in errors}
     lat = sorted(r["latency_ms"] for r in ok)
     out = {
         "generator": generator,
@@ -86,6 +90,18 @@ def summarize(records, wall_s, mode, concurrency=None, target_rate=None, generat
         "sorted_latencies_ms": lat,
     }
     out.update(gen_load or {"generator_cpu_pct": None, "loop_lag_p99_ms": None, "generator_bound": False})
+    return out
+
+
+def _keep_frequent(errors, keep=ERROR_KINDS_KEPT):
+    """{label: count} -> the `keep` most frequent labels, and the others counted together under one label (F28: an
+    error named after its connection made one kind per connection, and a report of tens of thousands of lines)."""
+    if len(errors) <= keep + 1:
+        return errors
+    ranked = sorted(errors.items(), key=lambda kv: (-kv[1], str(kv[0])))
+    rest = ranked[keep:]
+    out = dict(ranked[:keep])
+    out["%d other kinds of error" % len(rest)] = sum(v for _, v in rest)
     return out
 
 
@@ -303,6 +319,25 @@ def _parse_ts(ts):
 
 
 _GO_URL_PREFIX = re.compile(r'^[A-Za-z]+ "[^"]*": ')   # Go's url.Error: method, quoted URL
+# Go's net.OpError: operation, network, [local address->]remote address, then the error, often 'syscall: reason'
+_GO_NET_OP = re.compile(r'^(\w+) (?:tcp|udp|ip)[46]? (?:\S+->)?\S+:\d+: (?:(\w+): )?')
+
+
+def vegeta_error_label(err):
+    """vegeta's error text -> a short name that is the same for every request that failed the same way.
+
+    Go starts it with 'Post "<URL>": ' (F15) and names the connection by its addresses, the local port different for
+    each one: 'read tcp 10.0.0.1:40123->10.0.0.2:13000: read: connection reset by peer' becomes
+    'read: connection reset by peer' (F28). Cut between words to ERROR_LABEL_LIMIT characters."""
+    label = _GO_URL_PREFIX.sub("", err, count=1) or err or "error"
+    m = _GO_NET_OP.match(label)
+    if m:
+        op, call = m.group(1), m.group(2)
+        label = "%s: %s%s" % (op, "%s: " % call if call and call != op else "", label[m.end():])
+    if len(label) > ERROR_LABEL_LIMIT:
+        cut = label[:ERROR_LABEL_LIMIT]
+        label = (cut.rsplit(" ", 1)[0] if " " in cut else cut).rstrip(" ,:;(") + "..."
+    return label
 
 
 def parse_vegeta_json(text):
@@ -321,8 +356,7 @@ def parse_vegeta_json(text):
         elif code >= 300:
             label = "HTTP %d" % code
         else:
-            # Go's HTTP client starts the error with 'Post "<URL>": ', which would fill the label (F15)
-            label = (_GO_URL_PREFIX.sub("", err, count=1) or err or "error")[:60]
+            label = vegeta_error_label(err)
         body = None
         if not ok and r.get("body"):
             try:

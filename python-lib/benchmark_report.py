@@ -59,9 +59,19 @@ def _kinds(errs):
     return _m("TEXT.error_kinds", kinds=_kind_list(errs))
 
 
+KINDS_NAMED = 4   # a summary line names this many kinds of error, the most frequent, and counts the rest (F28)
+
+
 def _kind_list(errs):
-    """{'HTTP 500': 3, 'timeout': 1} -> 'HTTP 500 x3, timeout x1', most frequent first."""
-    return _Data(", ".join("%s x%s" % kv for kv in sorted(errs.items(), key=lambda kv: -kv[1])))
+    """{'HTTP 500': 3, 'timeout': 1} -> 'HTTP 500 x3, timeout x1', most frequent first; past KINDS_NAMED kinds, the
+    rest as '2 other kinds x5'."""
+    ranked = sorted(errs.items(), key=lambda kv: -kv[1])
+    named = ranked if len(ranked) <= KINDS_NAMED + 1 else ranked[:KINDS_NAMED]
+    text = _Data(", ".join("%s x%s" % kv for kv in named))
+    if len(named) == len(ranked):
+        return text
+    rest = ranked[len(named):]
+    return _m("TEXT.other_kinds", named=text, n=len(rest), count=sum(v for _, v in rest))
 
 
 def _concurrent(n, trim=True):
@@ -118,6 +128,7 @@ MESSAGES = {
     "OPEN_LOOP_RATE.end.rejected_below_closed_loop_peak": ", although it is below the closed-loop peak. Plan real traffic "
                                                           "below this rate.",
     "TEXT.error_kinds": " ({kinds})",
+    "TEXT.other_kinds": "{named}, {n} other kinds x{count}",
     "OPEN_LOOP_RATE.repeat_head": "**Open-loop test at {rate} requests/s, {n} runs of {run_s} s:** ",
     "OPEN_LOOP_RATE.repeats_ok": "all {n} runs had no failures. Worst p95 {p95}, worst p99 {p99}. This rate looks "
                                  "sustainable.",

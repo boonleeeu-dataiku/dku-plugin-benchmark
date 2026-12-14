@@ -71,6 +71,9 @@ REPORTS = {
     "single-run-python-kubernetes": (config("python", "kubernetes", False), Server()),
     "repeats-vegeta-kubernetes": (config("vegeta", "kubernetes", repeat_runs=3), Server()),
     "open-loop-above-capacity-vegeta-ssh": (config("vegeta", "ssh", loop_type="open", target_rate=130), Server()),
+    # far above capacity, the connections are reset, each error naming its own port (phase 9 SSH vegeta run, F28)
+    "open-loop-connections-reset-vegeta-ssh": (config("vegeta", "ssh", loop_type="open", target_rate=130, repeat_runs=3),
+                                               Server(error="reset")),
     "latency-target-exceeded": (config(latency_target_ms=60), Server()),
     "collapse-python-ssh": _scenario("collapses-past-the-peak", mode="ssh"),
     "still-climbing": _scenario("still-climbing-at-the-maximum"),

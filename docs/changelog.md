@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 0.9.3 (not released yet)
+A report whose requests failed with connection errors stays readable, after a real SSH vegeta run (test plan phase 9).
+- vegeta's connection errors are named without the connection's addresses (`read: connection reset by peer`), so the failures of thousands of connections count as one kind of error instead of one kind each. That run's report had 17,758 error rows and a summary line of 1.7 MB.
+- With every generator, a result keeps the 10 most frequent kinds of error and counts the others together ("12 other kinds of error"), and a summary line names the 4 most frequent and counts the rest ("2 other kinds x169"). Long error names are cut between words.
+
 ## 0.9.2
 The capacity summary separates what the ramp found from the main run, after a real Kubernetes run (test plan phase 9).
 - The capacity summary is split into titled parts: what the ramp found about the node, the main run ("Your load"), and a bottom line. The main-run part now gives the node's measured CPU during the main run, so "the pod reaches its CPU limit" (said of the ramp's busiest steps) is no longer read as being about a main run that used far less CPU. The bottom line says whether the main run's load fits: for an open-loop rate below the peak, how much throughput is left and the rate to plan for; for a closed-loop run, its concurrency against the recommended one; or that there is no headroom when the main run itself used all the CPU it may. Verdict schema 3: new codes `MAIN_CPU` and `MAIN_HEADROOM`.

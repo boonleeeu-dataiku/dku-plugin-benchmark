@@ -6,7 +6,7 @@ Status on 2026-12-14: **phases 1 to 8 done; plugin 0.9.0 released (tag `v0.9.0`)
 
 **State.** 0.9.0 has the verdict refactor (phase 4), the phase 7 and 8 fixes and the `BENCHMARK CAPTURE` log line. Faults F1 to F25 are all fixed; no known fault is left (`KNOWN_FAULTS` in `tests/report_rules.py` and `tests/test_known_faults.py` are empty). Last checks, on `551393d` and `eb76d47`: suite 693 passed, 31 skipped; 20,000 generated draws, 0 problems; metamorphic relations at 300 draws, 6 passed. Before the release, `tests.yml` passed on Python 3.9, 3.10 and 3.11, and Layer C passed in both modes, on `18263d3`.
 
-**Next: release 0.9.2** with the F26 and F27 fixes and the split capacity summary (tag and bundle on request), then the phase 6 follow-ups: calibration of the simulator's metrics-server timings (now with real spacing figures from phase 9), the whole macro under Layer C, fixtures. The real runs found no mismatch in how the plugin times or attributes readings.
+**Next: release 0.9.2** with the F26 and F27 fixes and the split capacity summary (tag and bundle on request), then F28 (found by a 0.9.2 SSH vegeta run, fixed for 0.9.3, not released), then the phase 6 follow-ups: calibration of the simulator's metrics-server timings (now with real spacing figures from phase 9), the whole macro under Layer C, fixtures. The real runs found no mismatch in how the plugin times or attributes readings.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
@@ -63,6 +63,12 @@ F26 and F27 were found by the phase 9 real runs ([Phase 9 runs](#phase-9-runs)) 
 |---|---|---|---|
 | F26 | The node near 100% CPU at concurrency 1 while throughput still grew (SSH run: 94% at 1, peak at 8); the summary said only that more capacity needs more cores | `LOW_HEADROOM` variant `busy_at_one` (`BUSY_AT_ONE_GROWTH`): says CPU does not follow the load and to limit spinning threads | rule `cpu-at-one`; scenario `cpu-busy-at-one`; snapshot |
 | F27 | Response times at concurrency 1 in two groups (Kubernetes run: mean 1.65 ms, median 2.11 ms); the summary called the median typical | `IDLE_LATENCY` variant `two_groups` (`TWO_GROUPS_RATIO`): gives the mean and says the times fall into two groups | rule `idle-latency`; scenario `two-latency-groups-at-one`; snapshot |
+
+F28 was found by the phase 9 SSH vegeta run of 0.9.2 and is fixed for 0.9.3:
+
+| Fault | What was wrong | Fix | Guarded by |
+|---|---|---|---|
+| F28 | vegeta's connection errors name the connection (`read tcp 10.x:57955->10.y:13000: read: connection reset by peer`), so each connection was a kind of error of its own: 17,758 error rows, a 1.7 MB summary line and a 3 MB report no one could read | `vegeta_error_label` drops the addresses (`read: connection reset by peer`) and cuts long names between words; `summarize` keeps the 10 most frequent kinds and counts the rest together (all generators); a summary line names 4 kinds and counts the rest (`KINDS_NAMED`) | rule `length` (report text, error kinds in the verdict and capture); scenario `connections-reset` with every generator; snapshot `open-loop-connections-reset-vegeta-ssh`; unit tests |
 
 **A new fault** gets the next number (F28), a row in this section, and a strict expected failure (`xfail(strict=True)`) in `tests/test_known_faults.py`, plus an entry in `KNOWN_FAULTS` in `tests/report_rules.py` listing its rule and codes, so CI stays green and the fix cannot go unnoticed.
 
@@ -177,6 +183,12 @@ Captures are kept in `tests/captures/`, one JSON file per run, exactly as the ma
 - **Repeats.** The 3 runs were close (2751 to 2763 req/s, p95 61 to 72 ms), so `REPEATS_SPREAD` gave its `ok` variant; the advice for a wide spread was not exercised.
 - **Metrics-server noise at low load.** At a steady concurrency 1, single readings ranged from 18% to 41%. With 60 s steps only 2 or 3 readings fall inside a step; the `RAMP_CPU_LAG` advice (90 s steps) is right.
 - **F27 (fixed): the idle-latency sentence.** `IDLE_LATENCY` says one request alone "typically (median) takes about 2.1 ms" (the concurrency-1 p50), while the peak line gives p50 1.3 ms at 8 and concurrency 2 has p50 1.1 ms. At concurrency 1 the mean (1.65 ms) is below the median, so the times fall into two groups (cause unknown: load balancer nodes, or CPU idle states). Possible fix: use the mean when it is below the median, or say the times fall into two groups.
+
+**SSH, vegeta, 0.9.2, 2026-12-14** (no capture: the log handed over held only the last 79 lines, the tail of the HTML result, without the `BENCHMARK` lines). The same 2-core node as the SSH python run; ramp of 5 s steps (1 to 32, stopped at a confirmed knee), then 3 open-loop runs of 30 s at 2000 req/s with 5 s pauses, keep-alive. Peak 545 req/s at concurrency 8, collapse to 110 at 16, 258 at 32; 93% CPU at concurrency 1 (F26's node).
+
+- **F28 (fixed): the report could not be read.** The main run sent 3.7 times the peak, so most requests failed (71.5% to 74.5%): 503 "Request queue is full", plus connection errors from vegeta. Go names a connection error by its two addresses, the local port different for each connection, so each connection became an error kind: the Errors block had 17,758 rows and the "Your load" line listed every one (1.7 MB). The report was 3 MB, and the macro log's lines so long that the log as copied lost its `BENCHMARK` lines.
+- **The environment, not the plugin: the rate.** 2000 req/s on a node that peaks at 545 cannot succeed; the report says so (`OPEN_LOOP_ABOVE_PEAK`, "not sustainable"). The load generator ran out of local ports (`bind: address already in use`, 3646 requests): in an open loop vegeta opens a new connection for each request while the earlier ones wait up to the 60 s timeout. That is the overload seen from the generator, not a fault in how the plugin drives vegeta.
+- **Not fixed, to look at:** the main-run table's Requests/s (1238) counts the requests that finished inside the 30 s, mostly quick 503s; the node served about 509 req/s. "How to read this report" says the column is the rate sent (2000), which it is not here.
 
 ## Decisions in force
 

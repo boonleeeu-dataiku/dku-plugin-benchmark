@@ -17,6 +17,8 @@ from simulator import node_cpu
 CPU_MARGIN = 3.0   # percentage points
 ONE_REQUEST_BUSY_CPU = 85.0   # node CPU at concurrency 1 that says CPU is not following load (F26)
 TWO_GROUPS = 0.9   # a mean below this share of the median: response times in two groups (F27)
+MAX_TEXT = 20000   # characters of a report's text: about three times the longest; F28's report had 2.8 million
+MAX_KINDS = 20     # kinds of error in any count the log's verdict or capture keeps
 
 # What currently fails because of a fault in the plugin (see TEST_PLAN.md). The scenario tests ignore these;
 # test_known_faults.py expects each one to fail, so a fix is noticed. Remove an entry when its fault is fixed.
@@ -151,6 +153,16 @@ class Problem(str):
 
 
 # ---------------------------------------------------------------------------
+def _most_error_kinds(value):
+    """The most keys of any 'errors' dict inside a JSON value."""
+    if isinstance(value, dict):
+        own = len(value["errors"]) if isinstance(value.get("errors"), dict) else 0
+        return max([own] + [_most_error_kinds(v) for v in value.values()])
+    if isinstance(value, list):
+        return max([_most_error_kinds(v) for v in value], default=0)
+    return 0
+
+
 def html_rules(run, rep):
     out = ["html: " + b for b in rep.broken]
     for count in re.findall(r"(?<![\d.,] )(?<![\d.,])\b(\d*1) concurrent request\b", rep.text):
@@ -168,6 +180,13 @@ def html_rules(run, rep):
                    % ("failed-capacity" if unusable(run) else "dead-repeat" if dead else "text"))
     if "<script" in run.html:
         out.append("html: text from the server is not escaped")
+    if len(rep.text) > MAX_TEXT:   # one error kind per connection made a report no one can read (F28)
+        out.append("length: the report's text runs to %d characters" % len(rep.text))
+    for tag in ("BENCHMARK VERDICT ", "BENCHMARK CAPTURE "):
+        line = next((l for l in run.log.splitlines() if tag in l), None)
+        most = _most_error_kinds(json.loads(line.split(tag, 1)[1])) if line else 0
+        if most > MAX_KINDS:
+            out.append("length: the log's %s line counts %d kinds of error" % (tag.split()[1].lower(), most))
     if any(l.failed for l in run.world.loads) and re.search(r"(?<![\d.])0\.0%", rep.body):
         out.append("rate-zero: failed requests shown as 0.0%")
     return out
