@@ -22,6 +22,8 @@ The ramp's findings:
 - **CPU limit and throttling (Kubernetes)**: said when some ramp step reached the pod's CPU limit. A pod at its CPU limit is paused for the rest of each 100 ms period once its quota is used, so expect a group of slow requests at p90 and above. Check `nr_throttled` and `throttled_usec` in `/sys/fs/cgroup/cpu.stat` inside the pod, and raise the limit, add pods, or keep the load below the peak. The main-run part says whether the load you asked for reached the limit too.
 - **No reliable node CPU figure (Kubernetes)**: the ramp steps were too short for a reading taken wholly inside the step.
 - **Repeated main runs (vegeta)**: how many repeats had failures and, in open loop, whether the rate looks sustainable.
+- **Served/s (open-loop main run)**: the successful responses per second during the run, in the main-run and per-run tables and in the summary line. Failed requests are left out: above the node's capacity most answers are quick rejections. The rate sent is in the main run's title.
+- **Error kinds**: a summary line names the 4 most frequent kinds of error and counts the rest; the Errors block lists the 10 most frequent and counts the rest together.
 - **Warnings**: failed requests, a generator-bound result, a main run above the safe ceiling.
 
 **Run summary** (top box, ramp off): one measurement at the configured load, with throughput, latency, failures, the latency-target verdict if set, and with SSH or Kubernetes a warning when the node was saturated. It gives no peak, recommended concurrency or safe ceiling.

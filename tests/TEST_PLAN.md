@@ -1,12 +1,12 @@
 # Test plan
 
-Status on 2026-12-14: **phases 1 to 8 done; plugin 0.9.0 released (tag `v0.9.0`). Phase 6 (Layer C) has open follow-ups. Phase 9 runs done for 0.9.0 (SSH and Kubernetes, [Phase 9 runs](#phase-9-runs)); F26 and F27, found by them, are fixed in 0.9.1; 0.9.2 splits the capacity summary into the ramp, the main run and a bottom line (neither yet tagged or built).** The full record of phases 1 to 8 (faults table, refactor corpus, spike and calibration figures, every decision) is archived in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
+Status on 2026-12-14: **phases 1 to 8 done; plugin 0.9.0 released (tag `v0.9.0`). Phase 6 (Layer C) has open follow-ups. Phase 9 runs done for 0.9.0 (SSH and Kubernetes, [Phase 9 runs](#phase-9-runs)); F26 and F27, found by them, are fixed in 0.9.1; 0.9.2 splits the capacity summary into the ramp, the main run and a bottom line; 0.9.3 fixes F28 and F29, found by a 0.9.2 SSH vegeta run (bundle built, not tagged).** The full record of phases 1 to 8 (faults table, refactor corpus, spike and calibration figures, every decision) is archived in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
 
 ## Pick up here
 
 **State.** 0.9.0 has the verdict refactor (phase 4), the phase 7 and 8 fixes and the `BENCHMARK CAPTURE` log line. Faults F1 to F25 are all fixed; no known fault is left (`KNOWN_FAULTS` in `tests/report_rules.py` and `tests/test_known_faults.py` are empty). Last checks, on `551393d` and `eb76d47`: suite 693 passed, 31 skipped; 20,000 generated draws, 0 problems; metamorphic relations at 300 draws, 6 passed. Before the release, `tests.yml` passed on Python 3.9, 3.10 and 3.11, and Layer C passed in both modes, on `18263d3`.
 
-**Next: release 0.9.2** with the F26 and F27 fixes and the split capacity summary (tag and bundle on request), then F28 and F29 (found by a 0.9.2 SSH vegeta run, fixed for 0.9.3, not released), then the phase 6 follow-ups: calibration of the simulator's metrics-server timings (now with real spacing figures from phase 9), the whole macro under Layer C, fixtures. The real runs found no mismatch in how the plugin times or attributes readings.
+**Next: tag 0.9.3** (bundle built; it includes the F26 and F27 fixes, the split capacity summary, and the F28 and F29 fixes), then the phase 6 follow-ups: calibration of the simulator's metrics-server timings (now with real spacing figures from phase 9), the whole macro under Layer C, fixtures. The real runs found no mismatch in how the plugin times or attributes readings.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
@@ -64,7 +64,7 @@ F26 and F27 were found by the phase 9 real runs ([Phase 9 runs](#phase-9-runs)) 
 | F26 | The node near 100% CPU at concurrency 1 while throughput still grew (SSH run: 94% at 1, peak at 8); the summary said only that more capacity needs more cores | `LOW_HEADROOM` variant `busy_at_one` (`BUSY_AT_ONE_GROWTH`): says CPU does not follow the load and to limit spinning threads | rule `cpu-at-one`; scenario `cpu-busy-at-one`; snapshot |
 | F27 | Response times at concurrency 1 in two groups (Kubernetes run: mean 1.65 ms, median 2.11 ms); the summary called the median typical | `IDLE_LATENCY` variant `two_groups` (`TWO_GROUPS_RATIO`): gives the mean and says the times fall into two groups | rule `idle-latency`; scenario `two-latency-groups-at-one`; snapshot |
 
-F28 and F29 were found by the phase 9 SSH vegeta run of 0.9.2 and are fixed for 0.9.3:
+F28 and F29 were found by the phase 9 SSH vegeta run of 0.9.2 and fixed in 0.9.3:
 
 | Fault | What was wrong | Fix | Guarded by |
 |---|---|---|---|

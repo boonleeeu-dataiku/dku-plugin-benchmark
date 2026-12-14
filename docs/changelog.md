@@ -2,7 +2,7 @@
 
 # Changelog
 
-## 0.9.3 (not released yet)
+## 0.9.3
 A report whose requests failed stays readable and says what the node served, after a real SSH vegeta run (test plan phase 9).
 - vegeta's connection errors are named without the connection's addresses (`read: connection reset by peer`), so the failures of thousands of connections count as one kind of error instead of one kind each. That run's report had 17,758 error rows and a summary line of 1.7 MB.
 - With every generator, a result keeps the 10 most frequent kinds of error and counts the others together ("12 other kinds of error"), and a summary line names the 4 most frequent and counts the rest ("2 other kinds x169"). Long error names are cut between words.
