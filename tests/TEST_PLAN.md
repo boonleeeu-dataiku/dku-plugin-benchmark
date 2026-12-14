@@ -1,12 +1,12 @@
 # Test plan
 
-Status on 2026-12-13: **phases 1 to 8 done; plugin 0.9.0 released (tag `v0.9.0`). Phase 6 (Layer C) has open follow-ups. Phase 9 not started.** The full record of phases 1 to 8 (faults table, refactor corpus, spike and calibration figures, every decision) is archived in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
+Status on 2026-12-14: **phases 1 to 8 done; plugin 0.9.0 released (tag `v0.9.0`). Phase 6 (Layer C) has open follow-ups. Phase 9 in progress: the SSH run is done ([Phase 9 runs](#phase-9-runs)); the Kubernetes run is not.** The full record of phases 1 to 8 (faults table, refactor corpus, spike and calibration figures, every decision) is archived in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
 
 ## Pick up here
 
 **State.** 0.9.0 has the verdict refactor (phase 4), the phase 7 and 8 fixes and the `BENCHMARK CAPTURE` log line. Faults F1 to F25 are all fixed; no known fault is left (`KNOWN_FAULTS` in `tests/report_rules.py` and `tests/test_known_faults.py` are empty). Last checks, on `551393d` and `eb76d47`: suite 693 passed, 31 skipped; 20,000 generated draws, 0 problems; metamorphic relations at 300 draws, 6 passed. Before the release, `tests.yml` passed on Python 3.9, 3.10 and 3.11, and Layer C passed in both modes, on `18263d3`.
 
-**Next: phase 9**: one real SSH and one real Kubernetes run with 0.9.0, each compared with the simulator through its `BENCHMARK CAPTURE` line (remove host names, IPs, pod names and keys before committing a capture). Check there the SSH reading span of 1.2 s and the run-length advice with repeats (phase 8 review answers). Phase 6 follow-ups (calibration of the simulator's metrics-server timings, the whole macro under Layer C, fixtures) are separate.
+**Next: phase 9, the Kubernetes run**: one real Kubernetes run with 0.9.0, compared with the simulator through its `BENCHMARK CAPTURE` line (remove host names, IPs, pod names and keys before committing a capture). Use vegeta with repeats above 1, to check the run-length advice with repeats (phase 8 review answer; repeats apply to vegeta only, so the SSH python run could not check it). The SSH run is done and the SSH reading span of 1.2 s is confirmed ([Phase 9 runs](#phase-9-runs)). Phase 6 follow-ups (calibration of the simulator's metrics-server timings, the whole macro under Layer C, fixtures) are separate.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
@@ -41,6 +41,7 @@ Layer B is the whole macro run against a simulated node (`tests/simulator.py`, `
 | The verdict, its renderers and each threshold from both sides | `tests/test_verdict.py`, `tests/test_rendering.py`, `tests/test_verdict_thresholds.py` |
 | Generated scenarios and metamorphic relations | `tests/generated.py`, `tests/test_generated.py`, `tests/test_metamorphic.py` |
 | Refactor corpus script (phase 4; no longer run) | `tests/refactor_corpus.py` |
+| Real-run captures (phase 9) | `tests/captures/` |
 | Form and docs checks (form names, defaults, thresholds, links and anchors, changelog version) | `tests/test_form_docs.py` |
 | CI | `.github/workflows/tests.yml`: the whole suite on Python 3.9, on push to `main` and pull requests; the only automatic check. Other Python versions by hand (Run workflow, input `python`). Layer C by hand: `.github/workflows/layer-c.yml` |
 | Layer C: test server, container, `kind` manifests, checks | `tests/layer_c/` (`layerc.py` lists the `LAYER_C_*` settings; without them every test there skips) |
@@ -98,7 +99,7 @@ Each has a rule that fails on the code before its fix and passes after; 0.7.45 i
 | 6 | Layer C: real generators and collectors against a test server, SSH container and `kind` | Built; follow-ups open (see [Layer C](#layer-c)) |
 | 7 | Fixes to what the report concludes (F1, F2, F3, F7, F11, F12, F16, F19, F22, F23) | Released as 0.8.0 |
 | 8 | Fixes to the rest (F4 to F6, F8 to F10, F13 to F15, F17, F18, F20, F21, F24, F25); capture block in the macro log | Released as 0.9.0 |
-| 9 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | Not started. Done when a mismatch has been traced to the simulator, Layer C or the plugin, and fixed there |
+| 9 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | In progress: SSH done for 0.9.0, Kubernetes not run. Done when a mismatch has been traced to the simulator, Layer C or the plugin, and fixed there |
 
 **Why this order.** Hand-written scenarios only find faults someone thought of, and the real generators and collectors never run in CI. So the checks that find faults without a real API node (phases 5 and 6) came before the fixes, and real runs (phase 9) only calibrate. The capture block is what makes phase 9 possible: the macro writes step results, CPU readings and the verdict to its log as one JSON line. Remove host names, IPs, pod names and keys before committing a capture: the repository is on GitHub.
 
@@ -148,6 +149,17 @@ Each has a rule that fails on the code before its fix and passes after; 0.7.45 i
 - **Fixtures:** real ab and vegeta output saved in the repository, with a test that the simulator's fakes match their shape (today only kept as an artifact).
 - The slow-last-response and stalled-step server behaviours in a ramp.
 
+### Phase 9 runs
+
+Captures are kept in `tests/captures/`, one JSON file per run, exactly as the macro logged them (already scrubbed by the plugin: `node-1`, no URLs or addresses). No test reads them yet.
+
+**SSH, python, 0.9.0, 2026-12-14** ([capture](captures/phase9-ssh-python-2026-12-14.json)). A 2-core API node; ramp of 5 s steps (1 to 32) and a main run of 10,000 requests at concurrency 32, closed loop, keep-alive. A first run the same day, whose log was lost, gave the same shape (peak at 8, collapse at 16, partial recovery at 32) with a peak of 332 req/s against 461 here.
+
+- **SSH reading span: 1.2 s holds.** A reading is the CPU between two reads of `/proc/stat`, so its window is the gap since the previous reading: 1.02 to 1.08 s (median 1.05 s). The reading that straddles the start of the warm-up fits that window to within about 10 ms, so the reading's time has no offset to speak of. With 1.2 s no straddling reading was kept; it dropped one clean reading (concurrency 16: 3 readings kept, 4 clean), with no change to the average. Possible refinement, not a fault: use each reading's own window (previous reading to this one) instead of a fixed span.
+- **Reporting.** The step CPU figures recomputed from the readings with `step_node_cpu` equal the capture's; the verdict follows from the numbers.
+- **The node, not the plugin: CPU not proportional to load.** Idle before the run (1.9% and 1.5%), then 94% of both cores at concurrency 1 (172 req/s, 5.8 ms each: about 10.9 ms of CPU per request), and about 0.6 s of whole-host CPU after the last response (readings of 80% and 29% where about 45% and 2% were expected). Most likely model-library threads that spin while waiting for work (OpenMP in xgboost, lightgbm or MKL). The simulator has no such node. The report's "more capacity needs more CPU cores" (`LOW_HEADROOM`) can be misleading there; a candidate for F26 is a note when the node is near 100% at concurrency 1.
+- **Not checked by this run:** the run-length advice with repeats (vegeta only) and Kubernetes timings.
+
 ## Decisions in force
 
 | Question | Decision |
@@ -158,7 +170,7 @@ Each has a rule that fails on the code before its fix and passes after; 0.7.45 i
 | "Overloaded" | Needs the busiest node's measured CPU at 90% or more (`OVERLOAD_CPU_PCT`), or failed requests |
 | A ramp with one usable step | A single run with a summary line, no peak or recommendation (`MIN_USABLE_STEPS` = 2) |
 | Capture block | One JSON line in the macro log, scrubbed so it can be committed |
-| SSH reading span | Keep the 1.2 s assumption; check it in phase 9 |
+| SSH reading span | Keep the 1.2 s assumption: confirmed by the phase 9 SSH run (2026-12-14) as a safe upper bound |
 
 The archived plan lists every decision taken during phases 4 to 8, with dates.
 
