@@ -168,10 +168,10 @@ MESSAGES = {
                                 "while they wait for work (common with OpenMP or MKL in model libraries) do this, and then "
                                 "more cores may not raise capacity: limit those threads (for example `OMP_NUM_THREADS=1` "
                                 "in the API node's environment) and measure again.",
-    "POD_AT_CPU_LIMIT": "**The pod is at its CPU limit** (about {avg}% of it at {at}). Kubernetes enforces a CPU limit by "
-                        "pausing the container's threads for the rest of each 100 ms period once its quota is used "
+    "POD_AT_CPU_LIMIT": "**When pushed to its peak, the pod reaches its CPU limit** (about {avg}% of it at {at} in the "
+                        "ramp). Kubernetes enforces a CPU limit by pausing the container's threads for the rest of each 100 ms period once its quota is used "
                         "(throttling), which adds delays of up to about 100 ms to some requests: expect a group of slow "
-                        "requests at p90 and above. Raise the pod's CPU limit, or keep concurrency lower. To confirm, read "
+                        "requests at p90 and above. For more throughput, raise the pod's CPU limit or add pods; otherwise keep the load below the peak. To confirm, read "
                         "`nr_throttled` and `throttled_usec` in `/sys/fs/cgroup/cpu.stat` inside the pod during the run.",
     "NODE_NOT_LIMIT": "**The node was not the limit.** At the peak ({at}) the node used only about {avg}% of its CPU, so "
                       "the peak reflects something else: connection setup, a load balancer or the network, the load "
@@ -200,6 +200,53 @@ MESSAGES = {
     "TARGET_BEST_LEVEL.exceeded": " The target was exceeded from {at} upward.",
     "TARGET_ALL": " The target was met at every tested level, so latency did not limit the result.",
     "IDLE_LATENCY": "One request on its own typically (median) takes about {ms}.",
+    "TEXT.group_ramp": "What the node can do (ramp: {levels})",
+    "TEXT.group_main.rate": "Your load (main run: {rate} requests/s, open loop{runs})",
+    "TEXT.group_main.concurrency": "Your load (main run: {at}{runs})",
+    "TEXT.group_main.plain": "Your load (main run{runs})",
+    "TEXT.group_runs": ", {n} runs of {run_s} s",
+    "TEXT.group_verdict": "Bottom line",
+    "MAIN_CPU": "{who} CPU during the main run (measured): about **{avg}%** on average, peak {peak}%{share}.{tail}",
+    "MAIN_CPU.who.node": "API node",
+    "MAIN_CPU.who.pod": "API pod",
+    "MAIN_CPU.who.busiest_node": "Busiest API node",
+    "MAIN_CPU.who.busiest_pod": "Busiest API pod",
+    "MAIN_CPU.share": ", with the main run at about {pct}% of the ramp's peak throughput",
+    "MAIN_CPU.below_limit": " That is below the pod's CPU limit, so Kubernetes throttling is unlikely at this load.",
+    "MAIN_CPU.near_limit": " That is close to the pod's CPU limit: bursts may be throttled, adding delays to some requests.",
+    "MAIN_CPU.at_limit": " **The pod is at its CPU limit at this load too**, so Kubernetes throttles it: expect a group "
+                         "of slow requests at p90 and above. Raise the pod's CPU limit or add pods.",
+    "MAIN_CPU.no_limit": "",
+    "MAIN_HEADROOM.fits": "**{rate} requests/s fits, with about {head}% of throughput to spare** before the peak of about "
+                          "{peak} requests/s. Plan real traffic up to about {plan} requests/s ({share} of the peak) to "
+                          "keep responses fast{more}.",
+    "MAIN_HEADROOM.near_peak": "**{rate} requests/s works, but is close to the peak** of about {peak} requests/s (only "
+                               "about {head}% to spare). Above about {plan} requests/s ({share} of the peak) responses "
+                               "slow down{more}.",
+    "MAIN_HEADROOM.closed_fits": "**A load of {at} fits, with about {head}% of throughput to spare**: it gave "
+                                 "about {rps} requests/s, against a peak of about {peak} requests/s. Up to {rec} "
+                                 "(about {rec_rps} requests/s) keeps responses fast.{more}",
+    "MAIN_HEADROOM.closed_full": "**A load of {at} already takes the node to its throughput limit**: about {rps} "
+                                 "requests/s, against a peak of about {peak} requests/s. More concurrency only adds "
+                                 "waiting: for fast responses, plan on {rec} or fewer.{more}",
+    "MAIN_HEADROOM.closed_full.at_rec": "**A load of {at} is the recommended level, the most the node usefully "
+                                        "takes**: about {rps} requests/s, against a peak of about {peak} requests/s. "
+                                        "More concurrency only adds waiting.{more}",
+    "MAIN_HEADROOM.load.open": "{rate} requests/s",
+    "MAIN_HEADROOM.load.closed": "{at}, about {rps} requests/s",
+    "MAIN_HEADROOM.at_cpu_limit": "**The main run ({load}) had no failures, but already used all the CPU the {who} "
+                                  "may use**, so there is no headroom for more traffic{below}. {fix}",
+    "MAIN_HEADROOM.at_cpu_limit.below": ", although the ramp reached about {peak} requests/s",
+    "MAIN_HEADROOM.who.pod": "pod",
+    "MAIN_HEADROOM.who.node": "node",
+    "MAIN_HEADROOM.fix.pod": "Raise the pod's CPU limit or add pods before planning more than this load.",
+    "MAIN_HEADROOM.fix.node": "More traffic needs more CPU cores or a faster CPU.",
+    "MAIN_HEADROOM.more.pod": "; beyond that, more throughput needs more CPU: raise the pod's CPU limit or add pods",
+    "MAIN_HEADROOM.more.node": "; beyond that, more throughput needs more CPU cores or a faster CPU",
+    "MAIN_HEADROOM.more_closed.pod": " More throughput needs more CPU: raise the pod's CPU limit or add pods.",
+    "MAIN_HEADROOM.more_closed.node": " More throughput needs more CPU cores or a faster CPU.",
+    "MAIN_HEADROOM.more_closed.none": "",
+    "MAIN_HEADROOM.more.none": "",
     "IDLE_LATENCY.two_groups": "One request on its own takes about {mean} on average, but its response times fall into "
                                "two groups (median {median}), so no single figure is typical.",
     "MAIN_FAILURES.ab_non_2xx": "**{failed} requests in the main run failed or returned an HTTP error** ({non_2xx} "
@@ -476,8 +523,24 @@ class Line(tuple):
 
     def __new__(cls, kind, code, *msgs):
         self = tuple.__new__(cls, (kind, render_html(*msgs)))
-        self.code, self.plain = code, render_text(*msgs)
+        self.code, self.plain, self.msgs = code, render_text(*msgs), msgs
         return self
+
+    def without_head(self):
+        """The same line without its first sentence part (its bold opener), the rest starting with a capital: for a
+        line whose opener repeats the title it is shown under."""
+        line = Line(self[0], self.code, *self.msgs[1:])
+        out = tuple.__new__(Line, (self[0], _LEADING_LOWER.sub(_upper, line[1], count=1)))
+        out.code, out.msgs = self.code, line.msgs
+        out.plain = line.plain[:1].upper() + line.plain[1:]
+        return out
+
+
+_LEADING_LOWER = re.compile(r"^((?:<[^>]+>)*)([a-z])")
+
+
+def _upper(match):
+    return match.group(1) + match.group(2).upper()
 
 
 def _attr(code):
@@ -502,7 +565,9 @@ _KIND_COLORS = {"ok": GREEN, "warn": VERMILLION, "info": GREY}
 
 def _summary_box(title, lines, foot="", foot_code=None):
     """The boxed list of (kind, text) lines shown at the top of the report."""
-    items = "".join('<li%s style="margin:6px 0;border-left:4px solid %s;padding-left:8px;list-style:none">%s</li>'
+    items = "".join('<li style="margin:12px 0 4px 0;list-style:none;font-weight:bold;opacity:.85">%s</li>' % line[1]
+                    if line[0] == "heading" else
+                    '<li%s style="margin:6px 0;border-left:4px solid %s;padding-left:8px;list-style:none">%s</li>'
                     % (_attr(getattr(line, "code", None)), _KIND_COLORS[line[0]], line[1]) for line in lines)
     foot = ('<p%s style="font-size:90%%;margin:8px 0 2px 0;opacity:.8">%s</p>' % (_attr(foot_code), foot)) if foot else ""
     return ('<div style="border:2px solid %s;border-radius:8px;padding:10px 16px;margin:8px 0">'
@@ -833,11 +898,59 @@ def capacity_lines(cap, inf=None, ctx=None, findings=None):
     findings: the verdict's (benchmark_verdict.decide); made from cap, inf and ctx when not given."""
     if findings is None:
         findings = bv.apply_suppresses(bv.capacity_findings(cap, inf, ctx))[0]
-    return _capacity_lines(_summary_findings(findings))
+    return _capacity_lines(_summary_findings(findings), ctx)
 
 
-def _capacity_lines(findings):
-    return [line for f in findings for line in _render_capacity(f)]
+# The capacity summary's parts: what the ramp found about the node, what the main run (the load that was asked for)
+# showed, and the bottom line that weighs one against the other. Every other summary finding is the ramp's.
+MAIN_SUMMARY_CODES = ("OPEN_LOOP_RATE", "REPEATS_SPREAD", "MAIN_FAILURES", "MAIN_CPU")
+VERDICT_SUMMARY_CODES = ("MAIN_HEADROOM",)
+# Main-run lines whose bold opener ("Open-loop test at 2000 requests/s, 3 runs of 60 s:") repeats the part's title
+HEADED_MAIN_CODES = ("OPEN_LOOP_RATE", "REPEATS_SPREAD")
+
+
+def summary_group(code):
+    """ramp, main or verdict: the part of the capacity summary a finding is shown in."""
+    return "main" if code in MAIN_SUMMARY_CODES else "verdict" if code in VERDICT_SUMMARY_CODES else "ramp"
+
+
+class Heading(Line):
+    """A part's title in the capacity summary (kind "heading"; it shows no finding)."""
+
+    def __new__(cls, *msgs):
+        return Line.__new__(cls, "heading", None, *msgs)
+
+
+def _group_title(group, ctx):
+    if group == "verdict":
+        return _m("TEXT.group_verdict")
+    if group == "ramp":
+        return _m("TEXT.group_ramp", levels=_concurrent(", ".join(str(c) for c in ctx.get("tested") or [])
+                                                           or "?"))
+    rep, m = ctx.get("repeat"), ctx.get("main") or {}
+    runs = _m("TEXT.group_runs", n=len(rep["runs"]), run_s=rep.get("run_s")) if rep else ""
+    rate = m.get("rate") or (ctx.get("open_loop") or {}).get("rate") or (rep or {}).get("rate")
+    if rate:
+        return _m("TEXT.group_main.rate", rate=rate, runs=runs)
+    c = m.get("concurrency") or (rep or {}).get("concurrency")
+    if c:
+        return _m("TEXT.group_main.concurrency", at=_concurrent(c), runs=runs)
+    return _m("TEXT.group_main.plain", runs=runs)
+
+
+def _capacity_lines(findings, ctx=None):
+    """The summary's lines; with findings in more than one part, each part under its title (ramp, main, verdict)."""
+    groups = {}
+    for f in findings:
+        groups.setdefault(summary_group(f["code"]), []).append(f)
+    parts = [g for g in ("ramp", "main", "verdict") if g in groups]
+    lines = []
+    for g in parts:
+        if len(parts) > 1:
+            lines.append(Heading(_group_title(g, ctx or {})))
+        lines += [line.without_head() if len(parts) > 1 and f["code"] in HEADED_MAIN_CODES else line
+                  for f in groups[g] for line in _render_capacity(f)]
+    return lines
 
 
 def _ramp_stop_reason(d):
@@ -896,6 +1009,32 @@ def _render_capacity(f):
                     peak_cost="%.1f" % d["peak_cpu_ms_per_request"], peak_c="%d" % d["peak_concurrency"])
     if code == "FLATTENED":
         return line(rps=_rps(d["rps"]), knee=at(d["knee"]), highest=at(d["highest_tested"]))
+    if code == "MAIN_CPU":
+        who = ("busiest_" if d["nodes"] > 1 else "") + ("pod" if d["pods"] else "node")
+        return line(who=_m("MAIN_CPU.who." + who), avg="%.0f" % d["avg"], peak="%.0f" % d["peak"],
+                    share=_m("MAIN_CPU.share", pct="%.0f" % (100 * d["share"])) if d["share"] else "",
+                    tail=_m("MAIN_CPU." + d["variant"]))
+    if code == "MAIN_HEADROOM":
+        more = "none" if not d["cpu_bound"] else "pod" if d["pods"] else "node"
+        if d["variant"] == "at_cpu_limit":
+            who = "pod" if d["pods"] else "node"
+            load = _m("MAIN_HEADROOM.load.closed", at=_concurrent(d["concurrency"]), rps=_rps(d["rps"])) \
+                if d.get("loop") == "closed" else _m("MAIN_HEADROOM.load.open", rate=_rps(d["rate"]))
+            load_rps = d["rate"] if d.get("loop") != "closed" else d["rps"]
+            below = _m("MAIN_HEADROOM.at_cpu_limit.below", peak=_rps(d["peak_rps"])) \
+                if load_rps < bv.RECOMMEND_FRACTION * d["peak_rps"] else ""
+            return line("MAIN_HEADROOM.at_cpu_limit", load=load, below=below,
+                        who=_m("MAIN_HEADROOM.who." + who), fix=_m("MAIN_HEADROOM.fix." + who))
+        if d["variant"].startswith("closed_"):
+            key = "MAIN_HEADROOM." + d["variant"]
+            if d["variant"] == "closed_full" and d["concurrency"] == d["rec_concurrency"]:
+                key += ".at_rec"
+            return line(key, at=_concurrent(d["concurrency"]), rps=_rps(d["rps"]), peak=_rps(d["peak_rps"]),
+                        head="%.0f" % max(d["headroom_pct"], 0), rec=_concurrent(d["rec_concurrency"]),
+                        rec_rps=_rps(d["rec_rps"]), more=_m("MAIN_HEADROOM.more_closed." + more))
+        return line("MAIN_HEADROOM." + d["variant"], rate=_rps(d["rate"]), peak=_rps(d["peak_rps"]),
+                    head="%.0f" % d["headroom_pct"], plan=_rps(d["plan_rps"]), share=_pct_text(bv.RECOMMEND_FRACTION),
+                    more=_m("MAIN_HEADROOM.more." + more))
     if code == "NODE_AT_CPU_LIMIT":
         return line(avg="%.0f" % d["avg"], at=at(d["concurrency"]), stop=_ramp_stop_reason(d))
     if code == "NO_SLOWDOWN":
@@ -960,7 +1099,8 @@ def capacity_summary_html(cap, inf=None, ctx=None, findings=None):
 
 def capacity_summary_text(cap, inf=None, ctx=None, findings=None):
     """The same summary as plain text for the macro log."""
-    return "CAPACITY SUMMARY:\n" + "\n".join("- " + line.plain for line in capacity_lines(cap, inf, ctx, findings))
+    return "CAPACITY SUMMARY:\n" + "\n".join(("" if line[0] == "heading" else "- ") + line.plain
+                                              for line in capacity_lines(cap, inf, ctx, findings))
 
 
 def single_run_lines(main, target_ms=None, target_percentile=95, concurrency=None, open_loop=False, rate=None,

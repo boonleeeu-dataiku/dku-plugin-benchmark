@@ -1,12 +1,17 @@
 ## Capacity summary
+- What the node can do (ramp: 1, 2, 4, 8, 16 concurrent requests)
 - Peak throughput: about 100 requests/s, reached with 4 concurrent requests (typical response p50 40.0 ms, p95 47.2 ms, p99 47.8 ms).
 - Recommended concurrency: 4. It is the lowest level that reaches 90% of the peak throughput; going higher only adds waiting.
 - API node CPU at 4 concurrent requests (measured): about 99% on average, peak 99%.
 - Little CPU headroom at the recommended level. The node is already using most of its CPU there, so more capacity needs more CPU cores or a faster CPU, not more concurrency.
-- The pod is at its CPU limit (about 99% of it at 4, 8, 16 concurrent requests). Kubernetes enforces a CPU limit by pausing the container's threads for the rest of each 100 ms period once its quota is used (throttling), which adds delays of up to about 100 ms to some requests: expect a group of slow requests at p90 and above. Raise the pod's CPU limit, or keep concurrency lower. To confirm, read nr_throttled and throttled_usec in /sys/fs/cgroup/cpu.stat inside the pod during the run.
+- When pushed to its peak, the pod reaches its CPU limit (about 99% of it at 4, 8, 16 concurrent requests in the ramp). Kubernetes enforces a CPU limit by pausing the container's threads for the rest of each 100 ms period once its quota is used (throttling), which adds delays of up to about 100 ms to some requests: expect a group of slow requests at p90 and above. For more throughput, raise the pod's CPU limit or add pods; otherwise keep the load below the peak. To confirm, read nr_throttled and throttled_usec in /sys/fs/cgroup/cpu.stat inside the pod during the run.
 - Throughput flattened at about 100 requests/s: more than 4 concurrent requests only adds waiting. No collapse was seen up to 16 concurrent requests.
-- Main run at 8 concurrent requests, 3 runs of 60 s: throughput 100 to 100 requests/s, worst p95 94.4 ms. No failures in any run.
 - One request on its own typically (median) takes about 39.9 ms.
+- Your load (main run: 8 concurrent requests, 3 runs of 60 s)
+- Throughput 100 to 100 requests/s, worst p95 94.4 ms. No failures in any run.
+- API pod CPU during the main run (measured): about 99% on average, peak 99%, with the main run at about 100% of the ramp's peak throughput. The pod is at its CPU limit at this load too, so Kubernetes throttles it: expect a group of slow requests at p90 and above. Raise the pod's CPU limit or add pods.
+- Bottom line
+- The main run (8 concurrent requests, about 100 requests/s) had no failures, but already used all the CPU the pod may use, so there is no headroom for more traffic. Raise the pod's CPU limit or add pods before planning more than this load.
 Measured from the DSS host in steps of 60 s at concurrency levels 1, 2, 4, 8, 16; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
 ## Concurrency ramp: 60 s steps at concurrency 1, 2, 4, 8, 16
 ### Ramp: throughput and response time by concurrency (measured from outside the node)

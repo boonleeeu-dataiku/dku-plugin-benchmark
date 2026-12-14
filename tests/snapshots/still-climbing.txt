@@ -1,8 +1,11 @@
 ## Capacity summary
+- What the node can do (ramp: 1, 2, 4, 8 concurrent requests)
 - Peak throughput: about 50 requests/s, reached with 8 concurrent requests (typical response p50 154 ms, p95 188 ms, p99 191 ms).
 - Recommended concurrency: 8. It is the lowest level that reaches 90% of the peak throughput; it is the highest level tested, so higher levels were not tried.
 - No slowdown was seen up to 8 concurrent requests, so the real limit may be higher. The ramp stopped because the maximum ramp concurrency was reached without confirming a knee (raise it, or the server may scale further).
 - One request on its own typically (median) takes about 138 ms.
+- Bottom line
+- A load of 8 concurrent requests is the recommended level, the most the node usefully takes: about 50 requests/s, against a peak of about 50 requests/s. More concurrency only adds waiting.
 Measured from the DSS host in steps of 5 s at concurrency levels 1, 2, 4, 8; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
 ## Concurrency ramp: 5 s steps at concurrency 1, 2, 4, 8
 ### Ramp: throughput and response time by concurrency (measured from outside the node)

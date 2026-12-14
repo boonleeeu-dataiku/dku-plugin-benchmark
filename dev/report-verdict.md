@@ -13,7 +13,7 @@ How the report's conclusions are made, for developers changing them. It is kept 
 
 | Field | Holds |
 |---|---|
-| `schema` | Integer, now 2. Raise it when a field or a code is added, removed or changes meaning |
+| `schema` | Integer, now 3. Raise it when a field or a code is added, removed or changes meaning |
 | `kind` | `unusable`, `inconclusive`, `capacity` or `single_run` |
 | `numbers` | Peak, recommended, safe ceiling, degraded, flat and highest tested levels; main-run totals, failure rate, rps and percentiles; node CPU per node and per ramp level, and the busiest node; the black-box inference |
 | `findings` | Ordered list of `{code, severity (ok/warn/info), where, data}`. One finding per code; `where` lists every place it is shown (`summary`, `main`, `ramp`, `warnings`). `data` holds only the values its sentence prints, already chosen (for example the busiest node's CPU, never an average over nodes) |

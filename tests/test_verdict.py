@@ -46,7 +46,7 @@ def test_single_run_without_the_ramp():
 def test_capacity_from_a_ramp_that_flattened():
     v = _verdict(_ramp([(1, 100), (2, 190), (4, 200), (8, 201)]), "knee_confirmed")
     assert v["kind"] == "capacity"
-    assert _codes(v) == ["PEAK", "RECOMMENDED", "FLATTENED", "IDLE_LATENCY"]
+    assert _codes(v) == ["PEAK", "RECOMMENDED", "FLATTENED", "IDLE_LATENCY", "MAIN_HEADROOM"]
     rec = v["findings"][1]
     assert rec["data"]["variant"] == "below_peak" and rec["data"]["recommended"]["concurrency"] == 2
     assert v["numbers"]["peak"]["concurrency"] == 8 and v["numbers"]["inferred"]

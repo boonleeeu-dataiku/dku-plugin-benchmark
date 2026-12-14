@@ -126,6 +126,10 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
                               "errors": py_result.get("errors")}
     ctx["node_cpu_by_c"] = node_cpu_by_c
     ctx["cores"] = cores if collector == "ssh" else None
+    # the main run's own node CPU and what it sent, for the summary's main-run part and its bottom line
+    ctx["main_cpu"] = node_cpu
+    ctx["main"] = {"rate": target_rate if open_loop else None, "concurrency": None if open_loop else concurrency,
+                   "rps": main.get("rps"), "failed": (main.get("failed") or 0) + (main.get("non_2xx") or 0)}
     if open_loop and py_result:
         pc = py_result["percentiles_ms"]
         ctx["open_loop"] = {"rate": target_rate, "rps": py_result["rps"], "p95": pc[95], "p99": pc[99],
@@ -160,12 +164,13 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
 # Findings
 # ---------------------------------------------------------------------------
 
-SCHEMA = 2   # raise on any change to the fields or the codes (2: phase 7, kind "unusable", OVERLOADED, SLOWER_THAN_STEP, SINGLE_RUN)
+SCHEMA = 3   # raise on any change to the fields or the codes (2: phase 7, kind "unusable", OVERLOADED, SLOWER_THAN_STEP,
+             # SINGLE_RUN; 3: MAIN_CPU, MAIN_HEADROOM)
 
 # Codes of the capacity summary's conclusions about the node: removed by the findings that make them meaningless
-CAPACITY_CODES = ("PEAK", "FAILED_PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN")
+CAPACITY_CODES = ("PEAK", "FAILED_PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN", "MAIN_HEADROOM")
 NODE_CPU_CODES = ("CPU_UNSETTLED", "CPU_AT_RECOMMENDED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_NOT_LIMIT",
-                  "NODE_AT_CPU_LIMIT", "CPU_HIGH_DURING_COLLAPSE")
+                  "NODE_AT_CPU_LIMIT", "CPU_HIGH_DURING_COLLAPSE", "MAIN_CPU")
 # The rest of the capacity summary (capacity_findings): the latency target, the single request, warnings
 CAPACITY_TAIL_CODES = ("OPEN_LOOP_RATE", "REPEATS_SPREAD", "TARGET_UNAVAILABLE", "TARGET_NONE", "TARGET_ALL",
                        "TARGET_BEST_LEVEL", "IDLE_LATENCY", "MAIN_FAILURES", "ERRATIC_PAST_PEAK",
@@ -203,9 +208,10 @@ SUPPRESSES = (
 
 # Pairs that must never appear in the same verdict: (code, the codes it excludes). The tests check every scenario's and
 # every generated verdict against it; a pair that a known fault produces is listed with that fault in tests/.
-_CAPACITY_CONCLUSIONS = ("PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN", "NODE_AT_CPU_LIMIT")
+_CAPACITY_CONCLUSIONS = ("PEAK", "RECOMMENDED", "SAFE_CEILING", "FLATTENED", "NO_SLOWDOWN", "NODE_AT_CPU_LIMIT",
+                         "MAIN_HEADROOM")
 _NODE_CONCLUSIONS = ("CPU_AT_RECOMMENDED", "CPU_UNSETTLED", "LOW_HEADROOM", "POD_AT_CPU_LIMIT", "NODE_NOT_LIMIT",
-                     "CPU_HIGH_DURING_COLLAPSE")
+                     "CPU_HIGH_DURING_COLLAPSE", "MAIN_CPU")
 _TABLE_NOTES = ("FEW_SAMPLES", "CPU_SCALE", "START_READINGS_LEFT_OUT", "READINGS_IN_WINDOW")
 CONFLICTS = (
     ("CONNECTION_DELAYS", _CAPACITY_CONCLUSIONS + _NODE_CONCLUSIONS + ("GENERATOR_LIMITED", "STALLED_STEPS")),
@@ -223,6 +229,10 @@ CONFLICTS = (
     ("RAMP_MISSED_PEAK", ("MAIN_ABOVE_SAFE",)),
     ("OPEN_LOOP_ABOVE_PEAK", ("OPEN_LOOP_BELOW_PEAK_FAILURES", "RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE")),
     ("OPEN_LOOP_RATE", ("REPEATS_SPREAD",)),
+    # "this load fits" only for a main run below the peak (open loop) or up to the safe ceiling (closed loop) with no
+    # failed request
+    ("MAIN_HEADROOM", ("OPEN_LOOP_ABOVE_PEAK", "OPEN_LOOP_BELOW_PEAK_FAILURES", "OVERLOADED", "MAIN_FAILURES",
+                       "RAMP_MISSED_PEAK", "MAIN_ABOVE_SAFE")),
     ("TARGET_UNAVAILABLE", ("TARGET_NONE", "TARGET_ALL", "TARGET_BEST_LEVEL")),
     ("TARGET_NONE", ("TARGET_ALL", "TARGET_BEST_LEVEL")),
     ("TARGET_ALL", ("TARGET_BEST_LEVEL",)),
@@ -450,6 +460,7 @@ def _capacity_tail_findings(cap, inf, ctx):
         else:
             out.append(_finding("MAIN_FAILURES", "warn", variant="main_run", failed=me["failed"], total=me["total"],
                                 errors=me["errors"]))
+    out += main_cpu_findings(cap, ctx)
     pk = (inf or {}).get("past_knee")
     if pk and pk.get("erratic"):
         out.append(_finding("ERRATIC_PAST_PEAK", "warn"))
@@ -457,7 +468,94 @@ def _capacity_tail_findings(cap, inf, ctx):
         out.append(_finding("GENERATOR_NEAR_SATURATION", "warn"))
     if ctx.get("failed_step"):
         out.append(_finding("RAMP_STEP_FAILED", "warn"))
-    return out
+    return out + main_headroom_findings(cap, ctx)
+
+
+def main_cpu_findings(cap, ctx):
+    """The node's measured CPU during the main run, beside the ramp's: the ramp pushes the node to its peak, the main run
+    shows what the load that was asked for costs. Variants (Kubernetes with a CPU limit): below_limit, near_limit,
+    at_limit (warn); otherwise no_limit. share: the main run's throughput as a fraction of the ramp's peak."""
+    nc = ctx.get("main_cpu")
+    if not nc or nc.get("avg") is None:
+        return []
+    m, peak = ctx.get("main") or {}, (cap.get("peak") or {}).get("rps")
+    sent = m.get("rate") or m.get("rps")
+    try:
+        share = float(sent) / peak if sent and peak else None
+    except (TypeError, ValueError):
+        share = None
+    avg = nc["avg"]
+    if ctx.get("pod_cpu_limit") and nc.get("pods"):
+        variant = ("at_limit" if avg >= POD_LIMIT_CPU_PCT else "near_limit" if avg >= HEADROOM_CPU_PCT
+                   else "below_limit")
+    else:
+        variant = "no_limit"
+    return [_finding("MAIN_CPU", "warn" if variant == "at_limit" else "info", variant=variant, avg=avg,
+                     peak=nc.get("peak") or avg, share=share, nodes=nc.get("nodes") or 1, pods=bool(nc.get("pods")))]
+
+
+def main_headroom_findings(cap, ctx):
+    """The summary's bottom line for a main run that no request failed at: whether the load fits, how much throughput
+    is left before the ramp's peak, and what to plan for.
+    Open loop (a rate below the peak): fits, or near_peak (warn) above RECOMMEND_FRACTION of the peak.
+    Closed loop (a concurrency the ramp did not find past its peak or safe ceiling): closed_fits below the recommended
+    concurrency, closed_full at or above it (warn above it: more concurrency only adds waiting).
+    Either: at_cpu_limit (warn) when the main run itself used all the CPU it may, whatever the throughput left.
+    cpu_bound: the ramp found the node's CPU to be the limit."""
+    peak = cap.get("peak") or {}
+    peak_rps = peak.get("rps")
+    main = ctx.get("main") or {}
+    if not peak_rps:
+        return []
+    if ctx.get("repeat"):
+        failed = sum(r.get("failed") or 0 for r in ctx["repeat"]["runs"])
+        rps = min((r.get("rps") for r in ctx["repeat"]["runs"] if r.get("rps") is not None), default=None)
+    elif ctx.get("open_loop"):
+        failed, rps = ctx["open_loop"].get("failed") or 0, ctx["open_loop"].get("rps")
+    else:
+        failed, rps = main.get("failed") or 0, main.get("rps")
+    if failed:
+        return []
+    rec = cap.get("recommended") or peak
+    if main.get("rate") is not None:
+        try:
+            load = float(main["rate"])
+        except (TypeError, ValueError):
+            return []
+        if load >= peak_rps:
+            return []
+        loop, c = "open", None
+    else:
+        try:
+            c = int(main.get("concurrency"))
+        except (TypeError, ValueError):
+            return []
+        if not rps:
+            return []
+        safe = cap.get("max_safe")
+        if c > peak["concurrency"] and rps > RAMP_MISSED_PEAK_FACTOR * peak_rps:   # RAMP_MISSED_PEAK instead
+            return []
+        if safe and c > safe["concurrency"]:   # MAIN_ABOVE_SAFE instead
+            return []
+        loop, load = "closed", rps
+    plan = bc.RECOMMEND_FRACTION * peak_rps
+    by_c = ctx.get("node_cpu_by_c") or {}
+    nc = by_c.get(rec.get("concurrency")) or {}
+    cpu_bound = bool(nc.get("settled", True) and nc.get("avg") is not None and nc["avg"] >= HEADROOM_CPU_PCT)
+    main_cpu = (ctx.get("main_cpu") or {}).get("avg")
+    # throughput left over says nothing when the main run already used all the CPU it may: no headroom then
+    if main_cpu is not None and main_cpu >= POD_LIMIT_CPU_PCT:
+        variant, sev = "at_cpu_limit", "warn"
+    elif loop == "open":
+        variant, sev = ("near_peak", "warn") if load > plan else ("fits", "ok")
+    elif c < rec["concurrency"]:
+        variant, sev = "closed_fits", "ok"
+    else:
+        variant, sev = "closed_full", "warn" if c > rec["concurrency"] else "info"
+    return [_finding("MAIN_HEADROOM", sev, variant=variant, loop=loop, rate=load if loop == "open" else None,
+                     concurrency=c, rps=rps, peak_rps=peak_rps, plan_rps=plan, headroom_pct=100.0 * (1 - load / peak_rps),
+                     rec_concurrency=rec.get("concurrency"), rec_rps=rec.get("rps"),
+                     cpu_bound=cpu_bound, pods=bool(ctx.get("pod_cpu_limit")) and ctx.get("collector") == "kubernetes")]
 
 
 def single_run_finding(main, concurrency=None, open_loop=False, rate=None, repeat=None):

@@ -143,7 +143,7 @@ def test_an_open_loop_run_that_fails_entirely(macro, cfg, server):
     run = macro(cfg, server)
     assert report_rules.unexplained(run) == []
     summary = report_rules.Report(run.html).summary
-    assert "every request" in summary and "failed" in summary and "about 0 requests/s" not in summary
+    assert "every request" in summary.lower() and "failed" in summary and "about 0 requests/s" not in summary
     if cfg["infer_utilization"]:
         assert "Peak throughput" in summary
 

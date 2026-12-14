@@ -429,7 +429,7 @@ def test_pod_cpu_limit_warns_about_throttling_only_when_a_limit_is_set():
     cap = bc.analyze_capacity(KEEPALIVE)
     by_c = {4: {"avg": 91.0, "peak": 96.0}, 8: {"avg": 100.0, "peak": 100.0}}
     t = _text(cap, None, {"node_cpu_by_c": by_c, "pod_cpu_limit": True, "collector": "kubernetes"})
-    assert "pod is at its CPU limit" in t and "throttling" in t and "cpu.stat" in t
+    assert "pod reaches its CPU limit" in t and "throttling" in t and "cpu.stat" in t
     assert "throttling" not in _text(cap, None, {"node_cpu_by_c": by_c, "pod_cpu_limit": False, "collector": "kubernetes"})
     cool = {4: {"avg": 60.0, "peak": 70.0}}
     assert "throttling" not in _text(cap, None, {"node_cpu_by_c": cool, "pod_cpu_limit": True})
@@ -489,7 +489,7 @@ def test_throttling_warning_names_every_level_at_the_limit():
     ctx = {"pod_cpu_limit": True, "tested": [1, 2, 4, 8],
            "node_cpu_by_c": {2: {"avg": 86, "peak": 91}, 4: {"avg": 100, "peak": 100}, 8: {"avg": 100, "peak": 100}}}
     text = br.capacity_summary_text(cap, None, ctx)
-    assert "at its CPU limit" in text and "4, 8 concurrent requests" in text
+    assert "reaches its CPU limit" in text and "4, 8 concurrent requests" in text
 
 
 def test_failure_rates_that_round_alike_are_shown_once():
@@ -556,3 +556,121 @@ def test_a_failure_share_is_never_printed_as_zero_or_all():
     assert br._failed_pct(30, 100) == "30.0"
     assert br._failed_pct(9999, 10000) == "99.9" and br._failed_pct(100, 100) == "100.0"
     assert br._failed_pct(0, 100) == "0.0"
+
+
+# The capacity summary in three parts: the ramp, the main run (the load asked for) and the bottom line
+FLAT = [{"concurrency": 1, "rps": 700, "latency_ms": 1.4}, {"concurrency": 2, "rps": 1300, "latency_ms": 1.5},
+        {"concurrency": 4, "rps": 2500, "latency_ms": 1.6}, {"concurrency": 8, "rps": 3000, "latency_ms": 2.6},
+        {"concurrency": 16, "rps": 2800, "latency_ms": 5.7}, {"concurrency": 32, "rps": 2700, "latency_ms": 11.7}]
+HOT = {c: {"avg": a, "peak": a, "settled": True} for c, a in ((1, 21.0), (2, 39.0), (4, 79.0), (8, 99.8), (16, 99.7),
+                                                              (32, 99.4))}
+
+
+def _split_ctx(rate=2000, main_cpu=63.0, failed=0, pod_limit=True):
+    runs = [{"rps": rate, "p50": 2.0, "p95": 2.4, "p99": 3.0, "max": 70.0, "failed": failed, "total": 120000,
+             "errors": {"timeout": failed} if failed else {}} for _ in range(3)]
+    return {"tested": [1, 2, 4, 8, 16, 32], "step_seconds": 60, "ramp_stop": "knee_confirmed",
+            "node_cpu_by_c": HOT, "pod_cpu_limit": pod_limit, "collector": "kubernetes", "keep_alive": True,
+            "repeat": {"runs": runs, "run_s": 60, "rate": rate},
+            "main_cpu": None if main_cpu is None else {"avg": main_cpu, "peak": main_cpu + 0.5, "node": "pod-1",
+                                                       "nodes": 1, "pods": True},
+            "main": {"rate": rate, "concurrency": None, "rps": rate}}
+
+
+def _split_codes(ctx):
+    cap = bc.analyze_capacity(FLAT)
+    return {f["code"]: f for f in bv.apply_suppresses(bv.capacity_findings(cap, None, ctx))[0]}, cap
+
+
+def test_the_summary_puts_the_ramp_the_main_run_and_the_bottom_line_under_their_own_titles():
+    ctx = _split_ctx()
+    found, cap = _split_codes(ctx)
+    text = br.capacity_summary_text(cap, None, ctx, list(found.values()))
+    ramp = text.index("What the node can do (ramp: 1, 2, 4, 8, 16, 32 concurrent requests)")
+    main = text.index("Your load (main run: 2000 requests/s, open loop, 3 runs of 60 s)")
+    bottom = text.index("Bottom line")
+    assert ramp < text.index("reaches its CPU limit") < main < text.index("All 3 runs had no failures") < bottom
+    assert main < text.index("CPU during the main run") < bottom
+    html = br.capacity_summary_html(cap, None, ctx, list(found.values()))
+    assert html.count("font-weight:bold;opacity:.85") == 3
+
+
+def test_a_summary_with_only_ramp_findings_has_no_titles():
+    cap = bc.analyze_capacity(FLAT)
+    text = br.capacity_summary_text(cap, None, {"tested": [1, 2, 4, 8, 16, 32]})
+    assert "What the node can do" not in text and "Bottom line" not in text
+
+
+def test_the_main_runs_cpu_is_said_beside_the_ramps():
+    found, _ = _split_codes(_split_ctx(main_cpu=63.0))
+    d = found["MAIN_CPU"]["data"]
+    assert d["variant"] == "below_limit" and found["MAIN_CPU"]["severity"] == "info"
+    assert abs(d["share"] - 2000 / 3000.0) < 1e-9
+    assert _split_codes(_split_ctx(main_cpu=88.0))[0]["MAIN_CPU"]["data"]["variant"] == "near_limit"
+    hot = _split_codes(_split_ctx(main_cpu=99.0))[0]["MAIN_CPU"]
+    assert hot["data"]["variant"] == "at_limit" and hot["severity"] == "warn"
+    assert _split_codes(_split_ctx(main_cpu=99.0, pod_limit=False))[0]["MAIN_CPU"]["data"]["variant"] == "no_limit"
+    assert "MAIN_CPU" not in _split_codes(_split_ctx(main_cpu=None))[0]
+
+
+def test_the_bottom_line_weighs_the_rate_against_the_peak_and_the_main_runs_cpu():
+    fits = _split_codes(_split_ctx(rate=2000))[0]["MAIN_HEADROOM"]
+    assert fits["data"]["variant"] == "fits" and fits["severity"] == "ok" and fits["data"]["cpu_bound"]
+    assert _split_codes(_split_ctx(rate=2900))[0]["MAIN_HEADROOM"]["data"]["variant"] == "near_peak"
+    # throughput to spare says nothing when the main run already used all the CPU the pod may use
+    throttled = _split_codes(_split_ctx(rate=2000, main_cpu=99.0))[0]["MAIN_HEADROOM"]
+    assert throttled["data"]["variant"] == "at_cpu_limit" and throttled["severity"] == "warn"
+    assert "MAIN_HEADROOM" not in _split_codes(_split_ctx(rate=3100))[0]      # above the peak
+    assert "MAIN_HEADROOM" not in _split_codes(_split_ctx(failed=5))[0]       # requests failed
+
+
+def _closed_ctx(c, rps, main_cpu=63.0, failed=0):
+    ctx = _split_ctx(main_cpu=main_cpu)
+    del ctx["repeat"]
+    ctx["main"] = {"rate": None, "concurrency": c, "rps": rps, "failed": failed}
+    return ctx
+
+
+def test_a_closed_loop_bottom_line_weighs_the_concurrency_against_the_recommended_level():
+    fits = _split_codes(_closed_ctx(4, 2500))[0]["MAIN_HEADROOM"]
+    assert fits["data"]["variant"] == "closed_fits" and fits["severity"] == "ok" and fits["data"]["rec_concurrency"] == 8
+    at_rec = _split_codes(_closed_ctx(8, 3000))[0]["MAIN_HEADROOM"]
+    assert at_rec["data"]["variant"] == "closed_full" and at_rec["severity"] == "info"
+    past = _split_codes(_closed_ctx(16, 2800))[0]["MAIN_HEADROOM"]
+    assert past["data"]["variant"] == "closed_full" and past["severity"] == "warn"
+    assert _split_codes(_closed_ctx(4, 2500, main_cpu=99.0))[0]["MAIN_HEADROOM"]["data"]["variant"] == "at_cpu_limit"
+    assert "MAIN_HEADROOM" not in _split_codes(_closed_ctx(4, 2500, failed=3))[0]
+    assert "MAIN_HEADROOM" not in _split_codes(_closed_ctx(64, 4000))[0]     # the ramp missed the peak
+
+
+def test_a_closed_loop_bottom_line_reads_as_its_variant():
+    for (c, rps, cpu), words in (((4, 2500, 63.0), "A load of 4 concurrent requests fits, with about 17% of throughput"),
+                                 ((8, 3000, 63.0), "is the recommended level"),
+                                 ((16, 2800, 63.0), "plan on 8 concurrent requests or fewer"),
+                                 ((1, 700, 99.0), "The main run (1 concurrent request, about 700 requests/s) had no")):
+        ctx = _closed_ctx(c, rps, cpu)
+        found, cap = _split_codes(ctx)
+        text = br.capacity_summary_text(cap, None, ctx, list(found.values()))
+        assert words in text, text
+        assert text.index("Bottom line") < text.index(words)
+
+
+def test_the_bottom_line_reads_as_its_variant():
+    for kw, words in (({}, "fits, with about 33% of throughput to spare"), ({"rate": 2900}, "is close to the peak"),
+                      ({"main_cpu": 99.0}, "already used all the CPU the pod may use")):
+        ctx = _split_ctx(**kw)
+        found, cap = _split_codes(ctx)
+        assert words in br.capacity_summary_text(cap, None, ctx, list(found.values()))
+
+
+def test_a_main_run_line_under_its_title_does_not_repeat_the_title():
+    ctx = _split_ctx(failed=5)   # bold opener on a failure line too
+    found, cap = _split_codes(ctx)
+    text = br.capacity_summary_text(cap, None, ctx, list(found.values()))
+    assert "Open-loop test at 2000" not in text and "\n- Every run rejected requests" in text
+    html = br.capacity_summary_html(cap, None, ctx, list(found.values()))
+    assert "<b>Every run rejected requests</b>" in html
+    # without titles (no main-run part of its own), the opener stays
+    alone = br.capacity_lines(cap, None, {"repeat": ctx["repeat"]},
+                              [f for f in found.values() if f["code"] == "OPEN_LOOP_RATE"])
+    assert alone[0].plain.startswith("Open-loop test at 2000 requests/s, 3 runs of 60 s:")

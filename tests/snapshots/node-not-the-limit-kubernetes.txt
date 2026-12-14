@@ -1,10 +1,15 @@
 ## Capacity summary
+- What the node can do (ramp: 1, 2, 4, 8, 16 concurrent requests)
 - Peak throughput: about 100 requests/s, reached with 4 concurrent requests (typical response p50 40.0 ms, p95 47.2 ms, p99 47.8 ms).
 - Recommended concurrency: 4. It is the lowest level that reaches 90% of the peak throughput; going higher only adds waiting.
 - API node CPU at 4 concurrent requests (measured): about 40% on average, peak 40%.
 - The node was not the limit. At the peak (4 concurrent requests) the node used only about 40% of its CPU, so the peak reflects something else: connection setup, a load balancer or the network, the load generator, or a request queue in the service. It is not the node's CPU capacity. With Kubernetes, run again with Reuse connections to measure the pod itself.
 - Throughput flattened at about 100 requests/s: more than 4 concurrent requests only adds waiting. No collapse was seen up to 16 concurrent requests.
 - One request on its own typically (median) takes about 39.9 ms.
+- Your load (main run: 8 concurrent requests)
+- API pod CPU during the main run (measured): about 40% on average, peak 40%, with the main run at about 100% of the ramp's peak throughput. That is below the pod's CPU limit, so Kubernetes throttling is unlikely at this load.
+- Bottom line
+- A load of 8 concurrent requests already takes the node to its throughput limit: about 100 requests/s, against a peak of about 100 requests/s. More concurrency only adds waiting: for fast responses, plan on 4 concurrent requests or fewer.
 Measured from the DSS host in steps of 60 s at concurrency levels 1, 2, 4, 8, 16; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
 ## Concurrency ramp: 60 s steps at concurrency 1, 2, 4, 8, 16
 ### Ramp: throughput and response time by concurrency (measured from outside the node)

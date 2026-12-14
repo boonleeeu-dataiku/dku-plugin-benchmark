@@ -1,11 +1,14 @@
 ## Capacity summary
+- What the node can do (ramp: 1, 2, 4, 8, 16 concurrent requests)
 - Peak throughput: about 100 requests/s, reached with 4 concurrent requests (typical response p50 39.9 ms, p95 47.0 ms, p99 47.8 ms).
 - Recommended concurrency: 4. It is the lowest level that reaches 90% of the peak throughput; going higher only adds waiting.
 - API node CPU at 4 concurrent requests (measured): about 99% on average, peak 99%.
 - Little CPU headroom at the recommended level. The node is already using most of its CPU there, so more capacity needs more CPU cores or a faster CPU, not more concurrency.
 - Throughput flattened at about 100 requests/s: more than 4 concurrent requests only adds waiting. No collapse was seen up to 16 concurrent requests.
-- Open-loop test at 130 requests/s: 23.1% of requests failed (HTTP 503 x900), and the node served about 100 requests/s. p95 47.2 ms, p99 47.8 ms. The node could not sustain this rate without rejecting requests.
 - One request on its own typically (median) takes about 38.1 ms.
+- Your load (main run: 130 requests/s, open loop)
+- 23.1% of requests failed (HTTP 503 x900), and the node served about 100 requests/s. p95 47.2 ms, p99 47.8 ms. The node could not sustain this rate without rejecting requests.
+- API node CPU during the main run (measured): about 99% on average, peak 99%, with the main run at about 130% of the ramp's peak throughput.
 Measured from the DSS host in steps of 5 s at concurrency levels 1, 2, 4, 8, 16; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
 ## Concurrency ramp: 5 s steps at concurrency 1, 2, 4, 8, 16
 ### Ramp: throughput and response time by concurrency (measured from outside the node)
