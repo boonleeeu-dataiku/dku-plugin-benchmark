@@ -64,12 +64,14 @@ class Server(object):
     metrics_every      (min, max) seconds between metrics-server readings, when it is slower than usual
     processing_s       how long the generator takes to process its results after the load ends (the node is idle)
     window             (min, max) seconds a metrics-server reading averages over, when it is not the usual 15 s
+    fast_at            {concurrency: (share, factor)}: that share of requests takes `factor` times as long, so the
+                       response times fall into two groups (phase 9 Kubernetes run, F27)
     """
 
     def __init__(self, capacity=100.0, knee=4, full_cpu=99.0, failures=None, failing=None, rps_at=None, cpu_at=None,
                  error=503, error_body='{"message": "Request queue is full"}', tail=None, straggler_s=0.0,
                  nodes=(1.0,), cpu_limit=True, generator_cpu=GEN_CPU_SHARE, collector_errors=(), metrics_every=None,
-                 processing_s=0.0, window=None):
+                 processing_s=0.0, window=None, fast_at=None):
         self.capacity, self.knee, self.full_cpu = float(capacity), knee, full_cpu
         self.failures, self.failing, self.error, self.error_body = failures, failing, error, error_body
         self.rps_at, self.cpu_at, self.tail, self.straggler_s = rps_at or {}, cpu_at or {}, tail, straggler_s
@@ -77,6 +79,7 @@ class Server(object):
         self.collector_errors = list(collector_errors)
         self.metrics_every = metrics_every or K8S_EVERY_S
         self.processing_s, self.window = processing_s, window
+        self.fast_at = fast_at or {}
 
     def rps(self, concurrency):
         if concurrency in self.rps_at:
@@ -165,6 +168,9 @@ class World(object):
         failed += server.failing(concurrency, total) if server.failing else 0
         failed = min(total, failed)
         latencies = [base * (0.8 + 0.4 * (i % 101) / 100.0) for i in range(total)]
+        if concurrency in server.fast_at:
+            share, factor = server.fast_at[concurrency]
+            latencies = [ms * factor if i % 10 < share * 10 else ms for i, ms in enumerate(latencies)]
         if server.tail:
             share, extra = server.tail
             every = max(1, int(round(1.0 / share)))

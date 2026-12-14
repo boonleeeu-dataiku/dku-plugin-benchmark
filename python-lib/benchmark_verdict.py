@@ -24,6 +24,9 @@ OVERLOAD_COST_RATIO = 2      # CPU per request at the collapse against at the pe
 RAMP_MISSED_PEAK_FACTOR = 1.1   # main run throughput above this times the ramp's peak: the ramp missed the peak
 USABLE_SUCCESS_FRACTION = 0.99  # F1: a ramp step counts as usable only with at least this share successful
 SINGLE_RUN_MAX_FAILED = 0.01    # F1: a single closed-loop run above this failed share is unusable
+BUSY_AT_ONE_GROWTH = 2       # F26: near HEADROOM_CPU_PCT at concurrency 1 while throughput grew this many times: CPU
+                             # does not follow load (threads spinning while they wait), so more cores may not help
+TWO_GROUPS_RATIO = 0.9       # F27: a concurrency-1 mean below this share of the median: response times in two groups
 MIN_RUN_READINGS = 2         # readings needed to quote CPU for a run
 MIN_USABLE_STEPS = 2         # F24 (decided 2026-12-13): a ramp with fewer usable steps gives no peak or recommendation
 FEW_SAMPLES = 3              # rows resting on fewer samples get the "fewer than 3 samples" note
@@ -374,7 +377,12 @@ def capacity_findings(cap, inf=None, ctx=None):
     elif nc:
         out.append(_finding("CPU_AT_RECOMMENDED", "info", concurrency=rec["concurrency"], avg=nc["avg"], peak=nc["peak"]))
         if nc["avg"] >= HEADROOM_CPU_PCT:
-            out.append(_finding("LOW_HEADROOM", "warn", concurrency=rec["concurrency"], avg=nc["avg"]))
+            one, idle = by_c.get(1), cap.get("idle")
+            busy = (one and one.get("settled", True) and one["avg"] >= HEADROOM_CPU_PCT and idle and idle.get("rps")
+                    and peak.get("rps", 0) >= BUSY_AT_ONE_GROWTH * idle["rps"])
+            out.append(_finding("LOW_HEADROOM", "warn", concurrency=rec["concurrency"], avg=nc["avg"],
+                                variant="busy_at_one" if busy else "cores",
+                                at_one=one["avg"] if busy else None, grew=peak["rps"] / idle["rps"] if busy else None))
     hot_c = sorted(c for c, v in by_c.items() if v and v["avg"] >= POD_LIMIT_CPU_PCT)   # every level at the limit
     hot = max((by_c[c] for c in hot_c), key=lambda v: v["avg"]) if hot_c else None
     if ctx.get("pod_cpu_limit") and hot:
@@ -432,7 +440,9 @@ def _capacity_tail_findings(cap, inf, ctx):
                 out.append(_finding("TARGET_BEST_LEVEL", "ok" if b["concurrency"] >= rec["concurrency"] else "info",
                                     best=best, first_exceeding=t.get("first_exceeding"), **target))
     if cap.get("idle"):
-        out.append(_finding("IDLE_LATENCY", "info", idle=_level(cap["idle"])))
+        idle = cap["idle"]
+        two = idle.get("latency_ms") and idle.get("p50") and idle["latency_ms"] < TWO_GROUPS_RATIO * idle["p50"]
+        out.append(_finding("IDLE_LATENCY", "info", idle=_level(idle), variant="two_groups" if two else "median"))
     me = ctx.get("main_errors")
     if me:
         if "non_2xx" in me:

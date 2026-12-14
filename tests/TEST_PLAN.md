@@ -1,12 +1,12 @@
 # Test plan
 
-Status on 2026-12-14: **phases 1 to 8 done; plugin 0.9.0 released (tag `v0.9.0`). Phase 6 (Layer C) has open follow-ups. Phase 9 runs done for 0.9.0 (SSH and Kubernetes, [Phase 9 runs](#phase-9-runs)); two candidate faults from them wait for a decision.** The full record of phases 1 to 8 (faults table, refactor corpus, spike and calibration figures, every decision) is archived in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
+Status on 2026-12-14: **phases 1 to 8 done; plugin 0.9.0 released (tag `v0.9.0`). Phase 6 (Layer C) has open follow-ups. Phase 9 runs done for 0.9.0 (SSH and Kubernetes, [Phase 9 runs](#phase-9-runs)); F26 and F27, found by them, are fixed in 0.9.1 (not yet tagged or built).** The full record of phases 1 to 8 (faults table, refactor corpus, spike and calibration figures, every decision) is archived in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
 
 ## Pick up here
 
 **State.** 0.9.0 has the verdict refactor (phase 4), the phase 7 and 8 fixes and the `BENCHMARK CAPTURE` log line. Faults F1 to F25 are all fixed; no known fault is left (`KNOWN_FAULTS` in `tests/report_rules.py` and `tests/test_known_faults.py` are empty). Last checks, on `551393d` and `eb76d47`: suite 693 passed, 31 skipped; 20,000 generated draws, 0 problems; metamorphic relations at 300 draws, 6 passed. Before the release, `tests.yml` passed on Python 3.9, 3.10 and 3.11, and Layer C passed in both modes, on `18263d3`.
 
-**Next: decide on the two phase 9 candidate faults** ([Phase 9 runs](#phase-9-runs)): a note when the node is near 100% at concurrency 1 (SSH run), and the idle-latency sentence when concurrency-1 response times fall into two groups (Kubernetes run). Each one accepted becomes the next fault number. The real runs found no mismatch in how the plugin times or attributes readings. Phase 6 follow-ups (calibration of the simulator's metrics-server timings, now with real spacing figures, the whole macro under Layer C, fixtures) are separate.
+**Next: release 0.9.1** with the F26 and F27 fixes (tag and bundle on request), then the phase 6 follow-ups: calibration of the simulator's metrics-server timings (now with real spacing figures from phase 9), the whole macro under Layer C, fixtures. The real runs found no mismatch in how the plugin times or attributes readings.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
@@ -57,7 +57,14 @@ Layer B is the whole macro run against a simulated node (`tests/simulator.py`, `
 
 F1 to F25 were found by phases 2 to 6 and fixed in 0.8.0 (phase 7) and 0.9.0 (phase 8). The changelog says what each release changed for users; the [archived plan](../dev/archive/test-plan-0.9.0.md#open-faults) has each fault's description, evidence and commits.
 
-**A new fault** gets the next number (F26), a row in this section, and a strict expected failure (`xfail(strict=True)`) in `tests/test_known_faults.py`, plus an entry in `KNOWN_FAULTS` in `tests/report_rules.py` listing its rule and codes, so CI stays green and the fix cannot go unnoticed.
+F26 and F27 were found by the phase 9 real runs ([Phase 9 runs](#phase-9-runs)) and fixed in 0.9.1:
+
+| Fault | What was wrong | Fix | Guarded by |
+|---|---|---|---|
+| F26 | The node near 100% CPU at concurrency 1 while throughput still grew (SSH run: 94% at 1, peak at 8); the summary said only that more capacity needs more cores | `LOW_HEADROOM` variant `busy_at_one` (`BUSY_AT_ONE_GROWTH`): says CPU does not follow the load and to limit spinning threads | rule `cpu-at-one`; scenario `cpu-busy-at-one`; snapshot |
+| F27 | Response times at concurrency 1 in two groups (Kubernetes run: mean 1.65 ms, median 2.11 ms); the summary called the median typical | `IDLE_LATENCY` variant `two_groups` (`TWO_GROUPS_RATIO`): gives the mean and says the times fall into two groups | rule `idle-latency`; scenario `two-latency-groups-at-one`; snapshot |
+
+**A new fault** gets the next number (F28), a row in this section, and a strict expected failure (`xfail(strict=True)`) in `tests/test_known_faults.py`, plus an entry in `KNOWN_FAULTS` in `tests/report_rules.py` listing its rule and codes, so CI stays green and the fix cannot go unnoticed.
 
 **To fix a fault:** change the plugin, remove its `KNOWN_FAULTS` entry and its xfail, update the snapshots (`UPDATE_SNAPSHOTS=1`) and read the diff.
 
@@ -99,7 +106,7 @@ Each has a rule that fails on the code before its fix and passes after; 0.7.45 i
 | 6 | Layer C: real generators and collectors against a test server, SSH container and `kind` | Built; follow-ups open (see [Layer C](#layer-c)) |
 | 7 | Fixes to what the report concludes (F1, F2, F3, F7, F11, F12, F16, F19, F22, F23) | Released as 0.8.0 |
 | 8 | Fixes to the rest (F4 to F6, F8 to F10, F13 to F15, F17, F18, F20, F21, F24, F25); capture block in the macro log | Released as 0.9.0 |
-| 9 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | Runs done for 0.9.0 (SSH and Kubernetes); two candidate faults open. Done when a mismatch has been traced to the simulator, Layer C or the plugin, and fixed there |
+| 9 | Release check: one real SSH and one Kubernetes run per release, compared with the simulator and Layer C | Runs done for 0.9.0 (SSH and Kubernetes); F26 and F27 fixed. Done when a mismatch has been traced to the simulator, Layer C or the plugin, and fixed there |
 
 **Why this order.** Hand-written scenarios only find faults someone thought of, and the real generators and collectors never run in CI. So the checks that find faults without a real API node (phases 5 and 6) came before the fixes, and real runs (phase 9) only calibrate. The capture block is what makes phase 9 possible: the macro writes step results, CPU readings and the verdict to its log as one JSON line. Remove host names, IPs, pod names and keys before committing a capture: the repository is on GitHub.
 
@@ -157,7 +164,7 @@ Captures are kept in `tests/captures/`, one JSON file per run, exactly as the ma
 
 - **SSH reading span: 1.2 s holds.** A reading is the CPU between two reads of `/proc/stat`, so its window is the gap since the previous reading: 1.02 to 1.08 s (median 1.05 s). The reading that straddles the start of the warm-up fits that window to within about 10 ms, so the reading's time has no offset to speak of. With 1.2 s no straddling reading was kept; it dropped one clean reading (concurrency 16: 3 readings kept, 4 clean), with no change to the average. Possible refinement, not a fault: use each reading's own window (previous reading to this one) instead of a fixed span.
 - **Reporting.** The step CPU figures recomputed from the readings with `step_node_cpu` equal the capture's; the verdict follows from the numbers.
-- **The node, not the plugin: CPU not proportional to load.** Idle before the run (1.9% and 1.5%), then 94% of both cores at concurrency 1 (172 req/s, 5.8 ms each: about 10.9 ms of CPU per request), and about 0.6 s of whole-host CPU after the last response (readings of 80% and 29% where about 45% and 2% were expected). Most likely model-library threads that spin while waiting for work (OpenMP in xgboost, lightgbm or MKL). The simulator has no such node. The report's "more capacity needs more CPU cores" (`LOW_HEADROOM`) can be misleading there; a candidate for F26 is a note when the node is near 100% at concurrency 1.
+- **The node, not the plugin: CPU not proportional to load.** Idle before the run (1.9% and 1.5%), then 94% of both cores at concurrency 1 (172 req/s, 5.8 ms each: about 10.9 ms of CPU per request), and about 0.6 s of whole-host CPU after the last response (readings of 80% and 29% where about 45% and 2% were expected). Most likely model-library threads that spin while waiting for work (OpenMP in xgboost, lightgbm or MKL). The simulator has no such node. The report's "more capacity needs more CPU cores" (`LOW_HEADROOM`) can be misleading there; this is F26 (fixed).
 - **Not checked by this run:** the run-length advice with repeats (vegeta only) and Kubernetes timings; the Kubernetes run below covers both.
 
 **Kubernetes, vegeta, 0.9.0, 2026-12-14** ([capture](captures/phase9-k8s-vegeta-2026-12-14.json)). One pod with a 2-core CPU limit behind a load balancer; ramp of 60 s steps (1 to 32, stopped at a confirmed knee), then 3 closed-loop runs of 60 s at concurrency 32 with 5 s pauses, keep-alive. Peak 2943 req/s at concurrency 8, flat (no collapse) up to 32; vegeta used 7% of 8 cores.
@@ -168,7 +175,7 @@ Captures are kept in `tests/captures/`, one JSON file per run, exactly as the ma
 - **CPU-limit throttling fits `POD_AT_CPU_LIMIT`.** The pod sits at about 100% of its limit from concurrency 8, and latency splits into two groups there: p95 3.4 ms but p99 34.5 ms at 8, p95 47.9 ms at 16, p75 4.7 ms but p90 55 ms in the main run. Not confirmed from `cpu.stat`.
 - **Repeats.** The 3 runs were close (2751 to 2763 req/s, p95 61 to 72 ms), so `REPEATS_SPREAD` gave its `ok` variant; the advice for a wide spread was not exercised.
 - **Metrics-server noise at low load.** At a steady concurrency 1, single readings ranged from 18% to 41%. With 60 s steps only 2 or 3 readings fall inside a step; the `RAMP_CPU_LAG` advice (90 s steps) is right.
-- **Candidate fault: the idle-latency sentence.** `IDLE_LATENCY` says one request alone "typically (median) takes about 2.1 ms" (the concurrency-1 p50), while the peak line gives p50 1.3 ms at 8 and concurrency 2 has p50 1.1 ms. At concurrency 1 the mean (1.65 ms) is below the median, so the times fall into two groups (cause unknown: load balancer nodes, or CPU idle states). Possible fix: use the mean when it is below the median, or say the times fall into two groups.
+- **F27 (fixed): the idle-latency sentence.** `IDLE_LATENCY` says one request alone "typically (median) takes about 2.1 ms" (the concurrency-1 p50), while the peak line gives p50 1.3 ms at 8 and concurrency 2 has p50 1.1 ms. At concurrency 1 the mean (1.65 ms) is below the median, so the times fall into two groups (cause unknown: load balancer nodes, or CPU idle states). Possible fix: use the mean when it is below the median, or say the times fall into two groups.
 
 ## Decisions in force
 

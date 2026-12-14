@@ -65,6 +65,8 @@ REPORTS = {
     "healthy-python-ssh": _scenario("healthy", mode="ssh"),
     "healthy-vegeta-kubernetes": _scenario("healthy", "vegeta", "kubernetes"),
     "healthy-ab-ssh": _scenario("healthy", "ab", "ssh"),
+    "cpu-busy-at-one-python-ssh": _scenario("cpu-busy-at-one", mode="ssh"),
+    "two-latency-groups-vegeta-blackbox": _scenario("two-latency-groups-at-one", "vegeta"),
     "single-run-python-blackbox": (config(ramp=False), Server()),
     "single-run-python-kubernetes": (config("python", "kubernetes", False), Server()),
     "repeats-vegeta-kubernetes": (config("vegeta", "kubernetes", repeat_runs=3), Server()),

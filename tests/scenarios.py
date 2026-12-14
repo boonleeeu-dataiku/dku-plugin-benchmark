@@ -40,4 +40,7 @@ SCENARIOS = {
     "markup-in-the-error": ({"failing": share(0.05, 16), "error_body": "<script>alert(1)</script>"}, {}, ALL),
     "slower-than-a-ramp-step": ({"rps_at": {1: 0.1, 2: 0.2, 4: 0.4, 8: 0.4, 16: 0.4}},
                                 {"num_requests": 20, "ramp_max_concurrency": 4}, ("none",)),
+    # phase 9 real runs: CPU near full with one request at a time (F26); response times in two groups (F27)
+    "cpu-busy-at-one": ({"cpu_at": {1: 95.0, 2: 97.0, 4: 99.0, 8: 99.0, 16: 99.0, 32: 99.0}}, {}, MEASURED),
+    "two-latency-groups-at-one": ({"fast_at": {1: (0.4, 0.3)}}, {}, ALL),
 }

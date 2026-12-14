@@ -15,6 +15,8 @@ from expected import CODES, CAPACITY, NODE_CPU, expected, share_failed, unusable
 from simulator import node_cpu
 
 CPU_MARGIN = 3.0   # percentage points
+ONE_REQUEST_BUSY_CPU = 85.0   # node CPU at concurrency 1 that says CPU is not following load (F26)
+TWO_GROUPS = 0.9   # a mean below this share of the median: response times in two groups (F27)
 
 # What currently fails because of a fault in the plugin (see TEST_PLAN.md). The scenario tests ignore these;
 # test_known_faults.py expects each one to fail, so a fix is noticed. Remove an entry when its fault is fixed.
@@ -588,6 +590,33 @@ def advice_rules(run, rep):
     return out
 
 
+def real_node_rules(run, rep):
+    """What real nodes showed in phase 9: CPU that does not follow load (F26), and response times in two groups (F27)."""
+    out = []
+    first = run.ramp[0] if run.ramp and run.ramp[0].concurrency == 1 else None
+    if not first:
+        return out
+    shown = {code for code, _ in rep.findings}
+    sentences = re.split(r"(?<=\.)\s+", rep.summary)
+    # F26: near full CPU with one request at a time while throughput still grew: more cores is not the answer
+    if run.world.mode != "none" and "LOW_HEADROOM" in shown:
+        cpu = node_cpu(first.cpu, max(run.world.server.nodes))
+        grew = max(l.rps for l in run.ramp) / first.rps if first.rps else 0
+        said = any("CPU" in s and re.search(r"(?i)(?<!\d)1 concurrent request\b|concurrency 1\b|one request at a time", s)
+                   for s in sentences)
+        if cpu >= ONE_REQUEST_BUSY_CPU and grew >= 2 and not said:
+            out.append(Problem("cpu-at-one", "the node used %.0f%% CPU at concurrency 1 while throughput grew %.1fx, but "
+                               "the report says only that it needs more cores" % (cpu, grew), "LOW_HEADROOM"))
+    # F27: at concurrency 1 the mean is well below the median: the median alone is not what a request typically takes
+    if "IDLE_LATENCY" in shown and first.latency_ms and first.p50 and first.latency_ms < TWO_GROUPS * first.p50:
+        line = next((s for s in sentences if "One request on its own" in s), "")
+        if not re.search(r"(?i)two groups|\bmean\b|on average", line):
+            out.append(Problem("idle-latency", "at concurrency 1 the mean is %.2f ms and the median %.2f ms, but the "
+                               "summary gives the median alone: %r" % (first.latency_ms, first.p50, line[:80]),
+                               "IDLE_LATENCY"))
+    return out
+
+
 def known(problem):
     return any(problem.rule == rule and problem.code in codes for _, rule, codes in KNOWN_FAULTS)
 
@@ -599,5 +628,6 @@ def unexplained(run):
 
 def check(run):
     rep = Report(run.html)
-    rules = (html_rules, label_rules, count_rules, verdict_rules, rendering_rules, cpu_rules, advice_rules)
+    rules = (html_rules, label_rules, count_rules, verdict_rules, rendering_rules, cpu_rules, advice_rules,
+             real_node_rules)
     return [v if isinstance(v, Problem) else Problem(*v.split(": ", 1)) for rule in rules for v in rule(run, rep)]

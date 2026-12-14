@@ -162,6 +162,12 @@ MESSAGES = {
     "CPU_AT_RECOMMENDED": "API node CPU at {at} (measured): about **{avg}%** on average, peak {peak}%.",
     "LOW_HEADROOM": "**Little CPU headroom at the recommended level.** The node is already using most of its CPU there, so "
                     "more capacity needs more CPU cores or a faster CPU, not more concurrency.",
+    "LOW_HEADROOM.busy_at_one": "**Little CPU headroom at the recommended level, but the node's CPU does not follow the "
+                                "load.** It already used about {at_one}% of its CPU at 1 concurrent request, while "
+                                "throughput still grew {grew} times with more concurrency. Threads that keep spinning "
+                                "while they wait for work (common with OpenMP or MKL in model libraries) do this, and then "
+                                "more cores may not raise capacity: limit those threads (for example `OMP_NUM_THREADS=1` "
+                                "in the API node's environment) and measure again.",
     "POD_AT_CPU_LIMIT": "**The pod is at its CPU limit** (about {avg}% of it at {at}). Kubernetes enforces a CPU limit by "
                         "pausing the container's threads for the rest of each 100 ms period once its quota is used "
                         "(throttling), which adds delays of up to about 100 ms to some requests: expect a group of slow "
@@ -194,6 +200,8 @@ MESSAGES = {
     "TARGET_BEST_LEVEL.exceeded": " The target was exceeded from {at} upward.",
     "TARGET_ALL": " The target was met at every tested level, so latency did not limit the result.",
     "IDLE_LATENCY": "One request on its own typically (median) takes about {ms}.",
+    "IDLE_LATENCY.two_groups": "One request on its own takes about {mean} on average, but its response times fall into "
+                               "two groups (median {median}), so no single figure is typical.",
     "MAIN_FAILURES.ab_non_2xx": "**{failed} requests in the main run failed or returned an HTTP error** ({non_2xx} "
                                 "non-2xx). Apache Bench does not say which status codes; throughput and latency of that "
                                 "run include them.",
@@ -869,6 +877,8 @@ def _render_capacity(f):
     if code == "CPU_AT_RECOMMENDED":
         return line(at=at(d["concurrency"]), avg="%.0f" % d["avg"], peak="%.0f" % d["peak"])
     if code == "LOW_HEADROOM":
+        if d.get("variant") == "busy_at_one":
+            return line("LOW_HEADROOM.busy_at_one", at_one="%.0f" % d["at_one"], grew="%.1f" % d["grew"])
         return line()
     if code == "POD_AT_CPU_LIMIT":
         return line(avg="%.0f" % d["avg"], at=_concurrent(", ".join(str(c) for c in d["levels"])))
@@ -921,7 +931,10 @@ def _render_tail(f):
             msgs.append(_m("TARGET_BEST_LEVEL.exceeded", at=_concurrent("%d" % d["first_exceeding"])))
     elif code == "IDLE_LATENCY":
         idle = d["idle"]
-        msgs = [_m(code, ms=_pms(idle, "p50") if idle.get("p50") is not None else _ms(idle.get("latency_ms")))]
+        if d.get("variant") == "two_groups":   # F27: the median alone is not what a request typically takes
+            msgs = [_m("IDLE_LATENCY.two_groups", mean=_ms(idle["latency_ms"]), median=_pms(idle, "p50"))]
+        else:
+            msgs = [_m(code, ms=_pms(idle, "p50") if idle.get("p50") is not None else _ms(idle.get("latency_ms")))]
     elif code == "MAIN_FAILURES" and d.get("variant") == "main_run":   # Python or vegeta, closed loop (F17)
         errs = d.get("errors") or {}
         msgs = [_m("MAIN_FAILURES.main_run", failed="%d" % d["failed"], total=d["total"] or "?",

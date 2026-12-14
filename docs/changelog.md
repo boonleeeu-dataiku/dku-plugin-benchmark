@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 0.9.1
+Fixes to the capacity summary's wording, found by real SSH and Kubernetes runs (test plan phase 9).
+- Little CPU headroom: when the node already used 85% or more of its CPU at 1 concurrent request while throughput still at least doubled with more concurrency, the summary says the node's CPU does not follow the load (threads spinning while they wait, as OpenMP or MKL do) and to limit those threads, instead of saying that more capacity needs more CPU cores.
+- One request on its own: when its response times fall into two groups (the mean below 90% of the median), the summary gives the mean and says so, instead of calling the median typical.
+
 ## 0.9.0
 Fixes to what the report measures and says, found by the automated checks (simulated API node, and real generators and collectors).
 - Kubernetes: each metrics-server reading is judged by its own window (often longer than 15 s), so a ramp step's or the main run's CPU no longer takes in load from before it.
