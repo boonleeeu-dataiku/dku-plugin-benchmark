@@ -2,7 +2,7 @@
 
 # Changelog
 
-## 0.9.6 (not released yet)
+## 0.9.6
 After a real SSH vegeta run with 0.9.5 and 20 s ramp steps (test plan phase 9).
 - "The node's CPU stayed high while throughput collapsed", when a later step or the main run did better: with ramp steps of 15 s or more it no longer calls the collapse a possible one-off stall or asks for longer steps. It says the step was too long for a passing stall, that the node handles that level badly, and to repeat the ramp or test levels around it (for example a thread, worker or connection pool size). Steps under 15 s keep the earlier wording.
 
