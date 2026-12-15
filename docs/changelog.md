@@ -2,7 +2,7 @@
 
 # Changelog
 
-## 0.9.5 (not released yet)
+## 0.9.5
 Fixes from a real SSH vegeta run with 0.9.4 (test plan phase 9).
 - The main-run CPU line and the bottom line give the same share of the peak: both use the main run's throughput as the summary quotes it (the slowest of repeated runs).
 - Past the safe ceiling, the bottom line says to plan on the recommended level, with its p95, and to stay at or below the safe ceiling, instead of planning on the safe ceiling.
