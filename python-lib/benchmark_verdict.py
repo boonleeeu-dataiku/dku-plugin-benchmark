@@ -21,6 +21,7 @@ SATURATED_CPU_PCT = 90       # single run: node saturated
 AT_LIMIT_CPU_PCT = 95        # ramp stopped with the node at its CPU limit
 OVERLOAD_CPU_PCT = 90        # "overloaded" needs the busiest node's measured CPU at or above this, or failures (F7, F11)
 OVERLOAD_COST_RATIO = 2      # CPU per request at the collapse against at the peak
+SHORT_RAMP_STEP_S = 15       # ramp steps shorter than this can be swamped by a passing stall
 UNEVEN_MAIN_FACTOR = 1.5     # a main run past the collapsed step serving this many times its throughput: a passing stall
 RAMP_MISSED_PEAK_FACTOR = 1.1   # main run throughput above this times the ramp's peak: the ramp missed the peak
 USABLE_SUCCESS_FRACTION = 0.99  # F1: a ramp step counts as usable only with at least this share successful
@@ -426,6 +427,7 @@ def capacity_findings(cap, inf=None, ctx=None):
                                     variant="uneven" if uneven else "steady", concurrency=deg["concurrency"], avg=b["avg"],
                                     cpu_ms_per_request=per_b, peak_cpu_ms_per_request=per_a,
                                     peak_concurrency=peak["concurrency"], step_s=ctx.get("step_seconds"),
+                                    short_steps=bool(ctx.get("step_seconds")) and ctx["step_seconds"] < SHORT_RAMP_STEP_S,
                                     main_concurrency=int(m["concurrency"]) if better_main else None,
                                     main_rps=m_rps if better_main else None,
                                     main_s=(ctx.get("repeat") or {}).get("run_s") if better_main else None))

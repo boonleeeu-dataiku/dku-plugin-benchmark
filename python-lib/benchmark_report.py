@@ -202,6 +202,12 @@ MESSAGES = {
                                        "CPU, against {peak_cost} ms at {peak_c} concurrent. {better}, so "
                                        "this may be a one-off stall during that step rather than steady overload "
                                        "overhead; {longer}.",
+    "CPU_HIGH_DURING_COLLAPSE.level": "At {at} the node's CPU averaged {avg}% while each request cost about {cost} ms of "
+                                      "CPU, against {peak_cost} ms at {peak_c} concurrent. {better}, and a {s} s step is "
+                                      "too long for a passing stall to explain, so this is not overhead that grows with "
+                                      "load: the node handles that level badly. Repeating the ramp, or testing levels around "
+                                      "{c}, would show whether it is steady node behaviour (for example the size of a "
+                                      "thread, worker or connection pool).",
     "CPU_HIGH_DURING_COLLAPSE.better.step": "A later step did better",
     "CPU_HIGH_DURING_COLLAPSE.better.main": "The main run did better at {at} (about {rps} requests/s{over})",
     "CPU_HIGH_DURING_COLLAPSE.over": " over {s} s",
@@ -1067,6 +1073,10 @@ def _render_capacity(f):
         better = _m("CPU_HIGH_DURING_COLLAPSE.better.main", at=at(d["main_concurrency"]), rps=_rps(d["main_rps"]),
                     over=_m("CPU_HIGH_DURING_COLLAPSE.over", s="%g" % d["main_s"]) if d.get("main_s") else "") \
             if d.get("main_concurrency") else _m("CPU_HIGH_DURING_COLLAPSE.better.step")
+        if step and not d.get("short_steps", True):
+            return line("CPU_HIGH_DURING_COLLAPSE.level", better=better, at=at(d["concurrency"]), avg="%.0f" % d["avg"],
+                        cost="%.1f" % d["cpu_ms_per_request"], peak_cost="%.1f" % d["peak_cpu_ms_per_request"],
+                        peak_c="%d" % d["peak_concurrency"], s="%g" % step, c="%d" % d["concurrency"])
         return line("CPU_HIGH_DURING_COLLAPSE.uneven", better=better, at=at(d["concurrency"]), avg="%.0f" % d["avg"],
                     cost="%.1f" % d["cpu_ms_per_request"], peak_cost="%.1f" % d["peak_cpu_ms_per_request"],
                     peak_c="%d" % d["peak_concurrency"], longer=longer)

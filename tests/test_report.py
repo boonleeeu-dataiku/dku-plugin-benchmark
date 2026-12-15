@@ -795,3 +795,15 @@ def test_a_bottom_line_past_the_safe_ceiling_plans_on_the_recommended_level():
     assert ("Plan on 4 concurrent requests, the recommended level (p95 7.2 ms), and stay at or below 8 concurrent "
             "requests") in text
     assert "33% of the peak" in text and "about 33% of the ramp's peak throughput" in text
+
+
+def test_a_collapse_line_on_long_ramp_steps_does_not_call_it_a_passing_stall():
+    ctx = _stopped_ctx()
+    ctx["step_seconds"] = 20
+    cap = bc.analyze_capacity(STOPPED)
+    inf = bc.infer_utilization(STOPPED, 288, 2.0, 32)
+    findings = bv.apply_suppresses(bv.capacity_findings(cap, inf, ctx))[0]
+    text = br.capacity_summary_text(cap, inf, ctx, findings)
+    assert "a 20 s step is too long for a passing stall to explain" in text
+    assert "testing levels around 16" in text
+    assert "one-off stall" not in text and "longer ramp steps" not in text
