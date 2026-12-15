@@ -2,7 +2,7 @@
 
 # Changelog
 
-## 0.9.8 (not released yet)
+## 0.9.8
 After a real SSH vegeta run with 0.9.7: three closed-loop runs at 32 concurrent, no ramp.
 - A run without the ramp, repeated in closed loop: the summary's first line gives the lowest throughput of the runs and the highest p50, p95 and p99, as the repeats line does. It used the run shown in the details (most failures, then highest p99), which can be the fastest run: it said 341 requests/s from "the worst of 3 runs" while the runs gave 319 to 341.
 - "The API node was saturated": at 90% CPU or more it now says that is all the CPU the node has, so at this load more requests only wait in line, instead of "close to out of CPU".
