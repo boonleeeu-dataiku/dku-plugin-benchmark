@@ -419,10 +419,10 @@ def _capacity(run, codes, numbers, bound, stalls, stalled, main, main_c, within)
         codes["MAIN_ABOVE_SAFE"] = False if not degraded and deg_known else None
         codes["RAMP_MISSED_PEAK"] = False if main_c <= peak.concurrency and peak_known else None
     if not open_loop and conclusive is True:
-        # agreed: the summary's bottom line, for a closed-loop main run no request failed at, the ramp found not past
-        # its peak or safe ceiling (sure only at or below the peak's concurrency)
-        codes["MAIN_HEADROOM"] = False if failed or codes.get("RAMP_MISSED_PEAK") or codes.get("MAIN_ABOVE_SAFE") \
-            else True if main_c <= peak.concurrency and peak_known else None
+        # agreed: the summary's bottom line, for a closed-loop main run no request failed at and the ramp did not miss
+        # the peak for: at or below the peak's concurrency, or past the safe ceiling (which it then says)
+        codes["MAIN_HEADROOM"] = False if failed or codes.get("RAMP_MISSED_PEAK") \
+            else True if (main_c <= peak.concurrency and peak_known) or codes.get("MAIN_ABOVE_SAFE") else None
 
     # agreed (F7, F11): "overloaded", beside a main run past the peak or the safe ceiling, needs failed requests or the
     # busiest node's measured CPU at 90% or more; never beside "the node was not the limit"

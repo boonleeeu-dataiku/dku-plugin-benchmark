@@ -7,7 +7,7 @@
 - Throughput flattened at about 100 requests/s: more than 4 concurrent requests only adds waiting. No collapse was seen up to 16 concurrent requests.
 - One request on its own typically (median) takes about 38 ms.
 - Your load (main run: 8 concurrent requests)
-- API node CPU during the main run (measured): about 99% on average, peak 99%, with the main run at about 100% of the ramp's peak throughput.
+- API node CPU during the main run (measured): about 99% on average, peak 99%, with the main run at about 100% of the ramp's peak throughput. That is all the CPU the node has, so at this load more requests only wait in line.
 - Bottom line
 - The main run (8 concurrent requests, about 100 requests/s) had no failures, but already used all the CPU the node may use, so there is no headroom for more traffic. More traffic needs more CPU cores or a faster CPU.
 Measured from the DSS host in steps of 5 s at concurrency levels 1, 2, 4, 8, 16; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.

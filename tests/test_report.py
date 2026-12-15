@@ -609,7 +609,9 @@ def test_the_main_runs_cpu_is_said_beside_the_ramps():
     assert _split_codes(_split_ctx(main_cpu=88.0))[0]["MAIN_CPU"]["data"]["variant"] == "near_limit"
     hot = _split_codes(_split_ctx(main_cpu=99.0))[0]["MAIN_CPU"]
     assert hot["data"]["variant"] == "at_limit" and hot["severity"] == "warn"
-    assert _split_codes(_split_ctx(main_cpu=99.0, pod_limit=False))[0]["MAIN_CPU"]["data"]["variant"] == "no_limit"
+    full = _split_codes(_split_ctx(main_cpu=99.0, pod_limit=False))[0]["MAIN_CPU"]
+    assert full["data"]["variant"] == "full" and full["severity"] == "warn"
+    assert _split_codes(_split_ctx(main_cpu=80.0, pod_limit=False))[0]["MAIN_CPU"]["data"]["variant"] == "no_limit"
     assert "MAIN_CPU" not in _split_codes(_split_ctx(main_cpu=None))[0]
 
 
@@ -709,3 +711,45 @@ def test_served_falls_back_to_the_successful_share_of_throughput():
     assert br._served({"rps": 1000.0, "served_rps": 300.0, "failed": 750, "total": 1000}) == 300.0
     kind, text = br.repeat_line({"runs": [_run(9000, None, None)] * 2, "run_s": 30, "rate": 300})
     assert "served" not in text
+
+
+# 0.9.3 SSH vegeta run: a closed-loop main run at 32, past the safe ceiling of 8; one uneven step past the peak
+UNEVEN = [{"concurrency": 1, "rps": 203, "latency_ms": 4.9, "p50": 4.5, "p95": 5.9, "p99": 11.6},
+          {"concurrency": 2, "rps": 340, "latency_ms": 5.9, "p50": 5.3, "p95": 11.1, "p99": 16.0},
+          {"concurrency": 4, "rps": 444, "latency_ms": 9.0, "p50": 7.8, "p95": 18.1, "p99": 31.6},
+          {"concurrency": 8, "rps": 565, "latency_ms": 14.1, "p50": 12.7, "p95": 27.7, "p99": 45.8},
+          {"concurrency": 16, "rps": 87, "latency_ms": 179, "p50": 178, "p95": 261, "p99": 295},
+          {"concurrency": 32, "rps": 277, "latency_ms": 114, "p50": 82.9, "p95": 303, "p99": 365}]
+
+
+def _past_safe_ctx():
+    full = {c: {"avg": a, "peak": a, "settled": True} for c, a in ((1, 95.0), (2, 100.0), (4, 100.0), (8, 100.0),
+                                                                   (16, 100.0), (32, 100.0))}
+    runs = [{"rps": r, "p50": 79.0, "p95": p, "p99": 375.0, "max": 500.0, "failed": 0, "total": 8500, "errors": {}}
+            for r, p in ((283, 301.0), (282, 299.0), (282, 294.0))]
+    return {"tested": [1, 2, 4, 8, 16, 32], "step_seconds": 5, "ramp_stop": "knee_confirmed", "node_cpu_by_c": full,
+            "collector": "ssh", "cores": 2.0, "keep_alive": True, "pod_cpu_limit": False,
+            "repeat": {"runs": runs, "run_s": 30, "concurrency": 32},
+            "main_cpu": {"avg": 99.8, "peak": 100.0, "node": "node-1", "nodes": 1, "pods": False},
+            "main": {"rate": None, "concurrency": 32, "rps": 282.6, "p95": 300.8, "failed": 0}}
+
+
+def test_a_main_run_past_the_safe_ceiling_gets_a_bottom_line_that_says_so():
+    ctx = _past_safe_ctx()
+    cap = bc.analyze_capacity(UNEVEN)
+    inf = bc.infer_utilization(UNEVEN, 282.6, 2.0, 32)
+    findings = bv.apply_suppresses(bv.capacity_findings(cap, inf, ctx))[0]
+    found = {f["code"]: f for f in findings}
+    head = found["MAIN_HEADROOM"]
+    assert head["data"]["variant"] == "closed_past_safe" and head["severity"] == "warn"
+    text = br.capacity_summary_text(cap, None, ctx, findings)
+    assert ("A load of 32 concurrent requests is past the safe ceiling of 8 concurrent requests: the node gave about "
+            "282 requests/s, 50% of the peak of about 565 requests/s, with p95 301 ms against 27.7 ms at the safe "
+            "ceiling. Plan on 8 concurrent requests or fewer") in text
+    assert text.index("Bottom line") < text.index("is past the safe ceiling")
+    assert "That is all the CPU the node has" in text
+    # one slow step past the peak, then a better one: the CPU-at-collapse line is hedged, not a firm "overload" claim
+    collapse = found["CPU_HIGH_DURING_COLLAPSE"]
+    assert collapse["data"]["variant"] == "uneven" and collapse["severity"] == "info"
+    assert "may be a one-off stall" in text and "longer ramp steps than 5 s would tell" in text
+    assert "points to overload overhead" not in text

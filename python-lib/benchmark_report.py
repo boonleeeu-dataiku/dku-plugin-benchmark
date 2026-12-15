@@ -198,6 +198,12 @@ MESSAGES = {
                                 "{avg}%, yet each request cost about {cost} ms of CPU against {peak_cost} ms at {peak_c} "
                                 "concurrent. That points to overload overhead on the node, not just requests waiting in "
                                 "line.",
+    "CPU_HIGH_DURING_COLLAPSE.uneven": "At {at} the node's CPU averaged {avg}% while each request cost about {cost} ms of "
+                                       "CPU, against {peak_cost} ms at {peak_c} concurrent. A later step did better, so "
+                                       "this may be a one-off stall during that step rather than steady overload "
+                                       "overhead; {longer}.",
+    "CPU_HIGH_DURING_COLLAPSE.longer": "longer ramp steps than {s} s would tell",
+    "CPU_HIGH_DURING_COLLAPSE.longer_plain": "repeating the ramp would tell",
     "FLATTENED": "**Throughput flattened** at about {rps} requests/s: more than {knee} only adds waiting. No collapse was "
                  "seen up to {highest}.",
     "NODE_AT_CPU_LIMIT": "The node's CPU was already at about {avg}% at {at}, so the node is at its CPU limit: more "
@@ -229,6 +235,9 @@ MESSAGES = {
     "MAIN_CPU.at_limit": " **The pod is at its CPU limit at this load too**, so Kubernetes throttles it: expect a group "
                          "of slow requests at p90 and above. Raise the pod's CPU limit or add pods.",
     "MAIN_CPU.no_limit": "",
+    "MAIN_CPU.full": " **That is all the CPU the {who_short} has**, so at this load more requests only wait in line.",
+    "MAIN_CPU.who_short.node": "node",
+    "MAIN_CPU.who_short.pod": "pod",
     "MAIN_HEADROOM.fits": "**{rate} requests/s fits, with about {head}% of throughput to spare** before the peak of about "
                           "{peak} requests/s. Plan real traffic up to about {plan} requests/s ({share} of the peak) to "
                           "keep responses fast{more}.",
@@ -244,6 +253,10 @@ MESSAGES = {
     "MAIN_HEADROOM.closed_full.at_rec": "**A load of {at} is the recommended level, the most the node usefully "
                                         "takes**: about {rps} requests/s, against a peak of about {peak} requests/s. "
                                         "More concurrency only adds waiting.{more}",
+    "MAIN_HEADROOM.closed_past_safe": "**A load of {at} is past the safe ceiling of {safe}**: the node gave about {rps} "
+                                      "requests/s, {share}% of the peak of about {peak} requests/s{slower}. Plan on "
+                                      "{safe} or fewer; more concurrency only slows the node down.",
+    "MAIN_HEADROOM.closed_past_safe.slower": ", with p95 {p95} against {safe_p95} at the safe ceiling",
     "MAIN_HEADROOM.load.open": "{rate} requests/s",
     "MAIN_HEADROOM.load.closed": "{at}, about {rps} requests/s",
     "MAIN_HEADROOM.at_cpu_limit": "**The main run ({load}) had no failures, but already used all the CPU the {who} "
@@ -1041,6 +1054,13 @@ def _render_capacity(f):
                     c="%d" % deg["concurrency"], rps=_rps(deg["rps"]), drop="%.0f" % d["drop_pct"], pcts=_pcts(deg),
                     keep=_m("SAFE_CEILING.at_or_below", at=at(safe)) if safe
                     else _m("SAFE_CEILING.below", at=at(deg["concurrency"])))
+    if code == "CPU_HIGH_DURING_COLLAPSE" and d.get("variant") == "uneven":
+        step = d.get("step_s")
+        longer = _m("CPU_HIGH_DURING_COLLAPSE.longer", s="%g" % step) if step else \
+            _m("CPU_HIGH_DURING_COLLAPSE.longer_plain")
+        return line("CPU_HIGH_DURING_COLLAPSE.uneven", at=at(d["concurrency"]), avg="%.0f" % d["avg"],
+                    cost="%.1f" % d["cpu_ms_per_request"], peak_cost="%.1f" % d["peak_cpu_ms_per_request"],
+                    peak_c="%d" % d["peak_concurrency"], longer=longer)
     if code == "CPU_HIGH_DURING_COLLAPSE":
         return line(at=at(d["concurrency"]), avg="%.0f" % d["avg"], cost="%.1f" % d["cpu_ms_per_request"],
                     peak_cost="%.1f" % d["peak_cpu_ms_per_request"], peak_c="%d" % d["peak_concurrency"])
@@ -1050,8 +1070,14 @@ def _render_capacity(f):
         who = ("busiest_" if d["nodes"] > 1 else "") + ("pod" if d["pods"] else "node")
         return line(who=_m("MAIN_CPU.who." + who), avg="%.0f" % d["avg"], peak="%.0f" % d["peak"],
                     share=_m("MAIN_CPU.share", pct="%.0f" % (100 * d["share"])) if d["share"] else "",
-                    tail=_m("MAIN_CPU." + d["variant"]))
+                    tail=_m("MAIN_CPU." + d["variant"], who_short=_m("MAIN_CPU.who_short." + ("pod" if d["pods"] else "node"))))
     if code == "MAIN_HEADROOM":
+        if d["variant"] == "closed_past_safe":
+            slower = _m("MAIN_HEADROOM.closed_past_safe.slower", p95=_ms(d["p95"]), safe_p95=_ms(d["safe_p95"])) \
+                if d.get("p95") is not None and d.get("safe_p95") is not None else ""
+            return line("MAIN_HEADROOM.closed_past_safe", at=_concurrent(d["concurrency"]),
+                        safe=_concurrent(d["safe_concurrency"]), rps=_rps(d["rps"]), peak=_rps(d["peak_rps"]),
+                        share="%.0f" % (100.0 * d["rps"] / d["peak_rps"]), slower=slower)
         more = "none" if not d["cpu_bound"] else "pod" if d["pods"] else "node"
         if d["variant"] == "at_cpu_limit":
             who = "pod" if d["pods"] else "node"

@@ -8,7 +8,7 @@
 - One request on its own typically (median) takes about 38.1 ms.
 - Your load (main run: 130 requests/s, open loop, 3 runs of 30 s)
 - Every run rejected requests (read: connection reset by peer x2700), with 23.1% of requests failing, and the node served about 100 requests/s. Worst p99 47.8 ms. This rate is not sustainable; plan real traffic below it.
-- API node CPU during the main run (measured): about 99% on average, peak 99%, with the main run at about 130% of the ramp's peak throughput.
+- API node CPU during the main run (measured): about 99% on average, peak 99%, with the main run at about 130% of the ramp's peak throughput. That is all the CPU the node has, so at this load more requests only wait in line.
 Measured from the DSS host in steps of 5 s at concurrency levels 1, 2, 4, 8, 16; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
 ## Concurrency ramp: 5 s steps at concurrency 1, 2, 4, 8, 16
 ### Ramp: throughput and response time by concurrency (measured from outside the node)

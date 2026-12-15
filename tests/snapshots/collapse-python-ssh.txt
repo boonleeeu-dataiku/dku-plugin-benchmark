@@ -8,6 +8,8 @@
 - One request on its own typically (median) takes about 38.1 ms.
 - Your load (main run: 8 concurrent requests)
 - API node CPU during the main run (measured): about 41% on average, peak 41%, with the main run at about 40% of the ramp's peak throughput.
+- Bottom line
+- A load of 8 concurrent requests is past the safe ceiling of 4 concurrent requests: the node gave about 40 requests/s, 40% of the peak of about 100 requests/s, with p95 236 ms against 47.0 ms at the safe ceiling. Plan on 4 concurrent requests or fewer; more concurrency only slows the node down.
 Measured from the DSS host in steps of 5 s at concurrency levels 1, 2, 4, 8, 16; the true peak can fall between tested levels. Response times include network time between the DSS host and the node. Concurrency = requests in flight at the same time.
 ## Concurrency ramp: 5 s steps at concurrency 1, 2, 4, 8, 16
 ### Ramp: throughput and response time by concurrency (measured from outside the node)

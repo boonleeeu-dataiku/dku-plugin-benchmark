@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 0.9.4 (not released yet)
+The capacity summary says what a main run past the safe ceiling means, after a real SSH vegeta run (test plan phase 9).
+- A closed-loop main run above the safe ceiling gets a bottom line: what the node gave there against the peak, its p95 against the safe ceiling's, and to plan on the safe ceiling or fewer. Before, the summary had no bottom line, and the "above the safe ceiling" and "overloaded" notes only showed under the main run's tables.
+- The main run's CPU line says when the node (or a pod without a CPU limit) used 90% or more of its CPU: that is all the CPU it has, so more requests only wait in line.
+- "The node's CPU stayed high while throughput collapsed" no longer claims overload overhead from a single step when a later ramp step did better: it says the step may be a one-off stall and that longer ramp steps would tell.
+
 ## 0.9.3
 A report whose requests failed stays readable and says what the node served, after a real SSH vegeta run (test plan phase 9).
 - vegeta's connection errors are named without the connection's addresses (`read: connection reset by peer`), so the failures of thousands of connections count as one kind of error instead of one kind each. That run's report had 17,758 error rows and a summary line of 1.7 MB.
