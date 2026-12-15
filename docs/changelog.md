@@ -2,7 +2,7 @@
 
 # Changelog
 
-## 0.9.4 (not released yet)
+## 0.9.4
 The capacity summary says what a main run past the safe ceiling means, after a real SSH vegeta run (test plan phase 9).
 - A closed-loop main run above the safe ceiling gets a bottom line: what the node gave there against the peak, its p95 against the safe ceiling's, and to plan on the safe ceiling or fewer. Before, the summary had no bottom line, and the "above the safe ceiling" and "overloaded" notes only showed under the main run's tables.
 - The main run's CPU line says when the node (or a pod without a CPU limit) used 90% or more of its CPU: that is all the CPU it has, so more requests only wait in line.
