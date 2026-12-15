@@ -201,13 +201,13 @@ MESSAGES = {
     "CPU_HIGH_DURING_COLLAPSE.uneven": "At {at} the node's CPU averaged {avg}% while each request cost about {cost} ms of "
                                        "CPU, against {peak_cost} ms at {peak_c} concurrent. {better}, so "
                                        "this may be a one-off stall during that step rather than steady overload "
-                                       "overhead; {longer}.",
+                                       "overhead; {longer}. Do not size from results above the peak.",
     "CPU_HIGH_DURING_COLLAPSE.level": "At {at} the node's CPU averaged {avg}% while each request cost about {cost} ms of "
                                       "CPU, against {peak_cost} ms at {peak_c} concurrent. {better}, and a {s} s step is "
                                       "too long for a passing stall to explain, so this is not overhead that grows with "
                                       "load: the node handles that level badly. Repeating the ramp, or testing levels around "
                                       "{c}, would show whether it is steady node behaviour (for example the size of a "
-                                      "thread, worker or connection pool).",
+                                      "thread, worker or connection pool). Do not size from results above the peak.",
     "CPU_HIGH_DURING_COLLAPSE.better.step": "A later step did better",
     "CPU_HIGH_DURING_COLLAPSE.better.main": "The main run did better at {at} (about {rps} requests/s{over})",
     "CPU_HIGH_DURING_COLLAPSE.over": " over {s} s",

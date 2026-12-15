@@ -440,7 +440,11 @@ def capacity_findings(cap, inf=None, ctx=None):
     else:
         out.append(_finding("NO_SLOWDOWN", "info", highest_tested=cap.get("highest_tested"),
                             ramp_stop_text=ctx.get("ramp_stop_text")))
-    return out + _capacity_tail_findings(cap, inf, ctx)
+    tail = _capacity_tail_findings(cap, inf, ctx)
+    # a hedged collapse line already says throughput past the peak was uneven and what would tell: one line, not two
+    if any(f["code"] == "CPU_HIGH_DURING_COLLAPSE" and f["data"].get("variant") == "uneven" for f in out):
+        tail = [f for f in tail if f["code"] != "ERRATIC_PAST_PEAK"]
+    return out + tail
 
 
 def _capacity_tail_findings(cap, inf, ctx):

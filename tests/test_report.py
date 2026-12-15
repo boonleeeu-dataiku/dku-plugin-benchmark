@@ -753,6 +753,9 @@ def test_a_main_run_past_the_safe_ceiling_gets_a_bottom_line_that_says_so():
     assert collapse["data"]["variant"] == "uneven" and collapse["severity"] == "info"
     assert "may be a one-off stall" in text and "longer ramp steps than 5 s would tell" in text
     assert "points to overload overhead" not in text
+    # the not-monotonic line is folded into it: the advice is said once
+    assert "ERRATIC_PAST_PEAK" not in found and "was not monotonic" not in text
+    assert "Do not size from results above the peak." in text
 
 
 # 0.9.4 SSH vegeta run: the ramp stopped at its collapsed step (16), and the 30 s main runs at 32 served far more
