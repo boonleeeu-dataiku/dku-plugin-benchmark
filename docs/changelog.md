@@ -2,7 +2,7 @@
 
 # Changelog
 
-## 0.9.7 (not released yet)
+## 0.9.7
 - When the line on CPU during a collapse is hedged (a later step or the main run did better), it also says not to size from results above the peak, and the separate "Throughput past the peak was not monotonic" line is left out: the same advice once, not twice.
 
 ## 0.9.6
