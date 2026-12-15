@@ -21,6 +21,7 @@ SATURATED_CPU_PCT = 90       # single run: node saturated
 AT_LIMIT_CPU_PCT = 95        # ramp stopped with the node at its CPU limit
 OVERLOAD_CPU_PCT = 90        # "overloaded" needs the busiest node's measured CPU at or above this, or failures (F7, F11)
 OVERLOAD_COST_RATIO = 2      # CPU per request at the collapse against at the peak
+UNEVEN_MAIN_FACTOR = 1.5     # a main run past the collapsed step serving this many times its throughput: a passing stall
 RAMP_MISSED_PEAK_FACTOR = 1.1   # main run throughput above this times the ramp's peak: the ramp missed the peak
 USABLE_SUCCESS_FRACTION = 0.99  # F1: a ramp step counts as usable only with at least this share successful
 SINGLE_RUN_MAX_FAILED = 0.01    # F1: a single closed-loop run above this failed share is unusable
@@ -415,10 +416,19 @@ def capacity_findings(cap, inf=None, ctx=None):
             if per_b >= OVERLOAD_COST_RATIO * per_a:
                 # a later step that did better (an uneven ramp past the peak) makes this one step weak evidence: say so
                 uneven = bool(((inf or {}).get("past_knee") or {}).get("erratic"))
+                # or a closed-loop main run at higher concurrency that served much more than this step (a longer run
+                # than a ramp step): this step then caught a passing stall, not the node's steady state
+                m, m_rps = ctx.get("main") or {}, main_load_rps(ctx)
+                better_main = (not m.get("rate") and m.get("concurrency") and m_rps
+                               and int(m["concurrency"]) > deg["concurrency"] and m_rps >= UNEVEN_MAIN_FACTOR * deg["rps"])
+                uneven = uneven or bool(better_main)
                 out.append(_finding("CPU_HIGH_DURING_COLLAPSE", "info" if uneven else "warn",
                                     variant="uneven" if uneven else "steady", concurrency=deg["concurrency"], avg=b["avg"],
                                     cpu_ms_per_request=per_b, peak_cpu_ms_per_request=per_a,
-                                    peak_concurrency=peak["concurrency"], step_s=ctx.get("step_seconds")))
+                                    peak_concurrency=peak["concurrency"], step_s=ctx.get("step_seconds"),
+                                    main_concurrency=int(m["concurrency"]) if better_main else None,
+                                    main_rps=m_rps if better_main else None,
+                                    main_s=(ctx.get("repeat") or {}).get("run_s") if better_main else None))
     elif ctx.get("ramp_stop") == "knee_confirmed" or cap.get("flat_at"):
         knee = (inf or {}).get("saturation_concurrency") or cap.get("flat_at") or rec["concurrency"]
         out.append(_finding("FLATTENED", "info", rps=peak["rps"], knee=knee, highest_tested=cap.get("highest_tested")))
@@ -476,6 +486,17 @@ def _capacity_tail_findings(cap, inf, ctx):
     return out + main_headroom_findings(cap, ctx)
 
 
+def main_load_rps(ctx):
+    """The main run's throughput as the summary quotes it: the open-loop rate asked for, else the lowest of the repeated
+    runs (the "288 to 297 requests/s" line's first figure), else the one run's. One figure for every share of the peak."""
+    m = ctx.get("main") or {}
+    if m.get("rate"):
+        return m["rate"]
+    runs = (ctx.get("repeat") or {}).get("runs") or []
+    rates = [r["rps"] for r in runs if r.get("rps") is not None]
+    return min(rates) if rates else m.get("rps")
+
+
 def main_cpu_findings(cap, ctx):
     """The node's measured CPU during the main run, beside the ramp's: the ramp pushes the node to its peak, the main run
     shows what the load that was asked for costs. Variants (Kubernetes with a CPU limit): below_limit, near_limit,
@@ -483,8 +504,8 @@ def main_cpu_findings(cap, ctx):
     nc = ctx.get("main_cpu")
     if not nc or nc.get("avg") is None:
         return []
-    m, peak = ctx.get("main") or {}, (cap.get("peak") or {}).get("rps")
-    sent = m.get("rate") or m.get("rps")
+    peak = (cap.get("peak") or {}).get("rps")
+    sent = main_load_rps(ctx)
     try:
         share = float(sent) / peak if sent and peak else None
     except (TypeError, ValueError):
@@ -547,7 +568,8 @@ def main_headroom_findings(cap, ctx):
             # past the safe ceiling: the node gave less than at the ceiling, and slower; say to come back to it
             return [_finding("MAIN_HEADROOM", "warn", variant="closed_past_safe", loop="closed", concurrency=c, rps=rps,
                              p95=p95, peak_rps=peak_rps, safe_concurrency=safe["concurrency"],
-                             safe_rps=safe.get("rps"), safe_p95=safe.get("p95"))]
+                             safe_rps=safe.get("rps"), safe_p95=safe.get("p95"),
+                             rec_concurrency=rec.get("concurrency"), rec_p95=rec.get("p95"))]
         loop, load = "closed", rps
     plan = bc.RECOMMEND_FRACTION * peak_rps
     by_c = ctx.get("node_cpu_by_c") or {}

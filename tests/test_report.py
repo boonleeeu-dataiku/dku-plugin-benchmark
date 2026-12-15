@@ -753,3 +753,45 @@ def test_a_main_run_past_the_safe_ceiling_gets_a_bottom_line_that_says_so():
     assert collapse["data"]["variant"] == "uneven" and collapse["severity"] == "info"
     assert "may be a one-off stall" in text and "longer ramp steps than 5 s would tell" in text
     assert "points to overload overhead" not in text
+
+
+# 0.9.4 SSH vegeta run: the ramp stopped at its collapsed step (16), and the 30 s main runs at 32 served far more
+STOPPED = UNEVEN[:5]
+
+
+def _stopped_ctx():
+    ctx = _past_safe_ctx()
+    ctx["tested"] = [1, 2, 4, 8, 16]
+    ctx["repeat"]["runs"] = [dict(r, rps=v) for r, v in zip(ctx["repeat"]["runs"], (288, 294, 297))]
+    ctx["main"]["rps"] = 294.1
+    return ctx
+
+
+def test_a_main_run_that_did_better_than_the_collapsed_step_hedges_the_collapse_line():
+    ctx = _stopped_ctx()
+    cap = bc.analyze_capacity(STOPPED)
+    inf = bc.infer_utilization(STOPPED, 288, 2.0, 32)
+    findings = bv.apply_suppresses(bv.capacity_findings(cap, inf, ctx))[0]
+    found = {f["code"]: f for f in findings}
+    collapse = found["CPU_HIGH_DURING_COLLAPSE"]
+    assert collapse["data"]["variant"] == "uneven" and collapse["data"]["main_concurrency"] == 32
+    text = br.capacity_summary_text(cap, inf, ctx, findings)
+    assert "The main run did better at 32 concurrent requests (about 288 requests/s over 30 s)" in text
+    # one figure for the main run's share of the peak, in the CPU line and the bottom line alike
+    share = found["MAIN_CPU"]["data"]["share"]
+    assert abs(share - 288 / 565.0) < 1e-9
+
+
+def test_a_bottom_line_past_the_safe_ceiling_plans_on_the_recommended_level():
+    steps = [{"concurrency": 1, "rps": 334, "latency_ms": 3.0, "p50": 2.9, "p95": 3.6, "p99": 4.4},
+             {"concurrency": 2, "rps": 622, "latency_ms": 3.2, "p50": 3.0, "p95": 4.1, "p99": 6.4},
+             {"concurrency": 4, "rps": 814, "latency_ms": 4.9, "p50": 4.6, "p95": 7.2, "p99": 10.2},
+             {"concurrency": 8, "rps": 862, "latency_ms": 9.3, "p50": 8.3, "p95": 17.0, "p99": 24.9},
+             {"concurrency": 16, "rps": 158, "latency_ms": 100, "p50": 107, "p95": 231, "p99": 266}]
+    ctx = _stopped_ctx()
+    cap = bc.analyze_capacity(steps)
+    findings = bv.apply_suppresses(bv.capacity_findings(cap, None, ctx))[0]
+    text = br.capacity_summary_text(cap, None, ctx, findings)
+    assert ("Plan on 4 concurrent requests, the recommended level (p95 7.2 ms), and stay at or below 8 concurrent "
+            "requests") in text
+    assert "33% of the peak" in text and "about 33% of the ramp's peak throughput" in text

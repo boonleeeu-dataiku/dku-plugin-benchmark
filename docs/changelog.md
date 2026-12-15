@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 0.9.5 (not released yet)
+Fixes from a real SSH vegeta run with 0.9.4 (test plan phase 9).
+- The main-run CPU line and the bottom line give the same share of the peak: both use the main run's throughput as the summary quotes it (the slowest of repeated runs).
+- Past the safe ceiling, the bottom line says to plan on the recommended level, with its p95, and to stay at or below the safe ceiling, instead of planning on the safe ceiling.
+- "The node's CPU stayed high while throughput collapsed" is also hedged when a closed-loop main run at higher concurrency served at least 1.5 times the collapsed step's throughput: that step then caught a passing stall.
+
 ## 0.9.4
 The capacity summary says what a main run past the safe ceiling means, after a real SSH vegeta run (test plan phase 9).
 - A closed-loop main run above the safe ceiling gets a bottom line: what the node gave there against the peak, its p95 against the safe ceiling's, and to plan on the safe ceiling or fewer. Before, the summary had no bottom line, and the "above the safe ceiling" and "overloaded" notes only showed under the main run's tables.

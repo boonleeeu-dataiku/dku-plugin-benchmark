@@ -199,9 +199,12 @@ MESSAGES = {
                                 "concurrent. That points to overload overhead on the node, not just requests waiting in "
                                 "line.",
     "CPU_HIGH_DURING_COLLAPSE.uneven": "At {at} the node's CPU averaged {avg}% while each request cost about {cost} ms of "
-                                       "CPU, against {peak_cost} ms at {peak_c} concurrent. A later step did better, so "
+                                       "CPU, against {peak_cost} ms at {peak_c} concurrent. {better}, so "
                                        "this may be a one-off stall during that step rather than steady overload "
                                        "overhead; {longer}.",
+    "CPU_HIGH_DURING_COLLAPSE.better.step": "A later step did better",
+    "CPU_HIGH_DURING_COLLAPSE.better.main": "The main run did better at {at} (about {rps} requests/s{over})",
+    "CPU_HIGH_DURING_COLLAPSE.over": " over {s} s",
     "CPU_HIGH_DURING_COLLAPSE.longer": "longer ramp steps than {s} s would tell",
     "CPU_HIGH_DURING_COLLAPSE.longer_plain": "repeating the ramp would tell",
     "FLATTENED": "**Throughput flattened** at about {rps} requests/s: more than {knee} only adds waiting. No collapse was "
@@ -255,7 +258,10 @@ MESSAGES = {
                                         "More concurrency only adds waiting.{more}",
     "MAIN_HEADROOM.closed_past_safe": "**A load of {at} is past the safe ceiling of {safe}**: the node gave about {rps} "
                                       "requests/s, {share}% of the peak of about {peak} requests/s{slower}. Plan on "
-                                      "{safe} or fewer; more concurrency only slows the node down.",
+                                      "{plan}; more concurrency only slows the node down.",
+    "MAIN_HEADROOM.closed_past_safe.plan": "{safe} or fewer",
+    "MAIN_HEADROOM.closed_past_safe.plan_rec": "{rec}, the recommended level{rec_p95}, and stay at or below {safe}",
+    "MAIN_HEADROOM.closed_past_safe.rec_p95": " (p95 {p95})",
     "MAIN_HEADROOM.closed_past_safe.slower": ", with p95 {p95} against {safe_p95} at the safe ceiling",
     "MAIN_HEADROOM.load.open": "{rate} requests/s",
     "MAIN_HEADROOM.load.closed": "{at}, about {rps} requests/s",
@@ -1058,7 +1064,10 @@ def _render_capacity(f):
         step = d.get("step_s")
         longer = _m("CPU_HIGH_DURING_COLLAPSE.longer", s="%g" % step) if step else \
             _m("CPU_HIGH_DURING_COLLAPSE.longer_plain")
-        return line("CPU_HIGH_DURING_COLLAPSE.uneven", at=at(d["concurrency"]), avg="%.0f" % d["avg"],
+        better = _m("CPU_HIGH_DURING_COLLAPSE.better.main", at=at(d["main_concurrency"]), rps=_rps(d["main_rps"]),
+                    over=_m("CPU_HIGH_DURING_COLLAPSE.over", s="%g" % d["main_s"]) if d.get("main_s") else "") \
+            if d.get("main_concurrency") else _m("CPU_HIGH_DURING_COLLAPSE.better.step")
+        return line("CPU_HIGH_DURING_COLLAPSE.uneven", better=better, at=at(d["concurrency"]), avg="%.0f" % d["avg"],
                     cost="%.1f" % d["cpu_ms_per_request"], peak_cost="%.1f" % d["peak_cpu_ms_per_request"],
                     peak_c="%d" % d["peak_concurrency"], longer=longer)
     if code == "CPU_HIGH_DURING_COLLAPSE":
@@ -1075,7 +1084,14 @@ def _render_capacity(f):
         if d["variant"] == "closed_past_safe":
             slower = _m("MAIN_HEADROOM.closed_past_safe.slower", p95=_ms(d["p95"]), safe_p95=_ms(d["safe_p95"])) \
                 if d.get("p95") is not None and d.get("safe_p95") is not None else ""
-            return line("MAIN_HEADROOM.closed_past_safe", at=_concurrent(d["concurrency"]),
+            rec_c = d.get("rec_concurrency")
+            plan = _m("MAIN_HEADROOM.closed_past_safe.plan_rec", rec=_concurrent(rec_c),
+                      safe=_concurrent(d["safe_concurrency"]),
+                      rec_p95=_m("MAIN_HEADROOM.closed_past_safe.rec_p95", p95=_ms(d["rec_p95"]))
+                      if d.get("rec_p95") is not None else "") \
+                if rec_c and rec_c < d["safe_concurrency"] else \
+                _m("MAIN_HEADROOM.closed_past_safe.plan", safe=_concurrent(d["safe_concurrency"]))
+            return line("MAIN_HEADROOM.closed_past_safe", at=_concurrent(d["concurrency"]), plan=plan,
                         safe=_concurrent(d["safe_concurrency"]), rps=_rps(d["rps"]), peak=_rps(d["peak_rps"]),
                         share="%.0f" % (100.0 * d["rps"] / d["peak_rps"]), slower=slower)
         more = "none" if not d["cpu_bound"] else "pod" if d["pods"] else "node"
