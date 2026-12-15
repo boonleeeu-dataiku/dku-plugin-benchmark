@@ -306,6 +306,7 @@ MESSAGES = {
     "SINGLE_RUN.closed": "{title} This is one measurement at {how}: about **{rps} requests/s** ({pcts}).",
     "TEXT.this_run": "this run",
     "SINGLE_RUN.worst_of": " Figures in this line are from the worst of {n} runs.",
+    "SINGLE_RUN.lowest_of": " Throughput is the lowest of the {n} runs, and each response time the highest.",
     "MAIN_FAILURES.single_run": "{failed} of {total} requests failed in this run{pct}.{kinds}{advice}",
     "MAIN_FAILURES.main_run": "**{failed} of {total} requests failed in the main run{pct}.**{kinds} The ramp's figures "
                               "above come from its own steps; see the main run's results below.",
@@ -316,8 +317,8 @@ MESSAGES = {
     "NODE_SATURATED.busiest": "**The busiest of the {n} {what} ({node}) was saturated.**",
     "NODE_SATURATED.nodes": "API nodes",
     "NODE_SATURATED.pods": "pods",
-    "NODE_SATURATED": "{head} Its CPU averaged {avg}% (peak {peak}%) during this run, so it was "
-                      "close to out of CPU. That does not mean this rate is the node's maximum: past its peak, throughput "
+    "NODE_SATURATED": "{head} Its CPU averaged {avg}% (peak {peak}%) during this run: that is all the CPU it has, "
+                      "so at this load more requests only wait in line. That does not mean this rate is the node's maximum: past its peak, throughput "
                       "can drop. Run the concurrency ramp to find the peak.",
     "CPU_SINGLE_RUN": "API node CPU during this run (measured): about **{avg}%** on average, peak {peak}%.",
     "CPU_SINGLE_RUN.busiest": "CPU of the busiest of the {n} {what} ({node}) during this run (measured): about **{avg}%** "
@@ -1222,7 +1223,7 @@ def single_run_line(f):
         how = _concurrent(d["concurrency"], trim=False) if d["concurrency"] else _m("TEXT.this_run")
         msgs = [_m("SINGLE_RUN.closed", title=title, how=how, rps=_rps(d["rps"]), pcts=_pcts(main))]
     if d["runs"] and d["variant"] != "open_dead":
-        msgs.append(_m("SINGLE_RUN.worst_of", n=d["runs"]))
+        msgs.append(_m("SINGLE_RUN.lowest_of" if d.get("across_runs") else "SINGLE_RUN.worst_of", n=d["runs"]))
     return Line(f["severity"], f["code"], *msgs)
 
 

@@ -1,6 +1,6 @@
 ## Run summary
 - Single run, not a capacity test. This is one measurement at 8 concurrent requests: about 100 requests/s (p50 79.8 ms, p95 94.4 ms, p99 95.7 ms).
-- The busiest of the 2 API nodes (node-1) was saturated. Its CPU averaged 99% (peak 99%) during this run, so it was close to out of CPU. That does not mean this rate is the node's maximum: past its peak, throughput can drop. Run the concurrency ramp to find the peak.
+- The busiest of the 2 API nodes (node-1) was saturated. Its CPU averaged 99% (peak 99%) during this run: that is all the CPU it has, so at this load more requests only wait in line. That does not mean this rate is the node's maximum: past its peak, throughput can drop. Run the concurrency ramp to find the peak.
 - Peak throughput, recommended concurrency and the safe ceiling are not available. Tick Run a concurrency ramp to get them.
 ## Main run: 3000 requests, concurrency 8 (closed loop)
 PYTHON LOAD GENERATOR:

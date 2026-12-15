@@ -196,6 +196,19 @@ def test_repeat_in_summaries():
     assert "worst of 2 runs" in joined and "1 of 2 runs rejected requests" in joined
 
 
+def test_a_repeated_closed_loop_headline_gives_the_slowest_run_and_the_worst_response_times():
+    # 0.9.7 SSH run: the worst run (highest p99) was the fastest, so the headline said 341 requests/s from the "worst"
+    runs = [dict(rps=341, p50=63.6, p95=269, p99=338, max=514, failed=0, total=10262, errors={}),
+            dict(rps=319, p50=71.0, p95=271, p99=331, max=456, failed=0, total=9589, errors={}),
+            dict(rps=324, p50=69.5, p95=269, p99=332, max=469, failed=0, total=9749, errors={})]
+    rep = {"runs": runs, "run_s": 30, "concurrency": 32}
+    main = {"rps": 341, "p50": 63.6, "p95": 269, "p99": 338, "failed": 0, "total": 10262}
+    head = br.single_run_lines(main, None, 95, 32, repeat=rep)[0][1]
+    assert "319 requests/s" in head and "341" not in head
+    assert "p50 71 ms" in head and "p95 271 ms" in head and "p99 338 ms" in head
+    assert "lowest of the 3 runs" in head and "worst of" not in head
+
+
 def test_node_cpu_in_ramp_table_and_capacity_summary():
     ramp = [dict(s) for s in RUN2P]
     for s in ramp:

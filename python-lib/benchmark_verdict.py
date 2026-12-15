@@ -599,14 +599,24 @@ def main_headroom_findings(cap, ctx):
 
 def single_run_finding(main, concurrency=None, open_loop=False, rate=None, repeat=None):
     """What one run without the ramp measured, its summary's first line (phase 7, Q8). Variants: closed, open, and
-    open_dead (an open-loop run that every request failed, F23). main: the worst run when repeated."""
+    open_dead (an open-loop run that every request failed, F23). main: the worst run when repeated; a repeated closed
+    loop gives the lowest throughput and the highest percentiles of its runs instead (across_runs)."""
     failed, total = main.get("failed") or 0, main.get("total") or 0
     open_rate = bool(open_loop and rate)
     variant = "open_dead" if open_rate and total and failed == total else "open" if open_rate else "closed"
-    return _finding("SINGLE_RUN", "info", variant=variant, rps=main.get("rps"), p50=main.get("p50"),
-                    p95=main.get("p95"), p99=main.get("p99"), failed=failed, total=total,
+    figures = {k: main.get(k) for k in ("rps", "p50", "p95", "p99")}
+    runs = (repeat or {}).get("runs") or []
+    # repeated closed loop: the slowest run's throughput and each percentile's highest, as the repeats line and the
+    # capacity summary plan on; the worst run (most failures, then highest p99) can be the fastest one
+    across = variant == "closed" and len(runs) > 1 and all(r.get("rps") is not None for r in runs)
+    if across:
+        figures["rps"] = min(r["rps"] for r in runs)
+        for k in ("p50", "p95", "p99"):
+            values = [r[k] for r in runs if r.get(k) is not None]
+            figures[k] = max(values) if values else main.get(k)
+    return _finding("SINGLE_RUN", "info", variant=variant, failed=failed, total=total,
                     rate=rate if open_rate else None, concurrency=None if open_rate else concurrency,
-                    runs=len(repeat["runs"]) if repeat else None)
+                    runs=len(repeat["runs"]) if repeat else None, across_runs=across, **figures)
 
 
 def single_run_findings(main, target_ms=None, target_percentile=95, open_loop=False, rate=None, repeat=None,
