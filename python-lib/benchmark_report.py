@@ -384,7 +384,7 @@ def legend_html(open_loop=False):
             "<li><b>Recommended</b>: the lowest concurrency reaching 90% of the peak.</li>"
             "<li><b>Degraded</b>: a step past the peak whose throughput fell below 80% of the peak. The safe ceiling is "
             "the last step before the first degraded one.</li>"
-            "<li><b>CPU</b>: under 70% is CPU to spare, 70% to under 90% busy, 90% or more all or nearly all of it. "
+            "<li><b>CPU</b>: stated in one of three ranges: under 70%, 70% to under 90%, or 90% or more. "
             "With several nodes or pods, the busiest one's.</li>"
             "<li><b>Lagging</b> (ramp table): the step has no CPU reading whose whole window lies inside it, so its "
             "CPU figure includes load from before the step.</li>"

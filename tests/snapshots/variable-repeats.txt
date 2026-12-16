@@ -4,7 +4,7 @@ What the node can do:
 Your load:
 - 3 runs at concurrency 32: 900 to 1150 requests/s served, more than 10% apart, so one run is not a reliable measure. Figures from the worst run: p50 33 ms, p95 60 ms, p99 81 ms.
 - No requests failed.
-- During the main run the node used on average 90% or more of its CPU: all or nearly all of it.
+- During the main run the node used on average 90% or more of its CPU.
 - 2 notes: see Notes.
 Utilization:
 - CPU is the whole host's use of all its cores: 100% means every core was busy.

@@ -4,7 +4,7 @@
 
 All figures are measured from the DSS host, so response times include network time to the node. Concurrency means requests in flight at once. The true peak can fall between tested levels.
 
-Every sentence in the report states one fact, and says the same thing for every run where that fact falls in the same band: for example, CPU under 70% is always "CPU to spare". The [wording catalogue](report-wording.md) lists every sentence the report can print; the [report wording spec](report-assessment-spec.md#3-facts-and-bands) gives each band's exact edges.
+Every sentence in the report states one fact, and says the same thing for every run where that fact falls in the same band: for example, CPU under 70% is always "under 70% of its CPU". The [wording catalogue](report-wording.md) lists every sentence the report can print; the [report wording spec](report-assessment-spec.md#3-facts-and-bands) gives each band's exact edges.
 
 ## Capacity summary
 
@@ -26,7 +26,7 @@ The box at the top.
 - With a peak, **where the load sits**: below, at or above the recommended concurrency, or above the safe ceiling (closed loop); below 90% of the peak, from 90% to under 100% of it, or at or above it (open loop); or, whatever the loop, serving more than 1.1 times the peak, which means the ramp's peak understates the endpoint.
 - How many **notes** there are.
 
-**CPU** is always the busiest node's or pod's average, on one scale: under 70% is CPU to spare, 70% to under 90% busy, 90% or more all or nearly all of it. The summary states the band, not the measured value; the measured CPU is in the tables, to one decimal (90.82% is 90.8%), never rounded toward a band. It is not given for a pod without a CPU limit (100% is then its request or one core, and it can pass 100%), nor from a reading whose window began before the step or run.
+**CPU** is always the busiest node's or pod's average, on one scale, stated as its range only: under 70%, 70% to under 90%, or 90% or more. The summary states the band, not the measured value; the measured CPU is in the tables, to one decimal (90.82% is 90.8%), never rounded toward a band. It is not given for a pod without a CPU limit (100% is then its request or one core, and it can pass 100%), nor from a reading whose window began before the step or run.
 
 ## Sections
 

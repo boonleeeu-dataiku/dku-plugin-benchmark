@@ -10,9 +10,9 @@ import benchmark_collectors as bc
 import benchmark_format as bf
 
 _NO_PEAK = "**The ramp found no peak:** "
-_CPU_WORDS = {"low": "under 70% of its CPU, so it had CPU to spare.",
-              "busy": "70% to under 90% of its CPU: busy, but not full.",
-              "full": "90% or more of its CPU: all or nearly all of it."}
+_CPU_WORDS = {"low": "under 70% of its CPU.",
+              "busy": "70% to under 90% of its CPU.",
+              "full": "90% or more of its CPU."}
 
 WORDING = {
     "validity": {

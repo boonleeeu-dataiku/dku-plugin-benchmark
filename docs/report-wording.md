@@ -44,9 +44,9 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | Band | Sentence |
 |---|---|
 | `unknown` | *(empty)* |
-| `low` | At the peak the node used under 70% of its CPU, so it had CPU to spare. |
-| `busy` | At the peak the node used 70% to under 90% of its CPU: busy, but not full. |
-| `full` | At the peak the node used 90% or more of its CPU: all or nearly all of it. |
+| `low` | At the peak the node used under 70% of its CPU. |
+| `busy` | At the peak the node used 70% to under 90% of its CPU. |
+| `full` | At the peak the node used 90% or more of its CPU. |
 
 ## `idle`
 
@@ -86,9 +86,9 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | Band | Sentence |
 |---|---|
 | `unknown` | *(empty)* |
-| `low` | During the main run the node used on average under 70% of its CPU, so it had CPU to spare. |
-| `busy` | During the main run the node used on average 70% to under 90% of its CPU: busy, but not full. |
-| `full` | During the main run the node used on average 90% or more of its CPU: all or nearly all of it. |
+| `low` | During the main run the node used on average under 70% of its CPU. |
+| `busy` | During the main run the node used on average 70% to under 90% of its CPU. |
+| `full` | During the main run the node used on average 90% or more of its CPU. |
 
 ## `position`
 

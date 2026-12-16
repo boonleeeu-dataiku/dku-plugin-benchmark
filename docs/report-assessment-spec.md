@@ -158,9 +158,9 @@ Figures are formatted by one formatter per unit. `{who}` is "the node", "the bus
 | Band | `cpu_at_peak` | `main_cpu` |
 |---|---|---|
 | `unknown` | *(empty)* | *(empty)* |
-| `low` | At the peak {who} used under 70% of its CPU: CPU to spare. | During the run {who} used on average under 70% of its CPU: CPU to spare. |
-| `busy` | At the peak {who} used 70% to under 90% of its CPU: busy, not full. | During the run {who} used on average 70% to under 90% of its CPU: busy, not full. |
-| `full` | At the peak {who} used 90% or more of its CPU: full. | During the run {who} used on average 90% or more of its CPU: full. |
+| `low` | At the peak {who} used under 70% of its CPU. | During the main run {who} used on average under 70% of its CPU. |
+| `busy` | At the peak {who} used 70% to under 90% of its CPU. | During the main run {who} used on average 70% to under 90% of its CPU. |
+| `full` | At the peak {who} used 90% or more of its CPU. | During the main run {who} used on average 90% or more of its CPU. |
 
 The measured average and maximum are in the ramp table and the utilization table, to one decimal.
 
@@ -284,8 +284,7 @@ The drafts in section 6 were checked against every run their band holds. These c
 | `ramp` `slow` | requests took longer than a ramp step, so no step measured a steady throughput | fewer than 2 steps gave usable results, and in some steps requests took longer than the step itself | The band holds a ramp with one usable step as well as one with none |
 | `ramp` `stalled` | while {who} used under 30% of its CPU | while the measured CPU of {who} was under 30% | For a pod without a CPU limit, 30% is not "of its CPU" |
 | `ramp` `generator_limited` | the load generator ran out of CPU before {who} did | in the last ramp step the load generator used more than 80% of its CPU, or its event loop lagged more than 20 ms (p99) | Nothing measured says the node would have run out next. The band's range is stated, and "so the ramp stopped" is false when the last step also failed (it stops for errors first) |
-| CPU scale `busy`, `full` | busy, not full; full | busy, but not full; all or nearly all of it | 90% is not full |
-| CPU scale `low` | {who} used under 70% of its CPU: CPU to spare | {who} used under 70% of its CPU, so it had CPU to spare | Reads as one clause after the range |
+| CPU scale `low`, `busy`, `full` | CPU to spare; busy, not full; full | the range only: under 70%; 70% to under 90%; 90% or more | Each reading of the range is false for some run in the band: a single-threaded server at 12% of 8 cores has no CPU to spare; an 89% average can include moments at 100%, so "not full" is false; 90% is not full |
 | `shape` `rising` | (band rule) "throughput still grew at the highest level" | the highest level tested had the most throughput | The rule that makes the sentence true, including a failed last step above the clean peak |
 | `target` `best_level` | met up to concurrency {target_c}, {target_rps} requests/s | met at concurrency {met_c}, not at {missed_c}. The most throughput within it was {target_rps} requests/s, at concurrency {target_c}. | "Up to" is false when a lower level missed the target and a higher one met it |
 | `main_cpu` | During the run | During the main run | With repeats, the CPU figure covers all of them (see below) |
