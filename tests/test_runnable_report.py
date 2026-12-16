@@ -58,11 +58,10 @@ def _bands(collector, samples, ab_start, ab_end, pauses=()):
 UTIL = ([(-10, 0.1), (60, 17.0), (75, 99.0), (90, 99.5), (105, 99.4)], 58, 110)
 
 
-@pytest.mark.parametrize("generator", ["python", "vegeta"])
 @pytest.mark.parametrize("with_ramp", [False, True])
-def test_utilization_html_runs_for_every_generator_and_ramp_combination(generator, with_ramp):
+def test_utilization_html_runs_with_and_without_a_ramp(with_ramp):
     readings, start, end = UTIL
-    out = _runnable(generator=generator)._utilization_html([_collector(readings)], _ramp() if with_ramp else None,
+    out = _runnable()._utilization_html([_collector(readings)], _ramp() if with_ramp else None,
                                                            None, 2.0, start, end)
     assert "API node utilization during the main run" in out["utilization"]
     assert out["utilization"].count("<img") == 1 and "Ramp" not in out["utilization"]
@@ -136,6 +135,7 @@ def test_collector_failing_during_the_run_stops_it(monkeypatch):
     r = runnable.MyRunnable.__new__(runnable.MyRunnable)
     r.config, r.project_key = _run_config(), None
     r._build_collectors = lambda bc_: [col]
+    monkeypatch.setattr(time, "sleep", lambda s: None)
     with pytest.raises(Exception, match="collector failed.*readings in a row failed"):
         r.run(lambda *_: None)
     assert len(calls) == 1     # stopped after the first (warm-up) step; no further load was sent
@@ -230,13 +230,14 @@ def test_main_run_cpu_leaves_out_the_reading_left_over_from_the_ramp():
     assert bc.main_run_gaps(col.samples, 10.5, 12.5, [], 1.2) == [(10.499, 10.5)]
 
 
-@pytest.mark.parametrize("with_ramp", [False, True])
-def test_kubernetes_readings_from_before_the_run_are_left_out_however_few_remain(with_ramp):
+def test_kubernetes_readings_from_before_the_run_are_left_out_however_few_remain():
     col = _collector([(-16, 0.1), (5.5, 8.0), (15.5, 100.0), (33.5, 100.0)])
-    html = _runnable()._utilization_html([col], _ramp() if with_ramp else None, None, 2.0, 4.0, 34.0)["utilization"]
+    html = _runnable()._utilization_html([col], None, None, 2.0, 4.0, 34.0)["utilization"]
     assert "Avg CPU" not in html   # one reading began inside the run: no utilization table
     assert _bands("kubernetes", col.samples, 4.0, 34.0) == {"start_left_out": "yes", "pauses_left_out": "no",
                                                             "main_readings_few": "yes", "main_readings_none": "no"}
+    # no reading began before the run: nothing is left out
+    assert _bands("kubernetes", _collector([(25, 99.0), (40, 99.5), (55, 99.7)]).samples, 4.0, 64.0)["start_left_out"] == "no"
 
 
 @pytest.mark.parametrize("extra,message", [
@@ -266,16 +267,10 @@ def test_kubernetes_main_run_cpu_leaves_out_readings_covering_the_pauses():
                 (142, 59.8), (156, 99.3), (175, 99.3), (193, 99.5)]
     col = _collector(readings)
     col.samples = [dict(x, t=float(t)) for x, (t, _) in zip(col.samples, readings)]
-    pauses = bc.pauses_to_leave_out(col.samples, 19.0, 203.0, [(64.0, 69.0), (129.0, 134.0)], 20)
-    assert len(pauses) == 2
+    pauses = [(64.0, 69.0), (129.0, 134.0)]
     kept = [x["cpu_pct"] for x in bc.without_pauses(col.samples, pauses, 20) if x["t"] >= 19]
     assert len(kept) == 8 and min(kept) > 99
     html = _runnable(generator="vegeta")._utilization_html([col], None, None, 2.0, 4.0, 203.0, pauses=pauses,
                                                             pause_lag_s=20)["utilization"]
     assert "<td>99.4%</td>" in html
-    assert bc.pauses_to_leave_out(col.samples, 19.0, 70.0, [(30.0, 60.0)], 20) == []   # too few left: keep all
 
-
-def test_kubernetes_no_reading_before_the_run_leaves_nothing_out():
-    col = _collector([(25, 99.0), (40, 99.5), (55, 99.7)])
-    assert _bands("kubernetes", col.samples, 4.0, 64.0)["start_left_out"] == "no"

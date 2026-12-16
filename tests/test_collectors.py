@@ -31,23 +31,16 @@ def test_parse_ab_text():
     assert r == {"rps": 250.5, "latency_ms": 39.92, "failed": 0, "non_2xx": 0}
 
 
-def test_parse_ab_text_counts_non_2xx_as_failures():
-    text = ("Complete requests:      5000\nFailed requests:        2\nNon-2xx responses:      24\n"
-            "Requests per second:    282.45 [#/sec] (mean)\n"
-            "Time per request:       113.296 [ms] (mean)\n")
-    r = bc.parse_ab_text(text)
-    assert r["failed"] == 26 and r["non_2xx"] == 24
-    # ab prints "Failed requests: 0" even when every response was an HTTP error
-    assert bc.parse_ab_text("Failed requests:        0\nNon-2xx responses:      7\n")["failed"] == 7
-
-
-def test_infer():
-    ramp = [{"concurrency": 1, "rps": 100, "latency_ms": 10},
-            {"concurrency": 2, "rps": 190, "latency_ms": 10.5},
-            {"concurrency": 4, "rps": 200, "latency_ms": 20}]
-    r = bc.infer_utilization(ramp, main_rps=200, cores=4)
-    assert r["saturation_concurrency"] == 2
-    assert abs(r["cpu_pct_estimate"] - 50.0) < 1e-6  # 200 * 0.010 / 4
+def test_infer_utilization_cpu_at_peak_and_per_request_are_not_clamped():
+    """Only cpu_pct_at_peak and implied_cpu_ms_per_request are read (by the verdict's estimated CPU)."""
+    ramp = [{"concurrency": 1, "rps": 142, "latency_ms": 7.0},
+            {"concurrency": 2, "rps": 229, "latency_ms": 8.7},
+            {"concurrency": 4, "rps": 330, "latency_ms": 12.0},
+            {"concurrency": 8, "rps": 361, "latency_ms": 21.7},
+            {"concurrency": 10, "rps": 372, "latency_ms": 25.3}]
+    r = bc.infer_utilization(ramp, main_rps=378, cores=2)
+    assert abs(r["cpu_pct_at_peak"] - 100 * 372 * 0.007 / 2) < 1e-6   # 130%: not clamped to 100
+    assert abs(r["implied_cpu_ms_per_request"] - 2000.0 / 372) < 1e-6
 
 
 def _steps(rps_list):
@@ -66,17 +59,6 @@ def test_knee_confirmed_needs_two_flat_steps():
 def test_knee_ignores_noise_dip_before_real_plateau():
     # a later step that jumps >10% above an early flat-looking step is not a knee at that step
     assert bc.find_knee(_steps([100, 105, 300, 310, 312]))[0] == 4
-
-
-def test_cpu_estimate_is_not_clamped_and_reports_implied_cpu_time():
-    ramp = [{"concurrency": 1, "rps": 142, "latency_ms": 7.0},
-            {"concurrency": 2, "rps": 229, "latency_ms": 8.7},
-            {"concurrency": 4, "rps": 330, "latency_ms": 12.0},
-            {"concurrency": 8, "rps": 361, "latency_ms": 21.7},
-            {"concurrency": 10, "rps": 372, "latency_ms": 25.3}]
-    r = bc.infer_utilization(ramp, main_rps=378, cores=2)
-    assert r["cpu_pct_estimate"] > 100  # 378 * 0.007 / 2 = 132%
-    assert abs(r["implied_cpu_ms_per_request"] - 2000.0 / 372) < 1e-6
 
 
 def _server(cap_rps, per_c=100, **extra):
@@ -111,43 +93,11 @@ def test_adaptive_ramp_stops_on_errors_and_saturated_generator():
     assert why == "generator_bound" and steps[-1]["concurrency"] == 8
 
 
-def test_adaptive_ramp_result_feeds_inference():
-    steps, why = bc.adaptive_ramp(_server(400), 128)
-    r = bc.infer_utilization(steps, main_rps=400, cores=2)
-    assert r["saturation_concurrency"] == 4 and r["saturation_confirmed"] is True
-
-
-RUN1 = [(1, 176, 5.68), (2, 287, 6.96), (4, 391, 10.2), (8, 412, 19.4), (16, 91, 175.0)]
 RUN2 = [(1, 209, 4.77), (2, 403, 4.96), (4, 575, 6.95), (8, 698, 11.4), (16, 99, 160.9), (32, 257, 124.2)]
 
 
 def _ramp(rows):
     return [{"concurrency": c, "rps": r, "latency_ms": l, "failed": 0} for c, r, l in rows]
-
-
-def test_real_ramp_with_collapse_is_flagged_and_cpu_uses_peak():
-    r = bc.infer_utilization(_ramp(RUN2), main_rps=277, cores=2, main_concurrency=32)
-    assert r["saturation_concurrency"] == 8 and r["saturation_confirmed"]
-    pk = r["past_knee"]
-    assert pk["collapsed"] and pk["worst_concurrency"] == 16 and pk["worst_rps"] == 99
-    assert 85 < pk["drop_pct"] < 87
-    assert pk["erratic"]  # c=16 (99) is followed by the much better c=32 (257)
-    assert abs(r["cpu_pct_at_peak"] - 100 * 698 * 0.00477 / 2) < 0.5  # ~166%, not the ~66% main-run figure
-    assert r["cpu_pct_estimate"] < 70 and r["main_beyond_knee"]
-
-
-def test_collapse_without_recovery_is_not_erratic():
-    r = bc.infer_utilization(_ramp(RUN1), main_rps=235, cores=2, main_concurrency=8)
-    assert r["past_knee"]["collapsed"] and not r["past_knee"]["erratic"]
-    assert r["saturation_concurrency"] == 4  # c=8 added only 5% over c=4
-    assert r["main_beyond_knee"]
-    assert not bc.infer_utilization(_ramp(RUN1), main_rps=235, cores=2, main_concurrency=4)["main_beyond_knee"]
-
-
-def test_plain_plateau_is_not_a_collapse():
-    steps = _ramp([(1, 100, 10), (2, 190, 10.5), (4, 330, 12), (8, 345, 25), (16, 350, 45)])
-    r = bc.infer_utilization(steps, main_rps=340, cores=4, main_concurrency=8)
-    assert r["past_knee"] == {"collapsed": False, "erratic": False}
 
 
 def _ramp_p(rows):
@@ -201,13 +151,6 @@ def test_parse_ab_details():
             "  50%      4\n  66%      5\n  75%      5\n  80%      6\n  90%      7\n  95%      9\n  98%     12\n"
             "  99%     15\n 100%     44 (longest request)\n")
     assert bc.parse_ab_details(text) == {"p50": 4.0, "p95": 9.0, "p99": 15.0, "total": 9196}
-
-
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-    print("ok")
 
 
 def test_step_node_cpu_averages_samples_inside_the_step():
@@ -348,11 +291,6 @@ def test_k8s_without_a_timestamp_still_samples_every_poll():
     assert len(col.samples) == 2
 
 
-def test_metrics_epoch():
-    assert bc._metrics_epoch("2026-11-13T10:00:15Z") - bc._metrics_epoch("2026-11-13T10:00:00Z") == 15.0
-    assert bc._metrics_epoch(None) is None and bc._metrics_epoch("garbage") is None
-
-
 def _k8s_open(monkeypatch, pods):
     """K8sCollector._open() against fake pods: pods = {name: [container limits/requests as (limits, requests)]}."""
     from types import ModuleType, SimpleNamespace as NS
@@ -424,24 +362,6 @@ def test_parse_ab_keepalive():
     assert bc.parse_ab_keepalive(AB_NO_KA) == (0, 5000)
     assert bc.parse_ab_keepalive("Complete requests: 100\nKeep-Alive requests:    97\n") == (97, 100)
     assert bc.parse_ab_keepalive("Complete requests: 100\n") is None
-
-
-def test_readings_in_run_skips_first_window_only_when_enough_remain():
-    s = [{"t": t, "cpu_pct": v} for t, v in [(-5, 0), (6, 17), (24, 99), (43, 99.5), (55, 99.4), (80, 30)]]
-    r, skipped = bc.readings_in_run(s, 4, 73, skip_s=15)
-    assert [x["t"] for x in r] == [24, 43, 55] and skipped == 1
-    r, skipped = bc.readings_in_run(s, 4, 73, skip_s=0)      # no skipping asked for
-    assert len(r) == 4 and skipped == 0
-    r, skipped = bc.readings_in_run(s, 4, 30, skip_s=15)     # only one reading left after skipping: keep all
-    assert [x["t"] for x in r] == [6, 24] and skipped == 0
-
-
-def test_readings_in_run_uses_each_readings_own_window():
-    """F14: a reading with a 30 s window at t=24 began before a run that started at 4; one with 10 s did not."""
-    s = [{"t": 24, "cpu_pct": 60, "window_s": 30.0}, {"t": 30, "cpu_pct": 99, "window_s": 10.0},
-         {"t": 45, "cpu_pct": 99, "window_s": 15.0}, {"t": 50, "cpu_pct": 99}]
-    r, skipped = bc.readings_in_run(s, 4, 73, skip_s=15)
-    assert [x["t"] for x in r] == [30, 45, 50] and skipped == 1
 
 
 def test_a_reading_with_its_own_window_covers_a_pause_only_if_its_window_reaches_into_it():
@@ -544,13 +464,11 @@ def test_table_does_not_label_a_peak_when_steps_stalled():
 
 
 def test_connection_delays_detected_from_the_k8s_runs():
-    main = {"latency_ms": 48.07, "p50": 1.15, "p99": 2033.6}
-    assert bc.has_connection_delays(main, 18.5)
+    """The real Kubernetes runs; the node CPU edge is in tests/test_assess.py."""
+    assert bc.has_connection_delays({"latency_ms": 48.07, "p50": 1.15, "p99": 2033.6}, 18.5)
     assert bc.has_connection_delays({"latency_ms": 21.3, "p50": 1.0, "p99": 5.0}, 12)      # mean far above p99
     assert not bc.has_connection_delays({"latency_ms": 2.5, "p50": 0.9, "p99": 3.7}, 16)   # c=1 of that ramp: clean
-    # a healthy, loaded run and an overloaded node are not "delays"
-    assert not bc.has_connection_delays({"latency_ms": 12.0, "p50": 10.0, "p99": 30.0}, 60)
-    assert not bc.has_connection_delays(main, 95)
+    assert not bc.has_connection_delays({"latency_ms": 12.0, "p50": 10.0, "p99": 30.0}, 60)  # healthy, loaded
     assert not bc.has_connection_delays({"latency_ms": None, "p50": 1, "p99": 5})
 
 

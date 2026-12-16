@@ -3,11 +3,11 @@
 This run was made on 2026-12-16 between 08:03 and 08:12 UTC with the information-only 0.10.1 bundle. It is the first
 real ramp run since that cut. The setup is one pod with metrics-server readings, vegeta, a ramp at concurrency 1–16
 (60 s steps), and three main runs at concurrency 32 for 60 s. The pod and endpoint are the same as in the
-[earlier Kubernetes reviews](archive/review-0.10.1-k8s-vegeta-2.md).
+[earlier Kubernetes reviews](review-0.10.1-k8s-vegeta-2.md).
 
 The inputs are the macro log and the HTML report. Both stay outside the repository because they name the load
 balancer, the cluster's API server, the namespace, the selector, the pod and the generator host. The scrubbed capture
-is [`tests/captures/real-k8s-vegeta-ramp-0.10.1.json`](../tests/captures/real-k8s-vegeta-ramp-0.10.1.json). In it the
+is [`tests/captures/real-k8s-vegeta-ramp-0.10.1.json`](../../tests/captures/real-k8s-vegeta-ramp-0.10.1.json). In it the
 pod is `pod-1`, `uncapped_pods` is `[]`, and there is no host, address, namespace, selector, cluster or key.
 
 **Result:**
@@ -167,7 +167,7 @@ The capture gives `pod_cpu_limit` True and `uncapped_pods` [] for one pod, and t
 2-core cap: they peak at 99.97% and never pass 100%. As before, neither file shows each container's limits; the pod
 spec would confirm them.
 
-Finding 8 of the [first 0.10.1 review](review-0.10.1-k8s-vegeta.md) is not hit: no pod is uncapped, and no step
+Finding 8 of the [first 0.10.1 review](../review-0.10.1-k8s-vegeta.md) is not hit: no pod is uncapped, and no step
 stalled.
 
 ## 7. Duplicate metrics-server readings (finding)

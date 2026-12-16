@@ -1,7 +1,7 @@
 # Review of a real run: tagged v0.10.1 (main 9a68a77), Kubernetes test mode, vegeta, with the ramp
 
 This run was made on 2026-12-16 between 08:28 and 08:37 UTC with the v0.10.1 bundle. On top of
-[the last review](review-0.10.1-k8s-vegeta-ramp.md), it adds one change: `K8sCollector._poll` keeps a
+[the last review](archive/review-0.10.1-k8s-vegeta-ramp.md), it adds one change: `K8sCollector._poll` keeps a
 metrics-server reading only when its timestamp is newer than the last one kept for that pod. **The ramp was on**:
 concurrency 1, 2, 4, 8 and 16, in 60 s steps. The setup is one pod with metrics-server readings, vegeta, and three
 main runs at concurrency 32 for 60 s. The pod and endpoint are the same as in the earlier Kubernetes reviews.

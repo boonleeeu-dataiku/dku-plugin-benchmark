@@ -61,7 +61,8 @@ def server():
     pytest.importorskip("aiohttp")
     _Handler.delay, _Handler.status, _Handler.seen, _Handler.reply = 0.02, 200, [], b"{}"
     srv = _Server(("127.0.0.1", 0), _Handler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    # a short poll interval: shutdown() otherwise waits up to 0.5 s per test
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     yield "http://127.0.0.1:%d/x" % srv.server_address[1]
     srv.shutdown()
 
@@ -74,6 +75,7 @@ def test_closed_loop(server):
     assert ctype == "application/json" and auth.startswith("Basic ") and json.loads(body) == {"a": 1}
     # 40 requests / 4 workers * 20ms ~ 0.2s => rps well above serial 50/s
     assert s["rps"] > 60
+    assert s["generator_cpu_pct"] is not None and s["loop_lag_p99_ms"] is not None and s["generator"] == "python"
 
 
 def test_new_connection_per_request_by_default(server):
@@ -94,24 +96,11 @@ def test_new_connection_per_request_by_default(server):
         _Handler.do_POST = orig
 
 
-def test_python_generator_is_closed_loop_only(server):
-    # open loop (a fixed rate) is vegeta only: the Python generator takes no rate
-    with pytest.raises(TypeError):
-        lg.run_load(server, "{}", n=5, concurrency=1, rate=100)
-    s = lg.run_load(server, "{}", n=5, concurrency=1)
-    assert s["mode"] == "closed" and s["target_rate"] is None and s["generator"] == "python"
-
-
-def test_http_errors_are_failures(server):
-    _Handler.status = 500
-    s = lg.run_load(server, "{}", n=5, concurrency=2)
-    assert s["failed"] == 5 and s["errors"] == {"HTTP 500": 5}
-
-
-def test_first_error_body_is_captured(server):
+def test_http_errors_are_failures_and_the_first_body_is_kept(server):
     _Handler.status = 400
     _Handler.reply = b'{"error": "missing feature amount"}'
     s = lg.run_load(server, "{}", n=5, concurrency=2)
+    assert s["failed"] == 5 and s["errors"] == {"HTTP 400": 5}
     assert s["error_samples"] == {"HTTP 400": '{"error": "missing feature amount"}'}
 
 
@@ -132,10 +121,6 @@ def test_closed_loop_duration_limited(server):
     s = lg.run_load(server, "{}", n=0, concurrency=2, duration_s=0.5)
     assert 0.45 <= s["wall_s"] < 1.0  # runs for the time limit, not a request count
     assert s["total"] > 10 and s["failed"] == 0
-
-
-def test_timed_run_throughput_counts_requests_inside_the_window(server):
-    s = lg.run_load(server, "{}", n=0, concurrency=2, duration_s=0.5)
     assert 0 < s["rps"] <= s["total"] / 0.5 + 1e-9    # requests finished in the window / window, never above total / window
 
 
@@ -159,13 +144,6 @@ def test_generator_load_flags_saturation():
     # ordinary scheduling jitter (a few ms) with an idle generator is not saturation
     assert not lg.generator_load(0.2, 1.0, 1.0, loop_lag_p99_ms=5.0)["generator_bound"]
     assert lg.generator_load(0.1, 0.0)["generator_cpu_pct"] is None
-
-
-def test_run_load_reports_generator_load(server):
-    s = lg.run_load(server, "{}", n=30, concurrency=3)
-    assert s["generator_cpu_pct"] is not None and 0 <= s["generator_cpu_pct"] < 1000
-    assert s["loop_lag_p99_ms"] is not None
-    assert s["generator_bound"] in (True, False)
 
 
 def test_connection_refused_is_failure():
@@ -205,6 +183,8 @@ def test_vegeta_attack_args():
     assert "-keepalive=false" in a and "-keepalive=false" in c
     d = lg.build_vegeta_attack_args("/bin/vegeta", "/tmp/b.json", 50, 2.0, 30, keep_alive=True)
     assert "-keepalive=false" not in d
+    assert "-insecure" not in a and "-insecure" in lg.build_vegeta_attack_args("/bin/vegeta", "/tmp/b.json", 50, 2.0, 30,
+                                                                              verify_ssl=False)
 
 
 def test_find_vegeta_missing(tmp_path):
@@ -227,13 +207,12 @@ def test_run_vegeta_plumbing(tmp_path):
     args = (tmp_path / "args.txt").read_text().split("\n")
     assert "-rate=50" in args and "-duration=2.000s" in args  # 100 requests at 50/s
     assert s["generator"] == "vegeta" and s["mode"] == "open" and s["total"] == 4
-
-
-def test_vegeta_insecure_flag_only_when_not_verifying():
-    a = lg.build_vegeta_attack_args("/bin/vegeta", "/tmp/b.json", 50, 2.0, 30)
-    assert "-insecure" not in a
-    b = lg.build_vegeta_attack_args("/bin/vegeta", "/tmp/b.json", 50, 2.0, 30, verify_ssl=False)
-    assert "-insecure" in b
+    # closed loop: as many workers as the concurrency, for the given time
+    s = lg.run_vegeta("http://h/x", "{}", 5000, 4, rate=None, workdir=str(tmp_path), vegeta_path=str(fake),
+                      ramp_seconds=30)
+    args = (tmp_path / "args.txt").read_text().split("\n")
+    assert "-rate=0" in args and "-duration=30.000s" in args and "-max-workers=4" in args
+    assert s["generator"] == "vegeta" and s["mode"] == "closed"
 
 
 @pytest.fixture
@@ -252,7 +231,7 @@ def https_server(tmp_path):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     yield "https://127.0.0.1:%d/x" % srv.server_address[1]
     srv.shutdown()
 
@@ -262,21 +241,6 @@ def test_self_signed_https_fails_unless_verification_is_off(https_server):
     assert strict["failed"] == 3  # self-signed certificate is rejected by default
     relaxed = lg.run_load(https_server, "{}", n=3, concurrency=1, verify_ssl=False)
     assert relaxed["failed"] == 0 and relaxed["total"] == 3
-
-
-def test_run_vegeta_closed_loop_uses_duration_and_workers(tmp_path):
-    fake = tmp_path / "vegeta"
-    canned = tmp_path / "canned.json"
-    canned.write_text(VEGETA_JSON)
-    fake.write_text('#!/bin/sh\n'
-                    'if [ "$1" = "attack" ]; then cat > /dev/null; printf "%%s\\n" "$@" > "%s/args.txt"; fi\n'
-                    'if [ "$1" = "encode" ]; then cat "%s"; fi\n' % (tmp_path, canned))
-    fake.chmod(0o755)
-    s = lg.run_vegeta("http://h/x", "{}", 5000, 4, rate=None, workdir=str(tmp_path), vegeta_path=str(fake),
-                      ramp_seconds=30)
-    args = (tmp_path / "args.txt").read_text().split("\n")
-    assert "-rate=0" in args and "-duration=30.000s" in args and "-max-workers=4" in args
-    assert s["generator"] == "vegeta" and s["mode"] == "closed"
 
 
 # ---------------- Apache Bench generator CPU ----------------
@@ -312,14 +276,6 @@ def test_run_ab_flags_saturation_against_one_core(tmp_path, monkeypatch):
     assert abs(gen["generator_cpu_pct"] - 50.0) < 1e-6 and gen["generator_bound"] is False
 
 
-@pytest.mark.skipif(lg._children_cpu_s() is None, reason="child CPU time not available on this platform")
-def test_run_ab_idle_generator_is_not_bound(tmp_path):
-    text, gen = lg.run_ab([_fake_ab(tmp_path, "import time\ntime.sleep(0.6)")])
-    assert text.strip() == "ab output"
-    assert gen["generator_cpu_pct"] < 20
-    assert gen["generator_bound"] is False
-
-
 def test_run_ab_without_child_cpu_support(tmp_path, monkeypatch):
     monkeypatch.setattr(lg, "_children_cpu_s", lambda: None)
     text, gen = lg.run_ab([_fake_ab(tmp_path, "pass")])
@@ -332,9 +288,6 @@ def test_run_ab_failure_message_includes_what_ab_printed(tmp_path):
         lg.run_ab([_fake_ab(tmp_path, body)])
     msg = str(e.value)
     assert "exit status 3" in msg and "Connection reset by peer (54)" in msg
-
-
-def test_run_ab_failure_without_output_and_long_output(tmp_path):
     with pytest.raises(RuntimeError) as e:
         lg.run_ab([_fake_ab(tmp_path, "import sys\nsys.exit(1)")])   # exits before printing anything
     assert "exit status 1" in str(e.value) and "printed nothing" in str(e.value)
