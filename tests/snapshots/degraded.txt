@@ -1,0 +1,46 @@
+BENCHMARK REPORT SUMMARY
+What the node can do:
+- Peak: 720 requests/s at concurrency 8 (p50 10 ms, p95 16 ms, p99 30 ms).
+- Recommended concurrency: 4, the lowest level that reached 90% of the peak: 700 requests/s (p50 5.2 ms, p95 7.5 ms, p99 11.0 ms).
+- Safe ceiling: concurrency 8. At concurrency 16, throughput fell to 69% of the peak.
+- One request at a time took 4.5 ms (median) and 5.0 ms (mean).
+Your load:
+- One run at concurrency 32: 310 requests/s served (p50 98 ms, p95 205 ms, p99 390 ms).
+- No requests failed.
+- Concurrency 32 is above the safe ceiling (8).
+- 1 warning: see Warnings.
+Ramp:
+- API node CPU was not measured (Black-box test mode): the estimate below is throughput x the time of one request at concurrency 1 / the cores entered, so it counts waiting as CPU and may read high.
+- The ramp stopped at concurrency 32: the throughput knee was confirmed by two later steps that did not scale (flat or lower).
+Warnings:
+- Most or all requests opened a new TCP connection, so their response times include connection setup.
+
+certificate_errors: no
+collector_errors: no
+cpu_at_peak: unknown
+cpu_scale: none
+cpu_source: estimated
+failed_peak: no
+generator_limiting: no
+generator_near_limit: no
+idle: measured
+main_cpu: unknown
+main_failures: none
+main_readings_few: no
+main_readings_none: no
+main_result: single
+new_connections: yes
+pauses_left_out: no
+port_exhaustion: no
+position: past_safe
+queue_full: no
+ramp: found
+ramp_readings_missing: no
+ramp_stop: knee_confirmed
+recommended: found
+retransmits: no
+shape: degraded
+start_left_out: no
+target: none_set
+validity: usable
+warnings_count: one

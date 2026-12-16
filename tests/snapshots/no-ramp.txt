@@ -1,0 +1,37 @@
+BENCHMARK REPORT SUMMARY
+What the node can do:
+- No ramp was run, so this is not a capacity test: there is no peak, recommended level or safe ceiling. Tick "Run a concurrency ramp" to get them.
+- Latency target (p95 response time of 100 ms): met at every level tested.
+Your load:
+- One run at concurrency 16: 850 requests/s served (p50 17 ms, p95 31 ms, p99 44 ms).
+- No requests failed.
+
+certificate_errors: no
+collector_errors: no
+cpu_at_peak: unknown
+cpu_scale: none
+cpu_source: not_measured
+failed_peak: no
+generator_limiting: no
+generator_near_limit: no
+idle: none
+main_cpu: unknown
+main_failures: none
+main_readings_few: no
+main_readings_none: no
+main_result: single
+new_connections: no
+pauses_left_out: no
+port_exhaustion: no
+position: none
+queue_full: no
+ramp: off
+ramp_readings_missing: no
+ramp_stop: none
+recommended: none
+retransmits: no
+shape: none
+start_left_out: no
+target: met_all
+validity: usable
+warnings_count: none

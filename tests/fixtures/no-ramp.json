@@ -1,0 +1,32 @@
+{
+ "evidence": {
+  "collector": null,
+  "concurrency": 16,
+  "generator": "python",
+  "has_collectors": false,
+  "keep_alive": true,
+  "pauses": [],
+  "py_result": {
+   "errors": {},
+   "failed": 0,
+   "generator_bound": false,
+   "generator_cpu_pct": 10.0,
+   "latency_ms": 18.700000000000003,
+   "max_ms": 88.0,
+   "min_ms": 8.5,
+   "percentiles_ms": {
+    "50": 17.0,
+    "95": 31.0,
+    "99": 44.0
+   },
+   "rps": 850,
+   "total": 10000,
+   "wall_s": 11.764705882352942
+  },
+  "ramp": [],
+  "samples": [],
+  "target_ms": 100,
+  "target_pct": 95
+ },
+ "note": "Black-box, Python, keep-alive: one run at 16 with the ramp off, p95 target of 100 ms."
+}

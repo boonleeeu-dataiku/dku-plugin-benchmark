@@ -1,0 +1,50 @@
+BENCHMARK REPORT SUMMARY
+What the node can do:
+- Peak: 5000 requests/s at concurrency 64 (p50 15.4 ms, p95 24.8 ms, p99 34.2 ms).
+- Recommended concurrency: 64, the lowest level that reached 90% of the peak: 5000 requests/s (p50 15.4 ms, p95 24.8 ms, p99 34.2 ms).
+- Throughput was still rising at the highest level tested (concurrency 64), so the limit may be higher.
+- At the peak the pod used 60% of its CPU: CPU to spare.
+- One request at a time took 9.1 ms (median) and 10.0 ms (mean).
+Your load:
+- One run at concurrency 16: 1490 requests/s served (p50 10.6 ms, p95 15.2 ms, p99 19.8 ms).
+- No requests failed.
+- During the main run the pod used 40% of its CPU on average (40% at most): CPU to spare.
+- Concurrency 16 is below the recommended concurrency (64).
+- 1 warning: see Warnings.
+Ramp:
+- API node CPU was measured by the test mode's collector (SSH, or Kubernetes metrics-server).
+- The ramp stopped at concurrency 64: the maximum ramp concurrency was reached without confirming a knee (raise it, or the server may scale further).
+Utilization:
+- CPU is a share of the pod's CPU limit: 100% = 2 cores.
+Warnings:
+- CPU readings that cover time before the main run were left out of its figures.
+
+certificate_errors: no
+collector_errors: no
+cpu_at_peak: low
+cpu_scale: pod_limit
+cpu_source: measured
+failed_peak: no
+generator_limiting: no
+generator_near_limit: no
+idle: measured
+main_cpu: low
+main_failures: none
+main_readings_few: no
+main_readings_none: no
+main_result: single
+new_connections: no
+pauses_left_out: no
+port_exhaustion: no
+position: below_rec
+queue_full: no
+ramp: found
+ramp_readings_missing: no
+ramp_stop: max_concurrency
+recommended: found
+retransmits: no
+shape: rising
+start_left_out: yes
+target: none_set
+validity: usable
+warnings_count: one

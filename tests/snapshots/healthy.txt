@@ -1,0 +1,51 @@
+BENCHMARK REPORT SUMMARY
+What the node can do:
+- Peak: 1150 requests/s at concurrency 16 (p50 13 ms, p95 60 ms, p99 90 ms).
+- Recommended concurrency: 8, the lowest level that reached 90% of the peak: 1100 requests/s (p50 6.8 ms, p95 9.5 ms, p99 14.2 ms).
+- Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to concurrency 32.
+- At the peak the node used 88% of its CPU: busy, but not full.
+- One request at a time took 4.5 ms (median) and 5.0 ms (mean).
+- Latency target (p95 response time of 50 ms): met at concurrency 1, 2, 4 and 8, not at 16 and 32. The most throughput within it was 1100 requests/s, at concurrency 8.
+Your load:
+- One run at concurrency 8: 1095 requests/s served (p50 6.9 ms, p95 9.6 ms, p99 14.0 ms).
+- No requests failed.
+- During the main run the node used 78% of its CPU on average (78% at most): busy, but not full.
+- Concurrency 8 is the recommended concurrency.
+- 1 warning: see Warnings.
+Ramp:
+- API node CPU was measured by the test mode's collector (SSH, or Kubernetes metrics-server).
+- The ramp stopped at concurrency 32: the throughput knee was confirmed by two later steps that did not scale (flat or lower).
+Utilization:
+- CPU is the whole host's use of all its cores: 100% means every core was busy.
+Warnings:
+- CPU readings that cover time before the main run were left out of its figures.
+
+certificate_errors: no
+collector_errors: no
+cpu_at_peak: busy
+cpu_scale: node_cores
+cpu_source: measured
+failed_peak: no
+generator_limiting: no
+generator_near_limit: no
+idle: measured
+main_cpu: busy
+main_failures: none
+main_readings_few: no
+main_readings_none: no
+main_result: single
+new_connections: no
+pauses_left_out: no
+port_exhaustion: no
+position: at_rec
+queue_full: no
+ramp: found
+ramp_readings_missing: no
+ramp_stop: knee_confirmed
+recommended: found
+retransmits: no
+shape: flattened
+start_left_out: yes
+target: best_level
+validity: usable
+warnings_count: one

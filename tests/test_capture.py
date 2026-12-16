@@ -1,9 +1,8 @@
-"""The capture block: one scrubbed JSON line with what a run measured and decided (test plan, phase 8)."""
+"""The capture block: one scrubbed JSON line with what a run measured and decided. That the macro writes it once
+per run is checked by tests/test_runnable_report.py."""
 import json
 import os
 import sys
-
-import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python-lib"))
 import benchmark_capture as bcap  # noqa: E402
@@ -40,43 +39,3 @@ def test_the_block_keeps_no_target_key_or_ssh_settings():
         assert leaked not in text, leaked
     assert block["settings"] == {"concurrency": 8, "load_generator": "python", "collector": "ssh"}
     assert block["schema"] == bcap.SCHEMA and block["main"] == {"rps": 1.0, "start": 0.0, "end": 10.0}
-
-
-pytest.importorskip("pandas")
-pytest.importorskip("matplotlib")
-
-from simulator import Server, config  # noqa: E402
-import report_rules  # noqa: E402
-
-
-def _capture(run):
-    lines = [line for line in run.log.splitlines() if "BENCHMARK CAPTURE " in line]
-    assert len(lines) == 1, "%d BENCHMARK CAPTURE lines in the log" % len(lines)
-    return lines[0], json.loads(lines[0].split("BENCHMARK CAPTURE ", 1)[1])
-
-
-@pytest.mark.parametrize("generator,mode,ramp", [
-    ("python", "kubernetes", True), ("vegeta", "ssh", True), ("ab", "ssh", True), ("python", "none", False),
-    ("vegeta", "kubernetes", False)])
-def test_every_run_writes_one_capture_that_matches_the_run(macro, generator, mode, ramp):
-    run = macro(config(generator, mode, ramp, api_key="k3y-not-in-the-log", use_api_key=True,
-                       **({"repeat_runs": 2} if not ramp else {})),
-                Server(failing=lambda c, total: 1 if (c or 0) >= 8 else 0))
-    line, block = _capture(run)
-    assert "127.0.0.1" not in line and "http://" not in line and "k3y-not-in-the-log" not in line
-    verdict = report_rules.verdict_of(run)
-    assert block["verdict"]["kind"] == verdict["kind"]
-    assert [f["code"] for f in block["verdict"]["findings"]] == [f["code"] for f in verdict["findings"]]
-    assert [st["concurrency"] for st in block["ramp"]] == [l.concurrency for l in run.ramp]
-    assert [st["failed"] for st in block["ramp"]] == [l.failed for l in run.ramp]
-    assert block["settings"]["load_generator"] == generator
-    if mode != "none":
-        assert block["readings"] and {x["node"] for x in block["readings"]} <= {"pod-1", "node-1"}
-        assert all(x["t"] is not None and x["cpu_pct"] is not None for x in block["readings"])
-    else:
-        assert block["readings"] == []
-    assert block["main"]["start"] < block["main"]["end"]
-    if generator == "vegeta" and not ramp:   # only vegeta repeats its main run
-        assert len(block["main_runs"]) == 2
-    else:
-        assert block["main_runs"] is None

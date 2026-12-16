@@ -2,6 +2,16 @@
 
 # Changelog
 
+## 0.10.0
+The report's wording is rebuilt on one rule ([report wording spec](report-assessment-spec.md)): every sentence comes from a fixed band of one fact and is true for every run in that band. There are no sentences for combinations of figures, no conditional clauses and no guesses at causes. Every sentence the report can print is listed in the [wording catalogue](report-wording.md).
+- **Capacity summary**: a banner when the results are inconclusive or not usable, then "What the node can do" (the ramp's peak or why it found none, the recommended concurrency, the safe ceiling or how throughput behaved past the peak, the CPU at the peak, one request at a time, the latency target) and "Your load" (the main run's result, its failures, its CPU, where its load sits against the ramp, and how many warnings there are). There is no bottom line.
+- **CPU** is said on one scale everywhere: under 70% CPU to spare, 70% to under 90% busy, 90% or more all or nearly all of it. It is not judged for pods without a CPU limit, which can pass 100%.
+- **Repeated main runs**: every main-run figure comes from the planning run, the one with the most failures and then the lowest throughput (it was the highest p99). Repeats more than 10% apart are called variable.
+- **Warnings** are listed once, in a Warnings section, and the summary counts them.
+- **Sections** hold the data and one fixed sentence each: the ramp's CPU source and stop reason, and what 100% CPU means. The failed requests of every ramp step and main run are in one table in the main run section.
+- **Gone**: the bottom line, "CPU busy with one request", "erratic past the peak", "CPU high during a collapse" and its possible causes, "two groups" at concurrency 1, "the node was (not) the limit", the request-count guide for a too-short run and the port-exhaustion projection. A run whose results are not usable shows only the banner, the failed requests, the warnings and the test conditions.
+- **Log**: `BENCHMARK REPORT SUMMARY` gives the report's sentences as plain text, replacing `CAPACITY SUMMARY` and `BLACK-BOX INFERENCE`. `BENCHMARK VERDICT` is the assessment, schema 4: each fact's band and figures, replacing the findings. The capture keeps its format.
+
 ## 0.9.8
 After a real SSH vegeta run with 0.9.7: three closed-loop runs at 32 concurrent, no ramp.
 - A run without the ramp, repeated in closed loop: the summary's first line gives the lowest throughput of the runs and the highest p50, p95 and p99, as the repeats line does. It used the run shown in the details (most failures, then highest p99), which can be the fastest run: it said 341 requests/s from "the worst of 3 runs" while the runs gave 319 to 341.

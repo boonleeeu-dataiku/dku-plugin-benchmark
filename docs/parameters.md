@@ -35,7 +35,7 @@ Parameters appear in the macro in this order. For which parameters take effect u
 
 | Parameter | Description |
 |---|---|
-| Run a concurrency ramp | Default on. Runs the ramp that produces the capacity summary (peak throughput, recommended concurrency), chart and table. Useful in every test mode; in black-box mode it also estimates node CPU |
+| Run a concurrency ramp | Default on. Runs the ramp that produces the capacity summary (peak throughput, recommended concurrency), chart and table. Useful in every test mode; in black-box mode, with the CPU cores entered, it also estimates node CPU |
 | Latency target (ms) | Optional. With the ramp, the summary reports the best tested concurrency and throughput that keep the chosen percentile under this target. Without the ramp, it says whether the main run met it |
 | Latency target percentile | p50, p95 (default) or p99. Shown when a latency target is set |
 | CPU cores of the API node | Optional. Shown when the ramp is on and the test mode is not SSH. Lets the report estimate node CPU from the ramp results; without it there is no CPU estimate. SSH reads the real core count from the node, and Kubernetes uses the pods' CPU limits or requests when set, so this value is only a fallback there |

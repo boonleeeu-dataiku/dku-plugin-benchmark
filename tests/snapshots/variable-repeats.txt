@@ -1,0 +1,43 @@
+BENCHMARK REPORT SUMMARY
+What the node can do:
+- No ramp was run, so this is not a capacity test: there is no peak, recommended level or safe ceiling. Tick "Run a concurrency ramp" to get them.
+Your load:
+- 3 runs at concurrency 32: 900 to 1150 requests/s served, 21.7% apart, so one run is not a reliable measure. Figures from the worst run: p50 33 ms, p95 60 ms, p99 81 ms.
+- No requests failed.
+- During the main run the node used 95% of its CPU on average (95% at most): all or nearly all of it.
+- 2 warnings: see Warnings.
+Utilization:
+- CPU is the whole host's use of all its cores: 100% means every core was busy.
+Warnings:
+- CPU readings that cover time before the main run were left out of its figures.
+- CPU readings from the pauses between the repeated runs were left out of the main run's figures.
+
+certificate_errors: no
+collector_errors: no
+cpu_at_peak: unknown
+cpu_scale: node_cores
+cpu_source: measured
+failed_peak: no
+generator_limiting: no
+generator_near_limit: no
+idle: none
+main_cpu: full
+main_failures: none
+main_readings_few: no
+main_readings_none: no
+main_result: variable
+new_connections: no
+pauses_left_out: yes
+port_exhaustion: no
+position: none
+queue_full: no
+ramp: off
+ramp_readings_missing: no
+ramp_stop: none
+recommended: none
+retransmits: no
+shape: none
+start_left_out: yes
+target: none_set
+validity: usable
+warnings_count: several

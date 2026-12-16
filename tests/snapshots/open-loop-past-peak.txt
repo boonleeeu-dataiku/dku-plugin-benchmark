@@ -1,0 +1,46 @@
+BENCHMARK REPORT SUMMARY
+What the node can do:
+- Peak: 1010 requests/s at concurrency 16 (p50 15 ms, p95 30 ms, p99 45 ms).
+- Recommended concurrency: 8, the lowest level that reached 90% of the peak: 1000 requests/s (p50 7.5 ms, p95 12.0 ms, p99 18.0 ms).
+- Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to concurrency 32.
+- One request at a time took 6.0 ms (median) and 6.6 ms (mean).
+Your load:
+- One run at a sent rate of 1200 requests/s: 1050 requests/s served (p50 40 ms, p95 450 ms, p99 600 ms).
+- 1800 of 36000 requests failed (5.0%), more than 1%.
+- A sent rate of 1200 requests/s is at or above the ramp's peak (1010 requests/s).
+- 1 warning: see Warnings.
+Ramp:
+- API node CPU was not measured (Black-box test mode), so the report gives no API node CPU figures.
+- The ramp stopped at concurrency 32: the throughput knee was confirmed by two later steps that did not scale (flat or lower).
+Warnings:
+- The API node rejected some requests with "Request queue is full".
+
+certificate_errors: no
+collector_errors: no
+cpu_at_peak: unknown
+cpu_scale: none
+cpu_source: not_measured
+failed_peak: no
+generator_limiting: no
+generator_near_limit: no
+idle: measured
+main_cpu: unknown
+main_failures: many
+main_readings_few: no
+main_readings_none: no
+main_result: single
+new_connections: no
+pauses_left_out: no
+port_exhaustion: no
+position: open_past
+queue_full: yes
+ramp: found
+ramp_readings_missing: no
+ramp_stop: knee_confirmed
+recommended: found
+retransmits: no
+shape: flattened
+start_left_out: no
+target: none_set
+validity: usable
+warnings_count: one

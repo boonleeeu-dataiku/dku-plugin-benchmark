@@ -2,7 +2,7 @@
 
 # Report wording: fixed bands, one sentence each (spec)
 
-Status: **approved 2026-12-16; replaces the 2026-12-15 version.** Not built yet. Target release: 0.10.0. The earlier version is in git history (`b61d587`).
+Status: **approved 2026-12-16; built in 0.10.0.** Where the build departs from the drafts below, [section 12](#12-as-built-in-0100) says how and why; the sentences as built are in the [catalogue](report-wording.md). The earlier version is in git history (`b61d587`).
 
 ## 1. The rule
 
@@ -269,3 +269,35 @@ All on one branch, replacing the old code (no side-by-side build and no replay o
 | D12 | No replay diff: review the catalogue and about 8 snapshots instead. | In this rewrite |
 
 D2, D5 and D6 of the earlier version are replaced by D10, D11 and D12.
+
+## 12. As built in 0.10.0
+
+The drafts in section 6 were checked against every run their band holds. These changed, so that each holds for the whole band:
+
+| Fact, band | Draft | As built | Why |
+|---|---|---|---|
+| `validity` `inconclusive` | Some requests lost seconds connecting while {who} was not busy | Some requests took far longer than most | "Connecting" is a guess at the cause (the check only sees the response-time shape). "While {who} was not busy" is false for a black-box run, where no CPU was measured. "Seconds" is false for the mean-above-p99 shape, which needs no request to take a second |
+| `validity` `unusable` | More than 1% of requests failed ... The error kinds are in the main run section. | More than 1% of the requests failed in every ramp step, or in the main run without a ramp ... The failed requests are listed in the main run section. | With the ramp, the main run itself may have had no failures. Apache Bench gives no error kinds, only counts |
+| `ramp` `slow` | requests took longer than a ramp step, so no step measured a steady throughput | fewer than 2 steps gave usable results, and in some steps requests took longer than the step itself | The band holds a ramp with one usable step as well as one with none |
+| `ramp` `stalled` | while {who} used under 30% of its CPU | while the measured CPU of {who} was under 30% | For a pod without a CPU limit, 30% is not "of its CPU" |
+| `ramp` `generator_limited` | the load generator ran out of CPU before {who} did | the load generator became saturated, so the ramp stopped | Nothing measured says the node would have run out next. "Saturated" is also the generator's loop lag, not only its CPU |
+| CPU scale `busy`, `full` | busy, not full; full | busy, but not full; all or nearly all of it | 90% is not full |
+| `shape` `rising` | (band rule) "throughput still grew at the highest level" | the highest level tested had the most throughput | The rule that makes the sentence true, including a failed last step above the clean peak |
+| `target` `best_level` | met up to concurrency {target_c}, {target_rps} requests/s | met at concurrency {met_c}, not at {missed_c}. The most throughput within it was {target_rps} requests/s, at concurrency {target_c}. | "Up to" is false when a lower level missed the target and a higher one met it |
+| `main_cpu` | During the run | During the main run | With repeats, the CPU figure covers all of them (see below) |
+| `position` `above_peak` | so the ramp's figures understate the endpoint | so that peak understates what the endpoint can serve | Only the peak is shown to be low, not the ramp's response times |
+| `cpu_source` | measured, estimated | measured, estimated, not_measured | A black-box run without the cores entered has no estimate |
+| `cpu_scale` | pod_limit, node_cores, per_pod, differs | adds `none` (no readings) and `no_limit` | A pod without a CPU limit can pass 100%, so its CPU is not put on the CPU scale (`unknown`) and the scale says why |
+
+Also as built:
+
+- **Bands added for an empty slot:** `recommended`, `shape`, `idle` and `position` have a `none` band (no peak), `ramp_stop` has `none` (no ramp), and `warnings_count` has `none`, `one` and `several` (for "1 warning").
+- **The stop reason** is the fact `ramp_stop`, one band per `RAMP_STOP_TEXT` entry, so it is in the catalogue too.
+- **Main-run failures** are counted over all the repeats, so "No requests failed" holds for every run. The other main-run figures are the planning run's.
+- **The main run's CPU** covers all the repeats with the pauses left out: a Kubernetes reading averages about 15 s, so the readings cannot be split per repeat.
+- **The latency target without a ramp** is shown under "What the node can do" with the ramp slot, as its band definition implies; it is met only when every repeat met it.
+- **Validity of an open-loop run without a ramp** follows the table above: more than 1% failed makes it `unusable` (0.9.x excluded open loop).
+- **A ramp step's CPU** is `unknown` when no reading's window lies inside the step, with SSH as well as Kubernetes.
+- **Warnings:** `generator_near_limit` uses the generator's CPU only (80% or more); `new_connections` holds for keep-alive off with any generator, and for Apache Bench reusing fewer than 90% of connections; `port_exhaustion` reads the error kinds ("cannot assign requested address"), not the 0.9.x projection from the request rate.
+- **Dropped with the section notes:** the request-count guide for a too-short run, the Kubernetes lag note and the "port exhaustion risk" projection. The black-box CPU estimate stays as a table in the ramp section, its method in the `cpu_source` `estimated` sentence.
+

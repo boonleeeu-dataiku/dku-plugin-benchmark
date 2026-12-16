@@ -1,6 +1,6 @@
 # Test plan
 
-Status on 2026-12-16: **0.9.8 built, not tagged. Next: build 0.10.0 to the rewritten [report wording spec](../docs/report-assessment-spec.md).** The plan as it stood at 0.9.8 (phases 1 to 9, faults F1 to F29, Layer C, the phase 9 real runs) is archived in [dev/archive/test-plan-0.9.8.md](../dev/archive/test-plan-0.9.8.md); the record of phases 1 to 8 is in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
+Status on 2026-12-16: **0.10.0 built to the [report wording spec](../docs/report-assessment-spec.md), on branch `claude/report-bands-0-10-0-90aada`; not merged, tagged or pushed.** The plan as it stood at 0.9.8 (phases 1 to 9, faults F1 to F29, Layer C, the phase 9 real runs) is archived in [dev/archive/test-plan-0.9.8.md](../dev/archive/test-plan-0.9.8.md); the record of phases 1 to 8 is in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
 
 ## The rule
 
@@ -14,7 +14,9 @@ Combinations of bands have no wording of their own, so nothing tests them.
 
 ## Pick up here
 
-**Next: the 0.10.0 build**, the four steps in [spec section 10](../docs/report-assessment-spec.md#10-plan), on one branch. It deletes the files in [To delete](#to-delete) and adds the tests in [Tests](#tests). Until it ships, a real run changes 0.9.8 only for a wrong figure or a false claim, not for wording.
+**Next: review 0.10.0** (spec section 10, step 4): read the [wording catalogue](../docs/report-wording.md) and the snapshots in `tests/snapshots/` together, and the build's departures from the spec's drafts ([spec section 12](../docs/report-assessment-spec.md#12-as-built-in-0100)). Wording preferences are edits to `WORDING`, collected and released together. Then a real run in SSH or Kubernetes mode before the release: with Layer C gone, it is the only check of the real generators and collectors.
+
+The build deleted the files in [To delete](#to-delete) and added the tests in [Tests](#tests): about 1,500 lines of test code, from about 6,800.
 
 **Before starting.** Releases are also made from other sessions: fetch, read `git log`, and take the next free version number. On a fresh machine:
 
@@ -30,7 +32,8 @@ python3 -m venv /tmp/bench-venv && /tmp/bench-venv/bin/pip install -r requiremen
 | Band edges | For each fact in spec section 3, a value on each side of every edge gives the right band | `tests/test_assess.py` |
 | Wording complete | Every band of every fact has a template; every placeholder is a figure `assess()` gives for that band | `tests/test_wording.py` |
 | Catalogue | `docs/report-wording.md` matches `WORDING` (`UPDATE_CATALOGUE=1` rewrites it) | `tests/test_wording.py` |
-| Snapshots | About 8 saved evidence files through `assess`, `compose` and `render_text`; a change shows as a diff (`UPDATE_SNAPSHOTS=1`) | `tests/test_snapshots.py`, `tests/fixtures/`, `tests/snapshots/` |
+| Snapshots | 10 saved evidence files through `assess`, `compose` and `render_text`; a change shows as a diff (`UPDATE_SNAPSHOTS=1`) | `tests/test_snapshots.py`, `tests/fixtures/` (loaded by `tests/fixture_runs.py`), `tests/snapshots/` |
+| Report tables and gating | The ramp and repeat tables, the error kinds, the charts, and compose()'s gating (spec section 5) | `tests/test_report.py` |
 | Load generators | Command lines, output parsing, error labels, timing | `tests/test_loadgen.py` |
 | Collectors | SSH and Kubernetes readings, windows, scrubbing | `tests/test_collectors.py` |
 | Capture | The `BENCHMARK CAPTURE` log line | `tests/test_capture.py` |
@@ -44,7 +47,7 @@ python3 -m venv /tmp/bench-venv && /tmp/bench-venv/bin/pip install -r requiremen
 
 ## To delete
 
-In the 0.10.0 build, with the old wording code:
+Deleted in the 0.10.0 build, with the old wording code:
 
 | Files | What they were |
 |---|---|
@@ -57,7 +60,7 @@ In the 0.10.0 build, with the old wording code:
 | `tests/layer_c/`, `.github/workflows/layer-c.yml` | Layer C: real generators and collectors against a test server |
 | `tests/test_report.py` | Cut to what tests tables and charts; the wording tests go |
 
-`tests/test_runnable_report.py` and `tests/test_capture.py` are cut to what does not need the simulator.
+`tests/test_runnable_report.py` and `tests/test_capture.py` were cut to what does not need the simulator.
 
 ## After a real run
 

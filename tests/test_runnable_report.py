@@ -1,5 +1,6 @@
 """Runs the runnable's report-building method with the DSS modules stubbed, so a NameError or similar in a code path
 that only a real run reaches (ramp + generator + collector combinations) fails here instead of in DSS."""
+import json
 import os
 import sys
 import time
@@ -19,6 +20,8 @@ for _m in ("dataiku", "dataiku.runnables"):
 sys.modules["dataiku.runnables"].Runnable = object
 
 import benchmark_collectors as bc  # noqa: E402
+import benchmark_report as br  # noqa: E402
+import benchmark_verdict as bv  # noqa: E402
 import runnable  # noqa: E402
 
 
@@ -37,16 +40,35 @@ def _ramp():
              "total": 50000, "t_start": 35, "t_end": 55}]
 
 
+def _runnable(collector="kubernetes", generator="python"):
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config = {"collector": collector, "load_generator": generator, "ramp_step_seconds": 30}
+    return r
+
+
+def _bands(collector, samples, ab_start, ab_end, pauses=()):
+    """The warnings about the main run's readings, from the readings alone."""
+    py = {"rps": 100.0, "latency_ms": 5.0, "percentiles_ms": {50: 5.0, 95: 6.0, 99: 7.0}, "failed": 0, "total": 100}
+    ev = bv.evidence(collector=collector, samples=samples, ab_start=ab_start, ab_end=ab_end, pauses=pauses,
+                     py_result=py, concurrency=8, keep_alive=True, has_collectors=True)
+    facts = bv.assess(ev)["facts"]
+    return {w: facts[w]["band"] for w in ("start_left_out", "pauses_left_out", "main_readings_few", "main_readings_none")}
+
+
+UTIL = ([(-10, 0.1), (60, 17.0), (75, 99.0), (90, 99.5), (105, 99.4)], 58, 110)
+
+
 @pytest.mark.parametrize("generator", ["python", "vegeta"])
 @pytest.mark.parametrize("with_ramp", [False, True])
 def test_utilization_html_runs_for_every_generator_and_ramp_combination(generator, with_ramp):
-    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
-    r.config = {"collector": "kubernetes", "load_generator": generator, "ramp_step_seconds": 30}
-    col = _collector([(-10, 0.1), (60, 17.0), (75, 99.0), (90, 99.5), (105, 99.4)])
-    html = r._utilization_html(bc, [col], _ramp() if with_ramp else None, None, None, None, 2.0, 58, 110, 32, 2500,
-                               generator != "vegeta", 4, 6, False)
-    assert "API node utilization" in html
-    assert "ended early" not in html
+    readings, start, end = UTIL
+    out = _runnable(generator=generator)._utilization_html([_collector(readings)], _ramp() if with_ramp else None,
+                                                           None, 2.0, start, end)
+    assert "API node utilization during the main run" in out["utilization"]
+    assert out["utilization"].count("<img") == 1 and "Ramp" not in out["utilization"]
+    assert ("Ramp: results per concurrency level" in out["ramp"]) == with_ramp
+    assert "API node utilization" not in out["ramp"]
+    assert ("ramp" in br.timeline_title(with_ramp)) == with_ramp
 
 
 @pytest.mark.parametrize("hosts", [None, "", " , "])
@@ -129,8 +151,9 @@ class _QuietCollector(bc.Collector):
         pass
 
 
-def test_whole_macro_builds_the_report_for_a_ramp_that_flattens_and_then_fails(monkeypatch):
+def test_whole_macro_builds_the_report_for_a_ramp_that_flattens_and_then_fails(monkeypatch, caplog):
     """End to end with fake load: the ramp flattens at c=4 and has 503s at c=16 (the keep-alive pod run)."""
+    import logging
     import benchmark_loadgen as lg
     rps_by_c = {1: 628, 2: 1209, 4: 2085, 8: 2080, 16: 1962}
 
@@ -149,13 +172,24 @@ def test_whole_macro_builds_the_report_for_a_ramp_that_flattens_and_then_fails(m
     monkeypatch.setattr(time, "sleep", lambda s: None)
     r = runnable.MyRunnable.__new__(runnable.MyRunnable)
     r.config, r.project_key = _run_config(collector="ssh", ssh_hosts="h", num_requests=60, concurrency=4,
-                                          keep_alive=True), None
+                                          keep_alive=True, api_key="k3y-not-in-the-log", use_api_key=True), None
     r._build_collectors = lambda bc_: [_QuietCollector()]
-    html = r.run(lambda *_: None)
-    assert "Failed requests in the ramp" in html and "16 concurrent requests: 16 failed (HTTP 503: 16)" in html
-    assert "request queue was full" in html
-    assert "Throughput flattened" in html and "real limit may be higher" not in html
-    assert "failed requests" in html          # the failed step is labelled in the ramp table
+    with caplog.at_level(logging.INFO):
+        html = r.run(lambda *_: None)
+    for fact, band in (("ramp", "found"), ("shape", "flattened"), ("position", "at_rec"), ("queue_full", "yes")):
+        assert 'data-fact="%s" data-band="%s"' % (fact, band) in html
+    assert "Ramp, concurrency 16" in html and "HTTP 503 x16" in html   # the error kinds of the failed step
+    assert "failed requests" in html                                     # the failed step is labelled in the table
+    log = caplog.text
+    assert "BENCHMARK REPORT SUMMARY" in log and "Peak: 2085 requests/s at concurrency 4" in log
+    verdict = [line for line in log.splitlines() if "BENCHMARK VERDICT " in line]
+    captures = [line for line in log.splitlines() if "BENCHMARK CAPTURE " in line]
+    assert len(verdict) == 1 and len(captures) == 1
+    block = json.loads(captures[0].split("BENCHMARK CAPTURE ", 1)[1])
+    assert block["verdict"]["schema"] == bv.SCHEMA == 4
+    assert block["verdict"]["facts"]["ramp"]["band"] == "found"
+    assert [st["concurrency"] for st in block["ramp"]] == [1, 2, 4, 8, 16]
+    assert "127.0.0.1" not in captures[0] and "k3y-not-in-the-log" not in log
 
 
 def test_trust_all_ssl_default_verifies_and_old_saved_settings_keep_their_behaviour():
@@ -167,77 +201,42 @@ def test_trust_all_ssl_default_verifies_and_old_saved_settings_keep_their_behavi
     assert t({}) is True                          # nothing saved: the old default (not verified) is kept
 
 
-def test_utilization_parts_keep_main_run_timeline_and_ramp_separate():
-    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
-    r.config = {"collector": "kubernetes", "load_generator": "python", "ramp_step_seconds": 30}
-    col = _collector([(-10, 0.1), (60, 17.0), (75, 99.0), (90, 99.5), (105, 99.4)])
-    args = (bc, [col], _ramp(), None, None, None, 2.0, 58, 110, 32, 2500, True, 4, 6, False)
-    parts = r._utilization_html(*args, parts=True)
-    assert "API node utilization during the main run" in parts["main"]
-    assert "<img" not in parts["main"] and "Ramp" not in parts["main"]
-    assert parts["timeline"].count("<img") == 1 and "Ramp" not in parts["timeline"]
-    assert "Ramp: results per concurrency level" in parts["ramp"] and "API node utilization" not in parts["ramp"]
-    assert parts["main"] + parts["timeline"] + parts["ramp"] + parts["warnings"] == r._utilization_html(*args)
-
-
-def test_section_html_labels_a_block_and_skips_empty_ones():
-    import benchmark_report as br
-    assert br.section_html("Main run: x", "") == ""
-    assert "<h2" in br.section_html("Main run: 10 requests <b>", "<p>x</p>") and "&lt;b&gt;" in br.section_html("a <b>", "x")
-
-
-@pytest.mark.parametrize("with_ramp", [False, True])
-def test_timeline_labels_mention_the_ramp_only_when_it_ran(with_ramp):
-    import benchmark_report as br
-    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
-    r.config = {"collector": "kubernetes", "load_generator": "python", "ramp_step_seconds": 30}
-    col = _collector([(-10, 0.1), (60, 17.0), (75, 99.0), (90, 99.5), (105, 99.4)])
-    parts = r._utilization_html(bc, [col], _ramp() if with_ramp else None, None, None, None, 2.0, 58, 110, 32, 2500,
-                                True, 4, 6, False, parts=True)
-    assert ("ramp" in br.timeline_title(with_ramp)) == with_ramp
-    assert ("ramp" in parts["timeline"]) == with_ramp
-
-
 def test_main_run_cpu_leaves_out_the_pauses_between_repeats():
-    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
-    r.config = {"collector": "ssh", "load_generator": "vegeta"}
+    r = _runnable("ssh", "vegeta")
     busy = lambda t: not (30 < t <= 35)
     col = types.SimpleNamespace(errors=[], cores=2.0, samples=[
         {"t": float(t), "node": "h", "cpu_pct": 100.0 if busy(t) else 0.0, "mem_used_mb": 100.0, "mem_total_mb": 1000.0}
         for t in range(1, 66)])
     pauses = [(30.0, 35.0)]
     assert all(x["cpu_pct"] == 100.0 for x in bc.without_pauses(col.samples, pauses, 1.2))
-    args = (bc, [col], None, None, None, None, 2.0, 0.5, 65.0, 32, 280, False, 80, 1, False)
-    with_pauses_out = r._utilization_html(*args, parts=True, pauses=pauses)["main"]
-    assert "<td>100.0</td>" in with_pauses_out and "leave out the idle pauses" in with_pauses_out
-    assert "<td>92.3</td>" in r._utilization_html(*args, parts=True)["main"]
+    args = ([col], None, None, 2.0, 0.5, 65.0)
+    assert "<td>100.0</td>" in r._utilization_html(*args, pauses=pauses)["utilization"]
+    assert "<td>92.3</td>" in r._utilization_html(*args)["utilization"]
+    assert _bands("ssh", col.samples, 0.5, 65.0, pauses)["pauses_left_out"] == "yes"
+    assert _bands("ssh", col.samples, 0.5, 65.0)["pauses_left_out"] == "no"
 
 
 def test_main_run_cpu_leaves_out_the_reading_left_over_from_the_ramp():
-    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
-    r.config = {"collector": "ssh", "load_generator": "vegeta"}
+    r = _runnable("ssh", "vegeta")
     col = types.SimpleNamespace(errors=[], cores=2.0, samples=[
         {"t": float(t), "node": "h", "cpu_pct": 87.0 if t <= 11 else 5.0, "mem_used_mb": 100.0, "mem_total_mb": 1000.0}
         for t in range(1, 41)])
     gaps = bc.main_run_gaps(col.samples, 10.5, 40.0, [], 1.2)
-    html = r._utilization_html(bc, [col], None, None, None, None, 2.0, 10.5, 40.0, 32, 4, False, 4, 0, False,
-                               parts=True, pauses=gaps)["main"]
+    html = r._utilization_html([col], None, None, 2.0, 10.5, 40.0, pauses=gaps)["utilization"]
     assert "<td>5.0</td>" in html and "<td>87.0</td>" not in html
-    assert "first second of the run" in html and "idle pauses" not in html
-    # even with too few readings to spare one, the one begun before the run is left out (F16)
+    assert _bands("ssh", col.samples, 10.5, 40.0) == {"start_left_out": "yes", "pauses_left_out": "no",
+                                                       "main_readings_few": "no", "main_readings_none": "no"}
+    # even with too few readings to spare one, the one begun before the run is left out
     assert bc.main_run_gaps(col.samples, 10.5, 12.5, [], 1.2) == [(10.499, 10.5)]
 
 
 @pytest.mark.parametrize("with_ramp", [False, True])
 def test_kubernetes_readings_from_before_the_run_are_left_out_however_few_remain(with_ramp):
-    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
-    r.config = {"collector": "kubernetes", "load_generator": "python", "ramp_step_seconds": 30}
     col = _collector([(-16, 0.1), (5.5, 8.0), (15.5, 100.0), (33.5, 100.0)])
-    html = r._utilization_html(bc, [col], _ramp() if with_ramp else None, None, None, None, 2.0, 4.0, 34.0, 32, 1695,
-                               True, 5, 25, False, parts=True)["main"]
-    # one reading began inside the run: no figure, and the note says why (F25; was EARLY_READINGS_KEPT)
-    assert 'data-finding="NO_UTILIZATION"' in html and "The other 2 readings taken during it also cover time before" in html
-    assert "Avg CPU" not in html   # no utilization table
+    html = _runnable()._utilization_html([col], _ramp() if with_ramp else None, None, 2.0, 4.0, 34.0)["utilization"]
+    assert "Avg CPU" not in html   # one reading began inside the run: no utilization table
+    assert _bands("kubernetes", col.samples, 4.0, 34.0) == {"start_left_out": "yes", "pauses_left_out": "no",
+                                                            "main_readings_few": "yes", "main_readings_none": "no"}
 
 
 @pytest.mark.parametrize("extra,message", [
@@ -261,38 +260,22 @@ def test_kubernetes_duration_defaults_and_other_modes_unchanged():
     assert (runnable.ramp_step_seconds({}), runnable.vegeta_run_seconds({})) == (5, 30)
 
 
-def test_kubernetes_main_note_is_accurate_when_no_reading_predates_the_run():
-    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
-    r.config = {"collector": "kubernetes", "load_generator": "python"}
-    col = _collector([(25, 99.0), (40, 99.5), (55, 99.7)])
-    html = r._utilization_html(bc, [col], None, None, None, None, 2.0, 4.0, 64.0, 32, 2700, True, 4, 36, False,
-                               parts=True)["main"]
-    assert "began after the main run began" in html and "idle time" not in html
-
-
 def test_kubernetes_main_run_cpu_leaves_out_readings_covering_the_pauses():
     # the readings of a real run: 3 x 60 s with pauses at 64-69 and 129-134
     readings = [(16, 65), (35, 99.5), (48, 99.2), (67, 83.6), (85, 72.7), (95, 99.5), (106, 99.5), (122, 99.4),
                 (142, 59.8), (156, 99.3), (175, 99.3), (193, 99.5)]
-    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
-    r.config = {"collector": "kubernetes", "load_generator": "vegeta"}
     col = _collector(readings)
     col.samples = [dict(x, t=float(t)) for x, (t, _) in zip(col.samples, readings)]
     pauses = bc.pauses_to_leave_out(col.samples, 19.0, 203.0, [(64.0, 69.0), (129.0, 134.0)], 20)
     assert len(pauses) == 2
     kept = [x["cpu_pct"] for x in bc.without_pauses(col.samples, pauses, 20) if x["t"] >= 19]
     assert len(kept) == 8 and min(kept) > 99
-    html = r._utilization_html(bc, [col], None, None, None, None, 2.0, 4.0, 203.0, 32, 2687, False, 4, 7, False,
-                               parts=True, pauses=pauses, pause_lag_s=20)["main"]
-    assert "<td>99.4</td>" in html and "idle pauses" in html and "the first reading of the run" in html
+    html = _runnable(generator="vegeta")._utilization_html([col], None, None, 2.0, 4.0, 203.0, pauses=pauses,
+                                                            pause_lag_s=20)["utilization"]
+    assert "<td>99.4</td>" in html
     assert bc.pauses_to_leave_out(col.samples, 19.0, 70.0, [(30.0, 60.0)], 20) == []   # too few left: keep all
 
 
-@pytest.mark.parametrize("with_ramp,cause", [(False, "idle time before the load"), (True, "the end of the ramp")])
-def test_kubernetes_note_names_what_the_left_out_start_reading_covers(with_ramp, cause):
-    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
-    r.config = {"collector": "kubernetes", "load_generator": "python", "ramp_step_seconds": 45}
-    col = _collector([(10, 50.0), (30, 99.0), (45, 99.5), (60, 99.7)])
-    html = r._utilization_html(bc, [col], _ramp() if with_ramp else None, None, None, None, 2.0, 4.0, 64.0, 32, 2700,
-                               True, 4, 36, False, parts=True)["main"]
-    assert "the first reading of the run" in html and "also covers %s." % cause in html
+def test_kubernetes_no_reading_before_the_run_leaves_nothing_out():
+    col = _collector([(25, 99.0), (40, 99.5), (55, 99.7)])
+    assert _bands("kubernetes", col.samples, 4.0, 64.0)["start_left_out"] == "no"

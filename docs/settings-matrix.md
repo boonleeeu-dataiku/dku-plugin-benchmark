@@ -41,7 +41,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | `ramp_step_seconds` | ✅ same for all generators (empty: 5 s; Kubernetes: 60 s, minimum 45 s) | ❌ |
 | `cpu_cores` | ✅ fallback if no test mode reports cores | ❌ (shown in the conditions only) |
 | `num_requests` / `concurrency` / `run_seconds` | ✅ size the main run, which follows the ramp (ramp steps are timed, at 1, 2, 4, …, and ignore them) | ✅ size the only run |
-| Output | peak throughput, knee, recommended concurrency, utilization estimate | one "Single run, not a capacity test" summary |
+| Output | peak throughput, knee, recommended concurrency, utilization estimate | a "No ramp was run" summary of the one run |
 | Node CPU | per ramp step plus main run | main run only |
 
 ## 4. Test mode (independent of generator)

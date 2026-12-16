@@ -1,0 +1,124 @@
+{
+ "evidence": {
+  "collector": null,
+  "concurrency": 32,
+  "generator": "vegeta",
+  "has_collectors": false,
+  "keep_alive": true,
+  "pauses": [],
+  "py_result": {
+   "error_samples": {
+    "HTTP 503": "{\"message\":\"Request queue is full\"}"
+   },
+   "errors": {
+    "HTTP 503": 1800
+   },
+   "failed": 1800,
+   "generator_bound": false,
+   "generator_cpu_pct": 10.0,
+   "latency_ms": 80.0,
+   "max_ms": 1200.0,
+   "min_ms": 20.0,
+   "percentiles_ms": {
+    "50": 40.0,
+    "95": 450.0,
+    "99": 600.0
+   },
+   "rps": 1200,
+   "served_rps": 1050.0,
+   "total": 36000,
+   "wall_s": 30.0
+  },
+  "ramp": [
+   {
+    "concurrency": 1,
+    "errors": {},
+    "failed": 0,
+    "gen_bound": false,
+    "gen_cpu_pct": 10.0,
+    "latency_ms": 6.6000000000000005,
+    "p50": 6.0,
+    "p95": 7.5,
+    "p99": 9,
+    "rps": 150,
+    "slow": false,
+    "total": 1500
+   },
+   {
+    "concurrency": 2,
+    "errors": {},
+    "failed": 0,
+    "gen_bound": false,
+    "gen_cpu_pct": 10.0,
+    "latency_ms": 6.820000000000001,
+    "p50": 6.2,
+    "p95": 8.0,
+    "p99": 10,
+    "rps": 300,
+    "slow": false,
+    "total": 3000
+   },
+   {
+    "concurrency": 4,
+    "errors": {},
+    "failed": 0,
+    "gen_bound": false,
+    "gen_cpu_pct": 10.0,
+    "latency_ms": 7.15,
+    "p50": 6.5,
+    "p95": 9.0,
+    "p99": 12,
+    "rps": 590,
+    "slow": false,
+    "total": 5900
+   },
+   {
+    "concurrency": 8,
+    "errors": {},
+    "failed": 0,
+    "gen_bound": false,
+    "gen_cpu_pct": 10.0,
+    "latency_ms": 8.25,
+    "p50": 7.5,
+    "p95": 12.0,
+    "p99": 18,
+    "rps": 1000,
+    "slow": false,
+    "total": 10000
+   },
+   {
+    "concurrency": 16,
+    "errors": {},
+    "failed": 0,
+    "gen_bound": false,
+    "gen_cpu_pct": 10.0,
+    "latency_ms": 16.5,
+    "p50": 15.0,
+    "p95": 30.0,
+    "p99": 45,
+    "rps": 1010,
+    "slow": false,
+    "total": 10100
+   },
+   {
+    "concurrency": 32,
+    "errors": {},
+    "failed": 0,
+    "gen_bound": false,
+    "gen_cpu_pct": 10.0,
+    "latency_ms": 34.1,
+    "p50": 31.0,
+    "p95": 60.0,
+    "p99": 90,
+    "rps": 995,
+    "slow": false,
+    "total": 9950
+   }
+  ],
+  "ramp_stop": "knee_confirmed",
+  "samples": [],
+  "step_seconds": 5,
+  "target_rate": 1200
+ },
+ "note": "Black-box, vegeta, keep-alive: open loop at 1200 requests/s, past a ramp peak of 1000; 5% of requests rejected with 503 queue full."
+}

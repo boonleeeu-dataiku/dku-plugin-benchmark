@@ -1,0 +1,37 @@
+BENCHMARK REPORT SUMMARY
+Results inconclusive. Some requests took far longer than most, so these figures may describe those delays rather than what the endpoint can handle. Use them as a reference only.
+Ramp:
+- API node CPU was not measured (Black-box test mode), so the report gives no API node CPU figures.
+- The ramp stopped at concurrency 32: the throughput knee was confirmed by two later steps that did not scale (flat or lower).
+Warnings:
+- Most or all requests opened a new TCP connection, so their response times include connection setup.
+
+certificate_errors: no
+collector_errors: no
+cpu_at_peak: unknown
+cpu_scale: none
+cpu_source: not_measured
+failed_peak: no
+generator_limiting: no
+generator_near_limit: no
+idle: measured
+main_cpu: unknown
+main_failures: none
+main_readings_few: no
+main_readings_none: no
+main_result: single
+new_connections: yes
+pauses_left_out: no
+port_exhaustion: no
+position: at_rec
+queue_full: no
+ramp: found
+ramp_readings_missing: no
+ramp_stop: knee_confirmed
+recommended: found
+retransmits: no
+shape: flattened
+start_left_out: no
+target: none_set
+validity: inconclusive
+warnings_count: one
