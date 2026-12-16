@@ -3,9 +3,9 @@
 Run of 2026-12-16 06:11–06:14 UTC in Kubernetes test mode: one pod, metrics-server readings, vegeta, three main runs,
 no ramp. Inputs: the macro log and the HTML report (kept outside the repository; they name the load balancer, the
 cluster's API server, the namespace, the selector and the pod). The scrubbed capture is
-[`tests/captures/real-k8s-vegeta-0.10.0.json`](../tests/captures/real-k8s-vegeta-0.10.0.json) (the pod is `pod-1`;
+[`tests/captures/real-k8s-vegeta-0.10.0.json`](../../tests/captures/real-k8s-vegeta-0.10.0.json) (the pod is `pod-1`;
 it holds no host, address, namespace, selector, cluster or key). The SSH reviews are
-[review-0.10.0-ssh-vegeta-run-4.md](review-0.10.0-ssh-vegeta-run-4.md) and the earlier ones it links.
+[review-0.10.0-ssh-vegeta-run-4.md](../review-0.10.0-ssh-vegeta-run-4.md) and the earlier ones it links.
 
 **Result: no faults in this run.** Every fact is in its band (a replay from the capture gives the logged verdict),
 every sentence shown is true for every run in its band, every number goes through its unit's formatter, the section

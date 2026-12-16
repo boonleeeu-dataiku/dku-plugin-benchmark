@@ -1,7 +1,7 @@
 # Review of a real run: 0.10.0 (main f066ac6), SSH test mode, vegeta, with the ramp (run 4)
 
 This run was made on 2026-12-16 between 05:44 and 05:49 UTC, with the bundle built from main f066ac6. Since the
-[previous review](review-0.10.0-ssh-vegeta-ramp-2.md), main has added:
+[previous review](archive/review-0.10.0-ssh-vegeta-ramp-2.md), main has added:
 
 - the wording audit ([wording-audit-0.10.0.md](wording-audit-0.10.0.md)), which rewords the ramp stop notes;
 - `python-lib/benchmark_format.py`, one formatter per unit;

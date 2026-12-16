@@ -3,8 +3,8 @@
 Run of 2026-12-16 02:35–02:38 UTC, the second real run of 0.10.0 (the first, without a ramp, is in
 [review-0.10.0-ssh-vegeta.md](review-0.10.0-ssh-vegeta.md)). Inputs: the macro log and the HTML report (kept outside
 the repository; they name the target and hosts). The scrubbed capture is
-[`tests/captures/real-ssh-vegeta-ramp-0.10.0.json`](../tests/captures/real-ssh-vegeta-ramp-0.10.0.json). Checked
-against [the spec](../docs/report-assessment-spec.md) sections 1, 3, 9 and 12 and [the catalogue](../docs/report-wording.md),
+[`tests/captures/real-ssh-vegeta-ramp-0.10.0.json`](../../tests/captures/real-ssh-vegeta-ramp-0.10.0.json). Checked
+against [the spec](../../docs/report-assessment-spec.md) sections 1, 3, 9 and 12 and [the catalogue](../../docs/report-wording.md),
 with the focus on what the first run could not cover: the ramp facts and warnings, and that the ramp and main-run
 figures agree.
 

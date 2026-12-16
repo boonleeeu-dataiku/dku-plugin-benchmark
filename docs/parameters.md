@@ -14,7 +14,7 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Endpoint type | Prediction, code, query or dataset lookup endpoint |
 | Use an API key | Default off. Tick if the endpoint is protected by Basic Auth; the API key box then appears |
 | API key | Shown when "Use an API key" is ticked. Sent as the Basic auth user with an empty password |
-| Trust all SSL certificates | Shown for https URLs with the Python or vegeta generator. **Default unticked**: the certificate is verified (Python uses aiohttp's default checks), so an untrusted one (self-signed, internal CA, expired) makes the requests fail, with a certificate error and a tip in the report. Tick it to accept any certificate without checking it (vegeta then uses `-insecure`). Not shown for Apache Bench, which never verifies certificates. The test conditions record whether the certificate was verified. Settings saved before this checkbox was renamed ("Verify SSL certificate", off by default) keep their old behaviour |
+| Trust all SSL certificates | Shown for https URLs with the Python or vegeta generator. **Default unticked**: the certificate is verified (Python uses aiohttp's default checks), so an untrusted one (self-signed, internal CA, expired) makes the requests fail, and a note says so. Tick it to accept any certificate without checking it (vegeta then uses `-insecure`). Not shown for Apache Bench, which never verifies certificates. The test conditions record whether the certificate was verified. Settings saved before this checkbox was renamed ("Verify SSL certificate", off by default) keep their old behaviour |
 | JSON payload | Body POSTed to the endpoint |
 
 ## Load
@@ -29,16 +29,16 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Concurrency | Number of simultaneous requests (default 10). Hidden in an open-loop run, where it is not used |
 | Run length (s) | vegeta only. Length of the main run, closed or open loop. Empty means 30 s, or 60 s in Kubernetes mode, where less than 60 s is refused. Requests is not used with vegeta |
 | Target rate | Open loop only. Requests per second, sent at that fixed rate (Concurrency is not used) for Run length seconds. An open-loop run with no rate is rejected |
-| Repeat main run (times) | vegeta only, with or without the ramp. Runs the main run 1 to 10 times (default 1, 5 s pause between runs) and reports how many runs had failures. One clean run does not prove a rate is sustainable, because stalls on a node can be intermittent. The ramp runs once |
+| Repeat main run (times) | vegeta only, with or without the ramp. Runs the main run 1 to 10 times (default 1, 5 s pause between runs). The summary gives the range of throughput, the worst run's figures and the failures over all runs; a table lists each run. The ramp runs once |
 
 ## Capacity test
 
 | Parameter | Description |
 |---|---|
-| Run a concurrency ramp | Default on. Runs the ramp that produces the capacity summary (peak throughput, recommended concurrency), chart and table. Useful in every test mode; in black-box mode, with the CPU cores entered, it also estimates node CPU |
+| Run a concurrency ramp | Default on. Runs the ramp that gives the capacity summary (peak, recommended concurrency), its chart and table ([how it runs](test-modes.md#the-ramp-every-mode)) |
 | Latency target (ms) | Optional. With the ramp, the summary reports the best tested concurrency and throughput that keep the chosen percentile under this target. Without the ramp, it says whether the main run met it |
 | Latency target percentile | p50, p95 (default) or p99. Shown when a latency target is set |
-| CPU cores of the API node | Optional. Shown when the ramp is on and the test mode is not SSH. Lets the report estimate node CPU from the ramp results; without it there is no CPU estimate. SSH reads the real core count from the node, and Kubernetes uses the pods' CPU limits or requests when set, so this value is only a fallback there |
+| CPU cores of the API node | Optional. Shown when the ramp is on and the test mode is not SSH. In black-box mode it gives the CPU estimate in the ramp section; without it there is none. In Kubernetes mode it is only listed in Test conditions: CPU is measured against the pods' limits |
 
 ## Advanced (tick "Show advanced settings")
 

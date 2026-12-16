@@ -3,7 +3,7 @@
 This run was made on 2026-12-16 between 07:02 and 07:05 UTC, with the 0.10.1 bundle. 0.10.1 judges Kubernetes CPU
 only for pods that set a CPU limit on every container. The setup is one pod with metrics-server readings, vegeta, and
 three main runs at concurrency 32 for 60 s, with no ramp. It is the same pod and endpoint as the
-[0.10.0 Kubernetes review](review-0.10.0-k8s-vegeta.md).
+[0.10.0 Kubernetes review](archive/review-0.10.0-k8s-vegeta.md).
 
 The inputs are the macro log and the HTML report. Both stay outside the repository because they name the load
 balancer, the cluster's API server, the namespace, the selector and the pod. The scrubbed capture is

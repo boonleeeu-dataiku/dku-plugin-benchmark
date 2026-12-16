@@ -2,17 +2,17 @@
 
 # Settings matrix
 
-Which settings take effect under each combination. "Open" and "closed" mean open-loop (fixed arrival rate) and closed-loop (N workers). Black-box means Test mode = Black-box. Derived from `runnable.json`, `runnable.py`, `benchmark_loadgen.py` and the collector and report code.
+Which settings take effect under each combination, by their names in `runnable.json`. Labels and defaults are in the [parameter reference](parameters.md). Open loop is a fixed arrival rate; closed loop is N workers.
 
-Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not possible.
+Legend: ✅ used, ❌ not used, ⚠️ partly used, – not possible.
 
 ## 1. Used by every combination
 
 `url`, `service`, `endpoint`, `endpoint_type`, `post_variables`, `keep_alive`, `latency_target_ms` and `latency_target_percentile`.
 
-- `use_api_key` (default off) gates `api_key`, which is sent as `ab -A key:`, as a Basic auth header in Python, and as a header in vegeta.
-- `keep_alive` is `-k` for ab, `force_close` for Python, and `-keepalive=false` for vegeta.
-- The latency target gives the best tested concurrency under the target when the ramp is on, and a met/exceeded verdict for the main run when it is off.
+- `use_api_key` shows `api_key`, sent as Basic auth: `ab -A key:`, a header in Python and in vegeta.
+- `keep_alive` off is `force_close` for Python and `-keepalive=false` for vegeta; on is `-k` for ab.
+- The latency target is judged per ramp level with the ramp, and for the main run without it.
 
 ## 2. Generator × loop type (main run)
 
@@ -28,10 +28,10 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | `trust_all_ssl` | ✅ | ❌ ab never verifies (checkbox hidden) | ✅ `-insecure` | ✅ |
 | `vegeta_path` | ❌ | ❌ | ✅ | ✅ |
 | Latency measured from | request start | request start | actual send time | actual send time |
-| Generator CPU / saturation check | ✅ one core + event-loop lag | ✅ one core (not on Windows) | ✅ all cores (not on Windows) | ✅ |
+| Generator CPU (80% limit) | ✅ one core + event-loop lag | ✅ one core (not on Windows) | ✅ all cores (not on Windows) | ✅ |
 | Percentiles | exact, all requests | ab's table, whole ms | exact | exact |
 
-- The Loop type selector appears for vegeta only. The ramp is always closed loop. In an open-loop run the ramp still runs closed loop, and the main-run note is a rate note instead of a concurrency note.
+- Loop type appears for vegeta only. The ramp is always closed loop, also before an open-loop main run, whose position in the summary is then given as a rate against the peak.
 
 ## 3. Ramp on vs off (all generators)
 
@@ -39,9 +39,9 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 |---|---|---|
 | `ramp_max_concurrency` | ✅ safety cap; the warm-up concurrency is `min(2, cap)` | ❌ |
 | `ramp_step_seconds` | ✅ same for all generators (empty: 5 s; Kubernetes: 60 s, minimum 45 s) | ❌ |
-| `cpu_cores` | ✅ fallback if no test mode reports cores | ❌ (shown in the conditions only) |
+| `cpu_cores` | ✅ black-box only (see section 4) | ❌ hidden |
 | `num_requests` / `concurrency` / `run_seconds` | ✅ size the main run, which follows the ramp (ramp steps are timed, at 1, 2, 4, …, and ignore them) | ✅ size the only run |
-| Output | peak throughput, knee, recommended concurrency, utilization estimate | a "No ramp was run" summary of the one run |
+| Summary | peak, recommended concurrency, shape past the peak, CPU at the peak | "No ramp was run." and the main run |
 | Node CPU | per ramp step plus main run | main run only |
 
 ## 4. Test mode (independent of generator)
@@ -49,18 +49,14 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | | Black-box | SSH | Kubernetes |
 |---|---|---|---|
 | Fields used | none | `ssh_hosts`, `ssh_port`, `ssh_user`, `ssh_auth`, key path, pasted key, passphrase or password | `k8s_namespace`, `k8s_selector`, `k8s_kubeconfig`, `k8s_context` |
-| `cpu_cores` | ✅ the only source of cores | ❌ field hidden; `nproc` from the node wins | ⚠️ fallback only if the pods have no CPU limit or request |
-| CPU% source | **estimated** from timings (utilization law) | **measured**, whole host `/proc/stat` | **measured**, pod CPU relative to its limit |
+| `cpu_cores` | ✅ gives the CPU estimate | ❌ hidden; the node's core count is read | ❌ shown, but used only in Test conditions |
+| CPU source | **estimated** from throughput (cores entered), else none | **measured**, whole host `/proc/stat` | **measured**, pod CPU against its limit (or request) |
 | Sampling interval | – | 1 s | polled every 5 s, one sample kept per metrics-server refresh (typically every 15 s or more) |
 | Memory chart | ❌ | ✅ | ✅ (against the pod limit) |
-| CPU-per-request table (ramp on) | ✅ estimated, "if saturated" | ✅ measured (one SSH host only) | ❌ not shown |
-| "Estimated CPU" text | ✅ | omitted (measured replaces it) | omitted |
-| Per-step CPU (ramp on) | ❌ | ✅ | ✅ marked "lagging" if no reading lies wholly inside the step |
-| Main-run CPU "90% or more of its CPU" line | ❌ | ✅ | ✅ for pods with a CPU limit on every container |
+| Ramp CPU table (ramp on) | "Indicative CPU estimate", with the cores entered | "Measured CPU per request", one SSH host only | ❌ |
+| Per-step CPU (ramp on) | ❌ | ✅ | ✅ |
+| CPU in the summary | ❌ | ✅ | ✅ pods with a CPU limit on every container only |
 
 Apache Bench with Kubernetes is not a supported combination: the form warns and the run is rejected before it starts.
 
-## Known limitations
-
-1. **Kubernetes sampling is coarse.** metrics-server refreshes about every 15 s (the collector keeps one sample per refresh and ignores repeated readings), so short ramp steps get no usable CPU figure. Kubernetes mode therefore needs longer runs ([timing rules](test-modes.md#kubernetes-timing-rules)).
-2. **Kubernetes cores are computed but not used for per-request CPU.** Only SSH passes `cores` into that part of the report.
+A ramp step whose CPU readings do not lie wholly inside it is marked "lagging" and gets no CPU range, with SSH or Kubernetes. Kubernetes steps need to be long for that reason ([timing rules](test-modes.md#kubernetes-timing-rules)).
