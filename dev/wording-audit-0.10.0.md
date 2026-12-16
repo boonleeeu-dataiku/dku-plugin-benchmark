@@ -1,7 +1,7 @@
 # Wording audit, 0.10.0
 
 Every piece of text the report or the macro log can print, checked against every run that reaches it (2026-12-16,
-after the third real run, [review-0.10.0-ssh-vegeta-ramp-2.md](review-0.10.0-ssh-vegeta-ramp-2.md), found the
+after the third real run, [review-0.10.0-ssh-vegeta-ramp-2.md](archive/review-0.10.0-ssh-vegeta-ramp-2.md), found the
 `knee_confirmed` stop text false). The rules are those of the [report wording spec](../docs/report-assessment-spec.md#1-the-rule):
 a band's sentence is true for every run in the band and states the band's range; measured values are never rounded
 toward a band; no combinations, no guesses at causes, advice only where it holds for the whole band.

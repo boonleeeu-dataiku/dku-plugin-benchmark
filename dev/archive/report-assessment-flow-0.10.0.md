@@ -1,6 +1,8 @@
+> Archived after 0.10.1, when it moved from `dev/report-verdict.md` into [spec sections 2 and 8](../../docs/report-assessment-spec.md#2-design).
+
 # Report assessment: assess, compose, render
 
-How the report's sentences are made, for developers changing them (0.10.0). It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. The rule and the bands are in the [report wording spec](../docs/report-assessment-spec.md); every sentence, with example figures, is in the generated [catalogue](../docs/report-wording.md). The design as it stood at 0.9.8 (findings, `SUPPRESSES`, `CONFLICTS`, `MESSAGES`) is [archived](archive/report-verdict-0.9.8.md).
+How the report's sentences are made, for developers changing them (0.10.0). It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. The rule and the bands are in the [report wording spec](../../docs/report-assessment-spec.md); every sentence, with example figures, is in the generated [catalogue](../../docs/report-wording.md). The design as it stood at 0.9.8 (findings, `SUPPRESSES`, `CONFLICTS`, `MESSAGES`) is [archived](report-verdict-0.9.8.md).
 
 ## The flow
 

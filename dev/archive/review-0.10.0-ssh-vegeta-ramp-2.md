@@ -4,7 +4,7 @@ Run of 2026-12-16 03:28–03:32 UTC, made with the bundle rebuilt from main f5cc
 range, `pct_floor` is gone (CPU to one decimal everywhere), and one latency formatter serves the summary and the
 ramp and repeat tables. Inputs: the macro log and the HTML report (kept outside the repository; they name the target
 and hosts). The scrubbed capture is
-[`tests/captures/real-ssh-vegeta-ramp-2-0.10.0.json`](../tests/captures/real-ssh-vegeta-ramp-2-0.10.0.json). The
+[`tests/captures/real-ssh-vegeta-ramp-2-0.10.0.json`](../../tests/captures/real-ssh-vegeta-ramp-2-0.10.0.json). The
 earlier reviews are [review-0.10.0-ssh-vegeta.md](review-0.10.0-ssh-vegeta.md) and
 [review-0.10.0-ssh-vegeta-ramp.md](review-0.10.0-ssh-vegeta-ramp.md).
 

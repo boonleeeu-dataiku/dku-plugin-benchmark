@@ -49,7 +49,7 @@ Layer B is the whole macro run against a simulated node (`tests/simulator.py`, `
 | Layer C: test server, container, `kind` manifests, checks | `tests/layer_c/` (`layerc.py` lists the `LAYER_C_*` settings; without them every test there skips) |
 | Macro orchestration and report assembly | `python-runnables/ab-benchmarking/runnable.py` |
 | Form (not strict JSON: it has `/* */` comments) | `python-runnables/ab-benchmarking/runnable.json` |
-| Verdict, report wording, collectors, generators, capture | `python-lib/benchmark_{verdict,report,collectors,loadgen,capture}.py`; the verdict design is in [dev/report-verdict.md](../report-verdict.md) |
+| Verdict, report wording, collectors, generators, capture | `python-lib/benchmark_{verdict,report,collectors,loadgen,capture}.py`; the verdict design is in [dev/report-verdict.md](report-verdict-0.9.8.md) |
 
 - New tests build on `tests/test_runnable_report.py`: stubbed `dataiku` modules, `_run_config`, `_QuietCollector`, `_FailingCollector`, and the full-`run()` test with a faked `run_load`.
 - Locally, tests whose packages are missing are skipped; with `CI` set, the run fails instead.
@@ -111,7 +111,7 @@ Each has a rule that fails on the code before its fix and passes after; 0.7.45 i
 | Phase | Delivered or delivers | State |
 |---|---|---|
 | 1 to 3 | Setup and CI; the simulator, rules and past bugs; behaviour scenarios, snapshots, stability and cross-generator checks | Done |
-| 4 | Verdict refactor with no change to the report text ([dev/report-verdict.md](../report-verdict.md)) | Done, shipped in 0.8.0 |
+| 4 | Verdict refactor with no change to the report text ([dev/report-verdict.md](report-verdict-0.9.8.md)) | Done, shipped in 0.8.0 |
 | 5 | Generated scenarios, metamorphic relations, one mutation-testing pass | Done |
 | 6 | Layer C: real generators and collectors against a test server, SSH container and `kind` | Built; follow-ups open (see [Layer C](#layer-c)) |
 | 7 | Fixes to what the report concludes (F1, F2, F3, F7, F11, F12, F16, F19, F22, F23) | Released as 0.8.0 |
@@ -197,7 +197,7 @@ Captures are kept in `tests/captures/`, one JSON file per run, exactly as the ma
 
 | Question | Decision |
 |---|---|
-| How report text is built | Decide, then render: `benchmark_verdict.decide()` returns numbers and finding codes, precedence is one table, `benchmark_report.py` only renders templates ([dev/report-verdict.md](../report-verdict.md)) |
+| How report text is built | Decide, then render: `benchmark_verdict.decide()` returns numbers and finding codes, precedence is one table, `benchmark_report.py` only renders templates ([dev/report-verdict.md](report-verdict-0.9.8.md)) |
 | When requests fail | No ramp step with at least 99% successful requests, or a single closed-loop run with over 1% failures: no peak or recommendation, only a "Results not usable" box with the error kinds |
 | Several nodes | Judge saturation by the busiest node |
 | "Overloaded" | Needs the busiest node's measured CPU at 90% or more (`OVERLOAD_CPU_PCT`), or failed requests |

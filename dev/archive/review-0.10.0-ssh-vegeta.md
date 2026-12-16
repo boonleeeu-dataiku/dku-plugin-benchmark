@@ -1,8 +1,8 @@
 # Review of a real run: 0.10.0, SSH test mode, vegeta
 
 Run of 2026-12-16 02:24–02:26 UTC. Inputs: the macro log and the HTML report (kept outside the repository; they name
-the target and hosts). The scrubbed capture is [`tests/captures/real-ssh-vegeta-0.10.0.json`](../tests/captures/real-ssh-vegeta-0.10.0.json).
-Checked against [the spec](../docs/report-assessment-spec.md) sections 1, 3, 9 and 12 and [the catalogue](../docs/report-wording.md).
+the target and hosts). The scrubbed capture is [`tests/captures/real-ssh-vegeta-0.10.0.json`](../../tests/captures/real-ssh-vegeta-0.10.0.json).
+Checked against [the spec](../../docs/report-assessment-spec.md) sections 1, 3, 9 and 12 and [the catalogue](../../docs/report-wording.md).
 
 **Result: no wrong band, no false sentence, no wrong figure. Under the section 9 rule this run changes no code.**
 

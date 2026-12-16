@@ -1,8 +1,8 @@
 # Report verdict: decide, then render
 
-> Archived: the build record of the verdict refactor (phases 4, 7 and 8). The current design summary is [dev/report-verdict.md](../report-verdict.md).
+> Archived: the build record of the verdict refactor (phases 4, 7 and 8). The design summary of that time is [report-verdict-0.9.8.md](report-verdict-0.9.8.md).
 
-Status: **done.** Steps 1 to 4 on 2026-12-12, step 5 on 2026-12-13 (see the "as built" sections and [phase7-review.md](phase7-review.md)), step 6 released as 0.8.0 on 2026-12-13; the phase 8 fixes (see "Phase 8 as built") released as 0.9.0 on 2026-12-13. Agreed 2026-12-12; built in the [test plan](test-plan-0.9.0.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Released in 0.8.0; [docs/design.md](../../docs/design.md#how-the-report-text-is-built) has the short description.
+Status: **done.** Steps 1 to 4 on 2026-12-12, step 5 on 2026-12-13 (see the "as built" sections and [phase7-review.md](phase7-review.md)), step 6 released as 0.8.0 on 2026-12-13; the phase 8 fixes (see "Phase 8 as built") released as 0.9.0 on 2026-12-13. Agreed 2026-12-12; built in the [test plan](test-plan-0.9.0.md#phases)'s phase 4 (steps 1 to 4: the refactor, with no change to the text) and phase 7 (steps 5 and 6: the fixes and the release). Released in 0.8.0; [docs/design.md](../../docs/design.md) has the short description.
 
 This is a design record for developers. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. When the work is done, set the status to done and add a short description of the result to `docs/design.md`.
 

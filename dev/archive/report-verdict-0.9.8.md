@@ -1,8 +1,8 @@
 # Report verdict: decide, then render
 
-> Archived at 0.10.0, which replaced the verdict's findings, `SUPPRESSES`, `CONFLICTS` and `MESSAGES` with bands ([report wording spec](../../docs/report-assessment-spec.md)). The current developer page is [dev/report-verdict.md](../report-verdict.md).
+> Archived at 0.10.0, which replaced the verdict's findings, `SUPPRESSES`, `CONFLICTS` and `MESSAGES` with bands ([report wording spec](../../docs/report-assessment-spec.md)). Its 0.10.0 successor is [report-assessment-flow-0.10.0.md](report-assessment-flow-0.10.0.md).
 
-How the report's conclusions are made, for developers changing them. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. The user-facing summary is in [docs/design.md](../../docs/design.md#how-the-report-text-is-built). The code is the reference for the exact tables; this page explains how they fit together.
+How the report's conclusions are made, for developers changing them. It is kept outside `docs/` because `build.sh` puts `docs/` into the plugin bundle. The user-facing summary is in [docs/design.md](../../docs/design.md). The code is the reference for the exact tables; this page explains how they fit together.
 
 ## The flow
 

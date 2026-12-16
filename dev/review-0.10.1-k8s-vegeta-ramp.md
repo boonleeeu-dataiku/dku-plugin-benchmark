@@ -3,7 +3,7 @@
 This run was made on 2026-12-16 between 08:03 and 08:12 UTC with the information-only 0.10.1 bundle. It is the first
 real ramp run since that cut. The setup is one pod with metrics-server readings, vegeta, a ramp at concurrency 1–16
 (60 s steps), and three main runs at concurrency 32 for 60 s. The pod and endpoint are the same as in the
-[earlier Kubernetes reviews](review-0.10.1-k8s-vegeta-2.md).
+[earlier Kubernetes reviews](archive/review-0.10.1-k8s-vegeta-2.md).
 
 The inputs are the macro log and the HTML report. Both stay outside the repository because they name the load
 balancer, the cluster's API server, the namespace, the selector, the pod and the generator host. The scrubbed capture
