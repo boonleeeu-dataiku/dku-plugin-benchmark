@@ -3,11 +3,11 @@
 This run was made on 2026-12-16 between 09:01 and 09:03 UTC. The setup is one pod with metrics-server readings, the
 Python (asyncio) generator, and **no ramp**. There was one main run at concurrency 32: 20000 requests set, extended to
 run 60 s. The pod and endpoint are the same as in the earlier Kubernetes reviews. The previous Python review is
-[archive/review-0.10.1-k8s-python.md](archive/review-0.10.1-k8s-python.md), which ran with the ramp.
+[archive/review-0.10.1-k8s-python.md](review-0.10.1-k8s-python.md), which ran with the ramp.
 
 The inputs are the macro log and the HTML report. Both stay outside the repository because they name the load
 balancer, the cluster's API server, the namespace, the selector, the pod and the generator host. The scrubbed capture
-is [`tests/captures/real-k8s-python-0.10.2-2.json`](../tests/captures/real-k8s-python-0.10.2-2.json). In it the pod is
+is [`tests/captures/real-k8s-python-0.10.2-2.json`](../../tests/captures/real-k8s-python-0.10.2-2.json). In it the pod is
 `pod-1`, `uncapped_pods` is `[]`, and there is no host, address, namespace, selector, cluster or key.
 `test_committed_captures_and_fixtures_are_scrubbed` passes with it.
 
