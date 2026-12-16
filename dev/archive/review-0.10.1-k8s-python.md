@@ -8,7 +8,7 @@ is merged with main f8b26eb, which adds only `CLAUDE.md`.
 
 The inputs are the macro log and the HTML report. Both stay outside the repository because they name the load
 balancer, the cluster's API server, the namespace, the selector, the pod and the generator host. The scrubbed capture
-is [`tests/captures/real-k8s-python-0.10.1.json`](../tests/captures/real-k8s-python-0.10.1.json). In it the pod is
+is [`tests/captures/real-k8s-python-0.10.1.json`](../../tests/captures/real-k8s-python-0.10.1.json). In it the pod is
 `pod-1`, `uncapped_pods` is `[]`, and there is no host, address, namespace, selector, cluster or key.
 
 **Result: no faults.**
@@ -150,7 +150,7 @@ The capture gives `pod_cpu_limit` True and `uncapped_pods` [] for one pod, and t
 stay between 98.8% and 100.15% across c 8 to c 32 and the main run: a flat ceiling at 2 cores. Neither file shows each
 container's limit.
 
-Finding 8 of the [first 0.10.1 review](archive/review-0.10.1-k8s-vegeta.md) is not hit: no pod is uncapped, and no step
+Finding 8 of the [first 0.10.1 review](review-0.10.1-k8s-vegeta.md) is not hit: no pod is uncapped, and no step
 stalled.
 
 ## 7. The repeated-reading fix (check 7)
