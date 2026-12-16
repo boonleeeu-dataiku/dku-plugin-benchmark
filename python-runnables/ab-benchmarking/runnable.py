@@ -419,7 +419,8 @@ class MyRunnable(Runnable):
             concurrency=concurrency, target_rate=target_rate, repeat=repeat, target_ms=target_ms, target_pct=target_pct,
             retrans=retrans, main_rps=main_rps, has_collectors=bool(collectors),
             collector_errors=[e for col in collectors for e in col.errors], ab_gen=ab_gen,
-            collector_cores=self._scale_cores(collectors))
+            collector_cores=self._scale_cores(collectors), cpu_window_s=cpu_window_s,
+            uncapped_pods=[p for col in collectors for p in getattr(col, 'uncapped_pods', ())])
         open_loop = ev['open_loop']
         # Every fact in one band, and the sentences of those bands
         assessment = bv.assess(ev)
@@ -433,7 +434,8 @@ class MyRunnable(Runnable):
             block = bcap.capture(self.config, ev['samples'], ramp, ramp_stop, py_result if use_python else ev['main'],
                                  ab_start, ab_end, ev['pauses'], assessment, plugin_version=self._plugin_version(),
                                  target_host=self._host_of(req_url), generator_host=platform.node(),
-                                 main_runs=repeat["runs"] if repeat else None)
+                                 main_runs=repeat["runs"] if repeat else None, pod_cpu_limit=ev['pod_cpu_limit'],
+                                 uncapped_pods=ev['uncapped_pods'])
             logger.info("BENCHMARK CAPTURE %s", json.dumps(block, default=str, sort_keys=True))
         except Exception as e:   # noqa: BLE001 - the capture is for checks only: it must never stop the report
             logger.warning("BENCHMARK CAPTURE not written: %s", e)

@@ -219,3 +219,23 @@ def test_apache_bench_failures_count_non_2xx_responses_once():
     a = bv.assess(bv.evidence(generator="ab", ab_text=text, concurrency=32, keep_alive=False))
     assert a["facts"]["main_failures"] == {"band": "some", "figures": {"failed": 26, "total": 5000}}
     assert band(a, "new_connections") == "yes" and band(a, "main_result") == "single"
+
+
+def test_cpu_bands_leave_out_pods_with_a_container_without_a_cpu_limit():
+    """A pod with a container without a CPU limit can pass 100%: the CPU bands come from the other pods only."""
+    def r(t, node, pct):
+        return {"t": float(t), "node": node, "cpu_pct": pct, "window_s": 5}
+    samples = [r(t, "pod-1", 50.0) for t in (40, 60, 80)] + [r(t, "pod-2", 300.0) for t in (40, 60, 80)]
+    ramp = [step(1, 100, t_start=30.0, t_end=90.0), step(2, 100), step(4, 100)]
+    kube = dict(collector="kubernetes", has_collectors=True, ab_start=10.0, ab_end=100.0, samples=samples,
+                pod_cpu_limit=True, ramp=ramp, node_cpu_by_c={1: bv.bc.step_node_cpu(samples, 30.0, 90.0, 5)})
+    every = bv.assess(ev(**kube))
+    assert (band(every, "main_cpu"), band(every, "cpu_at_peak"), band(every, "uncapped_pods")) == ("full", "full", "no")
+    assert every["facts"]["main_cpu"]["figures"]["who"] == "the busiest pod"
+    capped = bv.assess(ev(uncapped_pods=["pod-2"], cpu_window_s=5, **kube))
+    assert (band(capped, "main_cpu"), band(capped, "cpu_at_peak"), band(capped, "uncapped_pods")) == ("low", "low", "yes")
+    for fact in ("main_cpu", "cpu_at_peak"):
+        assert capped["facts"][fact]["figures"]["who"] == "the pod with a CPU limit on every container"
+    # no pod with a CPU limit on every container: CPU is not judged, and the no_limit sentence says why instead
+    none = bv.assess(ev(uncapped_pods=["pod-1", "pod-2"], **dict(kube, pod_cpu_limit=False)))
+    assert (band(none, "main_cpu"), band(none, "uncapped_pods")) == ("unknown", "no")

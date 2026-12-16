@@ -26,7 +26,7 @@ The box at the top.
 - With a peak, **where the load sits**: below, at or above the recommended concurrency, or above the safe ceiling (closed loop); below 90% of the peak, from 90% to under 100% of it, or at or above it (open loop); or, whatever the loop, serving more than 1.1 times the peak, which means the ramp's peak understates the endpoint.
 - How many **notes** there are.
 
-**CPU** is always the busiest node's or pod's average, on one scale, stated as its range only: under 70%, 70% to under 90%, or 90% or more. The summary states the band, not the measured value; the measured CPU is in the tables, to one decimal (90.82% is 90.8%), never rounded toward a band. It is not given for a pod without a CPU limit (100% is then its request or one core, and it can pass 100%), nor from a reading whose window began before the step or run.
+**CPU** is always the busiest node's or pod's average, on one scale, stated as its range only: under 70%, 70% to under 90%, or 90% or more. The summary states the band, not the measured value; the measured CPU is in the tables, to one decimal (90.82% is 90.8%), never rounded toward a band. It is not given for a pod with a container without a CPU limit (100% is then partly or wholly its request or one core, and it can pass 100%): with several pods, the summary uses only the pods with a CPU limit on every container, and a note says when others were left out, nor from a reading whose window began before the step or run.
 
 ## Sections
 

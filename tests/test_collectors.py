@@ -341,6 +341,34 @@ def test_metrics_epoch():
     assert bc._metrics_epoch(None) is None and bc._metrics_epoch("garbage") is None
 
 
+def _k8s_open(monkeypatch, pods):
+    """K8sCollector._open() against fake pods: pods = {name: [container limits/requests as (limits, requests)]}."""
+    from types import ModuleType, SimpleNamespace as NS
+    spec = [NS(metadata=NS(name=n), spec=NS(containers=[NS(resources=NS(limits=lim, requests=req)) for lim, req in cs]))
+            for n, cs in pods.items()]
+    client = ModuleType("kubernetes.client")
+    client.CustomObjectsApi = lambda: _FakeMetrics([])
+    client.CoreV1Api = lambda: NS(list_namespaced_pod=lambda *a, **k: NS(items=spec))
+    config = ModuleType("kubernetes.config")
+    config.load_incluster_config = lambda: None
+    k8s = ModuleType("kubernetes")
+    k8s.client, k8s.config = client, config
+    for name, mod in (("kubernetes", k8s), ("kubernetes.client", client), ("kubernetes.config", config)):
+        monkeypatch.setitem(sys.modules, name, mod)
+    col = bc.K8sCollector("ns", "app=x")
+    col._open()
+    return col
+
+
+def test_k8s_a_pod_is_capped_only_when_every_container_has_a_cpu_limit(monkeypatch):
+    capped = ({"cpu": "1"}, {"cpu": "500m"})
+    sidecar = (None, {"cpu": "100m"})   # a request alone does not throttle
+    col = _k8s_open(monkeypatch, {"p1": [capped], "p2": [capped, sidecar], "p3": [(None, None)]})
+    assert col.uncapped_pods == ["p2", "p3"] and col.has_cpu_limit
+    col = _k8s_open(monkeypatch, {"p2": [capped, sidecar]})
+    assert col.uncapped_pods == ["p2"] and not col.has_cpu_limit
+
+
 def test_k8s_limits_text():
     c = bc.K8sCollector("ns", "app=x")
     assert c.limits_text() is None

@@ -56,7 +56,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | CPU-per-request table (ramp on) | ✅ estimated, "if saturated" | ✅ measured (one SSH host only) | ❌ not shown |
 | "Estimated CPU" text | ✅ | omitted (measured replaces it) | omitted |
 | Per-step CPU (ramp on) | ❌ | ✅ | ✅ marked "lagging" if no reading lies wholly inside the step |
-| Main-run CPU "90% or more of its CPU" line | ❌ | ✅ | ✅ with a pod CPU limit |
+| Main-run CPU "90% or more of its CPU" line | ❌ | ✅ | ✅ for pods with a CPU limit on every container |
 
 Apache Bench with Kubernetes is not a supported combination: the form warns and the run is rejected before it starts.
 

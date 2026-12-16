@@ -48,4 +48,5 @@ retransmits: no
 shape: flattened
 start_left_out: yes
 target: none_set
+uncapped_pods: no
 validity: usable

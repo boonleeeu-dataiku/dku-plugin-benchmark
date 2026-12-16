@@ -74,12 +74,13 @@ def _pick(d, keys):
 
 
 def capture(config, samples, ramp, ramp_stop, main, ab_start, ab_end, pauses, decision, plugin_version=None,
-            target_host=None, generator_host=None, main_runs=None):
+            target_host=None, generator_host=None, main_runs=None, pod_cpu_limit=None, uncapped_pods=None):
     """The capture block as a dict, scrubbed. config: the macro's settings; samples: every collector reading; ramp:
     the ramp steps; main: the main run's results (the Python/vegeta summary, or what was parsed from ab's output);
-    main_runs: each run when repeated; decision: benchmark_verdict.decide()."""
+    main_runs: each run when repeated; decision: benchmark_verdict.decide(). pod_cpu_limit, uncapped_pods:
+    (Kubernetes) whether a pod sets a CPU limit on every container, and the pods that do not."""
     collector = (config or {}).get("collector")
-    scrub = Scrubber([x.get("node") for x in samples or ()], (target_host, generator_host),
+    scrub = Scrubber([x.get("node") for x in samples or ()] + list(uncapped_pods or ()), (target_host, generator_host),
                      "pod" if collector == "kubernetes" else "node")
     out = {
         "schema": SCHEMA,
@@ -93,4 +94,7 @@ def capture(config, samples, ramp, ramp_stop, main, ab_start, ab_end, pauses, de
         "readings": [_pick(x, READING_KEYS) for x in samples or ()],
         "verdict": decision,
     }
+    if collector == "kubernetes":
+        out["pod_cpu_limit"] = pod_cpu_limit
+        out["uncapped_pods"] = list(uncapped_pods or ())
     return scrub(out)

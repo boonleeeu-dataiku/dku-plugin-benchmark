@@ -1,6 +1,6 @@
 # Test plan
 
-Status on 2026-12-16: **0.10.0 built to the [report wording spec](../docs/report-assessment-spec.md), on branch `claude/report-bands-0-10-0-90aada`; not merged, tagged or pushed.** The plan as it stood at 0.9.8 (phases 1 to 9, faults F1 to F29, Layer C, the phase 9 real runs) is archived in [dev/archive/test-plan-0.9.8.md](../dev/archive/test-plan-0.9.8.md); the record of phases 1 to 8 is in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
+Status on 2026-12-16: **0.10.0 tagged after four real SSH vegeta runs; 0.10.1 (per-pod CPU limit check, after the first real Kubernetes run) built, not yet run for real.** The plan as it stood at 0.9.8 (phases 1 to 9, faults F1 to F29, Layer C, the phase 9 real runs) is archived in [dev/archive/test-plan-0.9.8.md](../dev/archive/test-plan-0.9.8.md); the record of phases 1 to 8 is in [dev/archive/test-plan-0.9.0.md](../dev/archive/test-plan-0.9.0.md).
 
 ## The rule
 
@@ -14,7 +14,7 @@ Combinations of bands have no wording of their own, so nothing tests them.
 
 ## Pick up here
 
-**Next: review 0.10.0** (spec section 10, step 4): read the [wording catalogue](../docs/report-wording.md) and the snapshots in `tests/snapshots/` together, and the build's departures from the spec's drafts ([spec section 12](../docs/report-assessment-spec.md#12-as-built-in-0100)). Wording preferences are edits to `WORDING`, collected and released together. Then a real run in SSH or Kubernetes mode before the release: with Layer C gone, it is the only check of the real generators and collectors.
+**Next: a real Kubernetes run of 0.10.1**, ideally with a pod that has a container without a CPU limit (for example a sidecar with only a request), to see the new note and the "with a CPU limit on every container" sentences. Then tag v0.10.1.
 
 The build deleted the files in [To delete](#to-delete) and added the tests in [Tests](#tests): about 1,500 lines of test code, from about 6,800.
 

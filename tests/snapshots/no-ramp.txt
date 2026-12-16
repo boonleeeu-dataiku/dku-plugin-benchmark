@@ -34,4 +34,5 @@ retransmits: no
 shape: none
 start_left_out: no
 target: met_all
+uncapped_pods: no
 validity: usable

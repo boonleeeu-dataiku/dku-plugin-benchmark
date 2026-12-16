@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 0.10.1
+After a real Kubernetes vegeta run with 0.10.0, whose review found this in the code (the run itself did not hit it).
+- **Kubernetes CPU is judged per pod.** A pod is judged only when every one of its containers sets a CPU limit. Until now one CPU limit in any container of any pod was enough, so a pod whose CPU was not capped (a sidecar without a limit, or a second pod without one) could get a CPU range sentence measured against its request, which it can pass. The summary's two CPU sentences now come from the other pods only and say so ("the pod with a CPU limit on every container"), and a new note says when pods were left out. When no pod has a CPU limit on every container, CPU is not judged, as before.
+- The capture records, for Kubernetes, whether a pod has a CPU limit on every container and which pods do not (by their scrubbed names).
+
 ## 0.10.0
 The report's wording is rebuilt on one rule ([report wording spec](report-assessment-spec.md)): every sentence comes from a fixed band of one fact and is true for every run in that band. There are no sentences for combinations of figures, no conditional clauses and no guesses at causes. Every sentence the report can print is listed in the [wording catalogue](report-wording.md).
 - **Capacity summary**: a banner when the results are inconclusive or not usable, then "What the node can do" (the ramp's peak or why it found none, the recommended concurrency, the safe ceiling or how throughput behaved past the peak, the CPU at the peak, one request at a time, the latency target) and "Your load" (the main run's result, its failures, its CPU, where its load sits against the ramp, and how many notes there are). There is no bottom line.

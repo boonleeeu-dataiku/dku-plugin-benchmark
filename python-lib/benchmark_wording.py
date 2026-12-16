@@ -116,7 +116,7 @@ WORDING = {
                    "100% = {cores} cores, the limit of one pod ({pods} pods).",
         "differs": "CPU is a share of each pod's own CPU limit (a container without a limit counts its request), "
                    "which differs between pods: 100% is the limit of the pod in that row.",
-        "no_limit": "No pod sets a CPU limit, so CPU can pass 100% (100% is a pod's CPU request, or one core without "
+        "no_limit": "No pod sets a CPU limit on every container, so CPU can pass 100% (100% is a pod's CPU request, or one core without "
                     "a request), and the report does not say how full the pods' CPU was.",
     },
 }
@@ -148,6 +148,8 @@ _NOTES = (
                         "figures."),
     ("collector_errors", "The SSH or Kubernetes collector reported errors while reading the API node; the macro log "
                          "lists them under COLLECTOR ERRORS."),
+    ("uncapped_pods", "At least one pod has a container without a CPU limit, so its CPU can pass 100%. The summary's "
+                      "CPU sentences leave such pods out."),
 )
 for _name, _text in _NOTES:
     WORDING[_name] = {"no": "", "yes": _text}

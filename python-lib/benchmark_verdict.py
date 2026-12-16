@@ -74,13 +74,15 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
              k8s_reading_span_s=20, ramp=(), ramp_stop=None, cap=None, stalled_steps=(), node_cpu_by_c=None,
              step_seconds=None, cores=None, pod_cpu_limit=False, keep_alive=False, generator="python", py_result=None,
              ab_text=None, concurrency=None, target_rate=None, repeat=None, target_ms=None, target_pct=95, retrans=None,
-             main_rps=None, has_collectors=False, collector_errors=(), ab_gen=None, collector_cores=None, **_old):
+             main_rps=None, has_collectors=False, collector_errors=(), ab_gen=None, collector_cores=None, uncapped_pods=(), cpu_window_s=0, **_old):
     """Everything the report is decided from, in one dict.
 
     samples: every collector reading of the run; ab_start/ab_end: the main run on the readings' clock; pauses: the idle
     gaps between repeated main runs. py_result: the planning run of the Python or vegeta generator; ab_text: Apache
     Bench's output (one of the two); ab_gen: the CPU Apache Bench itself used; repeat: dict(runs=[run_stats...]) when
     the main run was repeated. collector_cores: what 100% CPU stands for (a host's cores, or one entry per pod).
+    uncapped_pods: (Kubernetes) the pods with a container without a CPU limit; their CPU can pass 100%, so the CPU
+    bands are decided from the other pods only (cpu_window_s: as for bc.step_node_cpu, to redo the steps without them).
     The readings kept for the main run are the same for the summary and the utilization table (main_run_readings).
     """
     kube = collector == "kubernetes"
@@ -98,18 +100,21 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
     main_samples = bc.without_pauses(samples, pauses, pause_lag)
     kept = main_run_readings(samples, ab_start, ab_end, pauses, pause_lag, kube)
     main_readings = [samples[i] for i in kept]
-    # Judged by the busiest node: an idle node must not average a saturated one away.
-    per_node = {}
-    for x in main_readings:
-        per_node.setdefault(x.get("node"), []).append(x["cpu_pct"])
-    by_node = {n: {"avg": sum(v) / len(v), "peak": max(v), "readings": len(v)} for n, v in per_node.items()}
+    by_node = _by_node(main_readings)
     busiest = max(by_node, key=lambda n: by_node[n]["avg"]) if by_node else None
-    node_cpu = None
-    enough = {n: v for n, v in by_node.items() if v["readings"] >= MIN_RUN_READINGS}
-    if enough:
-        name = max(enough, key=lambda n: enough[n]["avg"])
-        node_cpu = {"avg": enough[name]["avg"], "peak": enough[name]["peak"], "node": name,
-                    "nodes": len(set(x["node"] for x in main_samples))}
+    node_cpu = _busiest_cpu(by_node, main_samples)
+    uncapped = set(uncapped_pods or ()) if kube else set()
+    if uncapped:
+        judged = [x for x in samples if x.get("node") not in uncapped]
+        judged_cpu = _busiest_cpu(_by_node([x for x in main_readings if x.get("node") not in uncapped]),
+                                  [x for x in main_samples if x.get("node") not in uncapped])
+        judged_by_c = {}
+        for st in ramp or ():
+            cpu = bc.step_node_cpu(judged, st.get("t_start"), st.get("t_end"), cpu_window_s)
+            if cpu:
+                judged_by_c[st["concurrency"]] = cpu
+    else:
+        judged, judged_cpu, judged_by_c = samples, node_cpu, node_cpu_by_c or {}
 
     if use_python:
         pc = py_result["percentiles_ms"]
@@ -132,6 +137,8 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "target_ms": target_ms, "target_pct": target_pct, "step_seconds": step_seconds, "repeat": repeat,
         "ramp": list(ramp or []), "ramp_stop": ramp_stop, "cap": cap, "stalled_steps": list(stalled_steps or []),
         "node_cpu_by_c": node_cpu_by_c or {}, "cores": cores, "pod_cpu_limit": pod_cpu_limit,
+        "uncapped_pods": sorted(uncapped), "judged_samples": list(judged or []), "judged_cpu": judged_cpu,
+        "judged_cpu_by_c": judged_by_c,
         "main": main, "main_runs": runs, "main_stats": main_stats, "main_rps": main_rps,
         "py_result": py_result if use_python else None, "ab_main": ab_main, "ab_gen": ab_gen,
         "ab_keep_alive": bc.parse_ab_keepalive(ab_text) if ab_main is not None and keep_alive else None,
@@ -143,6 +150,25 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "main_node_cpu": by_node[busiest]["avg"] if busiest is not None else None, "node_cpu": node_cpu,
         "table": table_readings(samples, ab_start, ab_end, pauses, pause_lag, kube) if samples else None,
     }
+
+
+def _by_node(readings):
+    """Readings -> {node: dict(avg, peak, readings)} of their CPU figures."""
+    per_node = {}
+    for x in readings:
+        per_node.setdefault(x.get("node"), []).append(x["cpu_pct"])
+    return {n: {"avg": sum(v) / len(v), "peak": max(v), "readings": len(v)} for n, v in per_node.items()}
+
+
+def _busiest_cpu(by_node, main_samples):
+    """The main run's CPU of the busiest node with enough readings, or None. Judged by the busiest node: an idle node
+    must not average a saturated one away."""
+    enough = {n: v for n, v in by_node.items() if v["readings"] >= MIN_RUN_READINGS}
+    if not enough:
+        return None
+    name = max(enough, key=lambda n: enough[n]["avg"])
+    return {"avg": enough[name]["avg"], "peak": enough[name]["peak"], "node": name,
+            "nodes": len(set(x["node"] for x in main_samples))}
 
 
 def main_run_readings(samples, ab_start, ab_end, pauses=(), pause_lag_s=0.0, kube=False):
@@ -222,7 +248,7 @@ FIGURES = {
 }
 NOTES = ("failed_peak", "generator_near_limit", "generator_limiting", "new_connections", "port_exhaustion",
             "retransmits", "certificate_errors", "queue_full", "ramp_readings_missing", "main_readings_few",
-            "main_readings_none", "start_left_out", "pauses_left_out", "collector_errors")
+            "main_readings_none", "start_left_out", "pauses_left_out", "collector_errors", "uncapped_pods")
 _NOTE_FIGURES = {}
 for _w in NOTES:
     FIGURES[_w] = {"no": (), "yes": _NOTE_FIGURES.get(_w, ())}
@@ -333,10 +359,12 @@ def _latency(x):
     return {k: (x or {}).get(k) for k in ("p50", "p95", "p99", "latency_ms")}
 
 
-def _who(collector, samples):
+def _who(collector, samples, capped_only=False):
+    """Who a CPU sentence is about. capped_only: some pods were left out because a container has no CPU limit."""
     nodes = len({x.get("node") for x in samples or ()})
     if collector == "kubernetes":
-        return "the busiest pod" if nodes > 1 else "the pod"
+        who = "the busiest pod" if nodes > 1 else "the pod"
+        return who + " with a CPU limit on every container" if capped_only else who
     return "the busiest node" if nodes > 1 else "the node"
 
 
@@ -395,6 +423,8 @@ def notes_of(ev, cap):
         out["pauses_left_out"] = {}
     if ev["collector_errors"]:
         out["collector_errors"] = {}
+    if kube and ev["pod_cpu_limit"] and ev["uncapped_pods"]:
+        out["uncapped_pods"] = {}
     return [(w, out[w]) for w in NOTES if w in out]
 
 
@@ -428,6 +458,8 @@ def assess(ev):
         facts[fact] = {"band": band, "figures": figures}
 
     who = _who(ev["collector"], ev["samples"])
+    # the CPU sentences leave out the pods whose CPU can pass 100% (a container without a CPU limit)
+    cpu_who = _who(ev["collector"], ev["judged_samples"], bool(ev["uncapped_pods"]))
     # CPU figures say how full a CPU was only where 100% is all the CPU there is: not for pods without a CPU limit
     cpu_judged = ev["collector"] != "kubernetes" or ev["pod_cpu_limit"]
 
@@ -459,9 +491,9 @@ def assess(ev):
             put("shape", shape, safe_c=safe["concurrency"] if safe else None, degraded_c=deg["concurrency"])
         else:
             put("shape", shape, max_c=_measured(ramp)[-1]["concurrency"])
-        nc = ev["node_cpu_by_c"].get(peak["concurrency"])
+        nc = ev["judged_cpu_by_c"].get(peak["concurrency"])
         pct = nc["avg"] if nc and nc.get("settled", True) and cpu_judged else None
-        put("cpu_at_peak", cpu_band(pct), **({"who": who} if pct is not None else {}))
+        put("cpu_at_peak", cpu_band(pct), **({"who": cpu_who} if pct is not None else {}))
         idle = cap.get("idle")
         if idle:
             put("idle", "measured", idle_p50=idle.get("p50"), idle_mean=idle.get("latency_ms"))
@@ -508,9 +540,9 @@ def assess(ev):
     fband = failures_band(failed, total)
     put("main_failures", fband, **({} if fband == "none" else
                                    {"failed": failed, "total": total}))
-    nc = ev["node_cpu"]
+    nc = ev["judged_cpu"]
     pct = nc["avg"] if nc and cpu_judged else None
-    put("main_cpu", cpu_band(pct), **({"who": who} if pct is not None else {}))
+    put("main_cpu", cpu_band(pct), **({"who": cpu_who} if pct is not None else {}))
 
     if found:
         served_low = min((r for r in rates if r is not None), default=None)

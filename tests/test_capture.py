@@ -39,3 +39,11 @@ def test_the_block_keeps_no_target_key_or_ssh_settings():
         assert leaked not in text, leaked
     assert block["settings"] == {"concurrency": 8, "load_generator": "python", "collector": "ssh"}
     assert block["schema"] == bcap.SCHEMA and block["main"] == {"rps": 1.0, "start": 0.0, "end": 10.0}
+
+
+def test_a_kubernetes_block_says_which_pods_have_no_cpu_limit_by_their_scrubbed_names():
+    readings = [{"t": 1.0, "node": "api-7f9c-abcde", "cpu_pct": 50.0}]
+    block = bcap.capture({"collector": "kubernetes"}, readings, [], None, {"rps": 1.0}, 0.0, 10.0, [], {},
+                         pod_cpu_limit=True, uncapped_pods=["api-7f9c-zzzzz"])
+    assert "api-7f9c" not in json.dumps(block)
+    assert (block["pod_cpu_limit"], block["uncapped_pods"]) == (True, ["pod-2"])

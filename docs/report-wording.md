@@ -140,7 +140,7 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | `pod_limit` | CPU is a share of the pod's CPU limit (a container without a limit counts its request): 100% = 2 cores. |
 | `per_pod` | CPU is a share of each pod's own CPU limit (a container without a limit counts its request): 100% = 2 cores, the limit of one pod (3 pods). |
 | `differs` | CPU is a share of each pod's own CPU limit (a container without a limit counts its request), which differs between pods: 100% is the limit of the pod in that row. |
-| `no_limit` | No pod sets a CPU limit, so CPU can pass 100% (100% is a pod's CPU request, or one core without a request), and the report does not say how full the pods' CPU was. |
+| `no_limit` | No pod sets a CPU limit on every container, so CPU can pass 100% (100% is a pod's CPU request, or one core without a request), and the report does not say how full the pods' CPU was. |
 
 ## `failed_peak`
 
@@ -239,3 +239,10 @@ Every sentence the report can print, one per band of each fact, filled with exam
 |---|---|
 | `no` | *(empty)* |
 | `yes` | The SSH or Kubernetes collector reported errors while reading the API node; the macro log lists them under COLLECTOR ERRORS. |
+
+## `uncapped_pods`
+
+| Band | Sentence |
+|---|---|
+| `no` | *(empty)* |
+| `yes` | At least one pod has a container without a CPU limit, so its CPU can pass 100%. The summary's CPU sentences leave such pods out. |

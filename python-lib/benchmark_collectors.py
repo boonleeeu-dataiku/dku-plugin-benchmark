@@ -307,7 +307,8 @@ class K8sCollector(Collector):
         self.label = "k8s:%s/%s" % (namespace, selector)
         self._custom = None
         self._limits = {}
-        self.has_cpu_limit = False   # True when a container sets a CPU limit (a request alone does not throttle)
+        self.has_cpu_limit = False   # True when at least one pod sets a CPU limit on every container
+        self.uncapped_pods = []      # pods with a container without a CPU limit: their CPU can pass 100%, so not judged
         self._last_stamp = {}   # pod -> timestamp of the last metrics seen
 
     def _open(self):
@@ -329,15 +330,18 @@ class K8sCollector(Collector):
                                                    label_selector=self.selector)
         for pod in pods:
             cpu_lim = mem_lim = 0.0
+            capped = bool(pod.spec.containers)
             for c in pod.spec.containers:
                 res = c.resources
                 lim = (res.limits or {}) if res else {}
                 req = (res.requests or {}) if res else {}
                 cpu_lim += parse_cpu_quantity(lim.get("cpu") or req.get("cpu") or 0)
-                if lim.get("cpu"):
-                    self.has_cpu_limit = True
+                capped = capped and bool(lim.get("cpu"))   # a request alone does not throttle
                 mem_lim += parse_mem_quantity_mb(lim.get("memory") or req.get("memory") or 0)
             self._limits[pod.metadata.name] = (cpu_lim, mem_lim)
+            if not capped:
+                self.uncapped_pods.append(pod.metadata.name)
+        self.has_cpu_limit = len(self.uncapped_pods) < len(pods)
         self.cores = sum(v[0] for v in self._limits.values()) or None
         # each pod's own CPU limit (or request): its CPU % is relative to that, not to the sum (F3)
         self.pod_cores = [v[0] for v in self._limits.values()] if self.cores else None
