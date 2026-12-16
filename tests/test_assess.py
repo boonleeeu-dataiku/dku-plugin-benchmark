@@ -242,3 +242,14 @@ def test_cpu_bands_leave_out_pods_with_a_container_without_a_cpu_limit():
     # no pod with a CPU limit on every container: CPU is not judged, and the no_limit sentence says why instead
     none = bv.assess(ev(uncapped_pods=["pod-1", "pod-2"], **dict(kube, pod_cpu_limit=False)))
     assert (band(none, "main_cpu"), band(none, "uncapped_pods")) == ("unknown", "no")
+
+
+def test_the_delay_checks_cpu_leaves_out_pods_with_a_container_without_a_cpu_limit():
+    def r(t, node, pct):
+        return {"t": float(t), "node": node, "cpu_pct": pct, "window_s": 5}
+    samples = [r(t, "pod-1", 20.0) for t in (40, 60, 80)] + [r(t, "pod-2", 300.0) for t in (40, 60, 80)]
+    kube = dict(collector="kubernetes", has_collectors=True, ab_start=10.0, ab_end=100.0, samples=samples,
+                pod_cpu_limit=True)
+    assert ev(**kube)["main_node_cpu"] == 300.0
+    assert ev(uncapped_pods=["pod-2"], **kube)["main_node_cpu"] == 20.0
+    assert ev(uncapped_pods=["pod-1", "pod-2"], **dict(kube, pod_cpu_limit=False))["main_node_cpu"] is None

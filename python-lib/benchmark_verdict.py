@@ -101,7 +101,6 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
     kept = main_run_readings(samples, ab_start, ab_end, pauses, pause_lag, kube)
     main_readings = [samples[i] for i in kept]
     by_node = _by_node(main_readings)
-    busiest = max(by_node, key=lambda n: by_node[n]["avg"]) if by_node else None
     node_cpu = _busiest_cpu(by_node, main_samples)
     uncapped = set(uncapped_pods or ()) if kube else set()
     if uncapped:
@@ -115,6 +114,9 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
                 judged_by_c[st["concurrency"]] = cpu
     else:
         judged, judged_cpu, judged_by_c = samples, node_cpu, node_cpu_by_c or {}
+    # the delay check's CPU: the busiest pod's, of the pods with a CPU limit on every container
+    judged_by_node = _by_node([x for x in main_readings if x.get("node") not in uncapped]) if uncapped else by_node
+    main_node_cpu = max(v["avg"] for v in judged_by_node.values()) if judged_by_node else None
 
     if use_python:
         pc = py_result["percentiles_ms"]
@@ -147,7 +149,7 @@ def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ss
         "collector_cores": collector_cores, "ab_start": ab_start, "ab_end": ab_end,
         "pauses": pauses, "pause_lag": pause_lag, "main_samples": main_samples,
         "main_cpu": [x["cpu_pct"] for x in main_readings],
-        "main_node_cpu": by_node[busiest]["avg"] if busiest is not None else None, "node_cpu": node_cpu,
+        "main_node_cpu": main_node_cpu, "node_cpu": node_cpu,
         "table": table_readings(samples, ab_start, ab_end, pauses, pause_lag, kube) if samples else None,
     }
 
@@ -472,7 +474,7 @@ def assess(ev):
     if band == "found" and not cap:   # analyze_capacity found nothing to rest a peak on
         band = "too_few"
     if band == "stalled":
-        put("ramp", band, who=who, **best_figs)
+        put("ramp", band, who=cpu_who, **best_figs)
     elif band == "generator_limited":
         put("ramp", band, **best_figs)
     elif band == "found":

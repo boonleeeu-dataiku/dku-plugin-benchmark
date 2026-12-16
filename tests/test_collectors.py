@@ -513,3 +513,21 @@ def test_step_cpu_prefers_readings_taken_wholly_inside_the_step():
 def test_lagging_low_cpu_does_not_mark_a_step_stalled():
     steps = [{"concurrency": 4, "rps": 2000}, {"concurrency": 8, "rps": 100, "node_cpu_avg": 10.0, "node_cpu_settled": False}]
     assert bc.mark_stalled_steps(steps) == []
+
+
+def test_stall_and_delay_checks_judge_cpu_from_pods_with_a_cpu_limit_on_every_container():
+    """Finding 8 of the first 0.10.1 Kubernetes review: an uncapped pod's CPU (a share of its request) must not decide
+    whether a step stalled or was delayed."""
+    def r(t, node, pct):
+        return {"t": float(t), "node": node, "cpu_pct": pct, "window_s": 5}
+    samples = [r(t, "capped", 10.0) for t in (20, 25)] + [r(t, "uncapped", 300.0) for t in (20, 25)]
+    every = dict(concurrency=2, rps=50.0, t_start=10.0, t_end=30.0)
+    capped = dict(every)
+    bc.measure_step_cpu(every, samples, 5)
+    bc.measure_step_cpu(capped, samples, 5, {"uncapped"})
+    assert (bc.judged_step_cpu(every), bc.judged_step_cpu(capped)) == (300.0, 10.0)
+    first = dict(concurrency=1, rps=100.0)
+    assert bc.mark_stalled_steps([dict(first), every]) == []
+    assert [s["concurrency"] for s in bc.mark_stalled_steps([dict(first), capped])] == [2]
+    capped["judged_cpu_avg"] = None   # no capped pod: CPU is not judged, so nothing stalls
+    assert bc.mark_stalled_steps([dict(first), capped]) == []

@@ -26,6 +26,7 @@ SETTINGS = ("load_generator", "collector", "loop_type", "keep_alive", "num_reque
             "use_api_key", "trust_all_ssl")
 STEP_KEYS = ("concurrency", "rps", "latency_ms", "p50", "p95", "p99", "failed", "total", "errors", "t_start", "t_end",
              "gen_cpu_pct", "gen_bound", "node_cpu_avg", "node_cpu_peak", "node_cpu_samples", "node_cpu_settled",
+             "judged_cpu_avg", "judged_cpu_settled",
              "stalled", "slow")
 MAIN_KEYS = ("rps", "served_rps", "latency_ms", "percentiles_ms", "failed", "total", "errors", "wall_s", "min_ms", "max_ms",
              "generator_cpu_pct", "generator_bound", "slower_than_run", "non_2xx", "p50", "p95", "p99", "max")

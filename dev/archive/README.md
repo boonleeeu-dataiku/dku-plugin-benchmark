@@ -14,6 +14,7 @@ Finished working notes, kept as a record. Nothing here describes work still to d
 | [review-0.10.0-ssh-vegeta-ramp.md](review-0.10.0-ssh-vegeta-ramp.md) | Real run 2: SSH, vegeta, ramp. CPU printed 90% and 91%; led to ranges instead of values |
 | [review-0.10.0-ssh-vegeta-ramp-2.md](review-0.10.0-ssh-vegeta-ramp-2.md) | Real run 3: a false `knee_confirmed` sentence and two-decimal tables; both fixed in 0.10.0 |
 | [review-0.10.0-k8s-vegeta.md](review-0.10.0-k8s-vegeta.md) | First Kubernetes run of 0.10.0: the CPU-limit check for all pods at once; fixed in 0.10.1 |
+| [review-0.10.1-k8s-vegeta.md](review-0.10.1-k8s-vegeta.md) | First Kubernetes run of 0.10.1. Its findings are fixed: the false `cpu_scale` sentences in 0.10.1, and finding 8 (uncapped pods' CPU in the delay and stalled-step checks) in 0.10.2 |
 | [review-0.10.1-k8s-vegeta-ramp.md](review-0.10.1-k8s-vegeta-ramp.md) | Kubernetes, vegeta, with the ramp. Its finding (metrics-server readings counted twice) is fixed in tagged 0.10.1 |
 | [review-0.10.1-k8s-vegeta-2.md](review-0.10.1-k8s-vegeta-2.md) | Rebuilt 0.10.1, Kubernetes, vegeta, no ramp. No findings; its note on refusal messages is settled by the rule that they may name the setting to fix |
 

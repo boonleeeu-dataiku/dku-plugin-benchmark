@@ -139,7 +139,7 @@ stay between 99.2% and 100.1% across the c 8 and c 16 steps and the main run: a 
 above 100% at c 8 is 2.002 cores, and the readings do not rise further under higher load. As
 before, neither file shows each container's limit.
 
-Finding 8 of the [first 0.10.1 review](review-0.10.1-k8s-vegeta.md) is not hit: no pod is uncapped, and no step
+Finding 8 of the [first 0.10.1 review](archive/review-0.10.1-k8s-vegeta.md) is not hit: no pod is uncapped, and no step
 stalled.
 
 ## 7. The fix (check 7)

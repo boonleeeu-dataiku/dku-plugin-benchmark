@@ -438,6 +438,32 @@ RECOVERY_FACTOR = 1.5     # ... and a later step this much above a degraded one 
 STALL_CPU_PCT = 30.0   # a collapsed step with node CPU below this was not limited by the node's CPU
 
 
+def measure_step_cpu(st, samples, window_s, uncapped=()):
+    """Set a ramp step's measured CPU (node_cpu_*) from the readings, and return step_node_cpu()'s result. With pods
+    whose CPU is not capped (uncapped: a container without a CPU limit), also set judged_cpu_avg/_settled from the
+    other pods only: the checks that judge CPU use those (judged_step_cpu)."""
+    cpu = step_node_cpu(samples, st.get("t_start"), st.get("t_end"), window_s)
+    if cpu:
+        st["node_cpu_avg"], st["node_cpu_peak"], st["node_cpu_samples"] = cpu["avg"], cpu["peak"], cpu["samples"]
+        st["node_cpu_settled"] = cpu["settled"]
+    if uncapped:
+        judged = step_node_cpu([x for x in samples if x.get("node") not in uncapped], st.get("t_start"),
+                               st.get("t_end"), window_s)
+        st["judged_cpu_avg"] = judged["avg"] if judged else None
+        st["judged_cpu_settled"] = judged["settled"] if judged else True
+    return cpu
+
+
+def judged_step_cpu(st):
+    """The step's CPU for the checks that judge it, or None: from the pods with a CPU limit on every container when
+    some pods have none, else the step's measured CPU; None when it is not measured or its readings lag the step."""
+    if "judged_cpu_avg" in st:
+        avg, settled = st["judged_cpu_avg"], st.get("judged_cpu_settled", True)
+    else:
+        avg, settled = st.get("node_cpu_avg"), st.get("node_cpu_settled", True)
+    return avg if settled else None
+
+
 def mark_stalled_steps(steps):
     """Flag ramp steps whose throughput collapsed while the node was not busy (measured node CPU below STALL_CPU_PCT):
     the pod was not CPU-bound, so requests did not reach it (connection setup, network, generator) or the service has a
@@ -446,8 +472,8 @@ def mark_stalled_steps(steps):
     stalled, best = [], 0.0
     for s in steps:
         rps = s.get("rps") or 0.0
-        if best and rps < COLLAPSE_FRACTION * best and s.get("node_cpu_avg") is not None and s.get("node_cpu_settled", True) \
-                and s["node_cpu_avg"] < STALL_CPU_PCT:
+        cpu = judged_step_cpu(s)
+        if best and rps < COLLAPSE_FRACTION * best and cpu is not None and cpu < STALL_CPU_PCT:
             s["stalled"] = True
             stalled.append(s)
         else:
@@ -609,7 +635,7 @@ def inconclusive_verdict(ramp, main_stats, main_node_cpu=None, retrans=None):
     for st in ramp:
         st.pop("delayed", None)
         # a lagging CPU reading says nothing about how busy the node was in this step
-        if has_connection_delays(st, st.get("node_cpu_avg") if st.get("node_cpu_settled", True) else None):
+        if has_connection_delays(st, judged_step_cpu(st)):
             st["delayed"] = True
             steps.append(st["concurrency"])
     main = has_connection_delays(main_stats or {}, main_node_cpu)

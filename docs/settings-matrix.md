@@ -49,7 +49,7 @@ Legend: ✅ used, ❌ not used, ⚠️ partly used, – not possible.
 | | Black-box | SSH | Kubernetes |
 |---|---|---|---|
 | Fields used | none | `ssh_hosts`, `ssh_port`, `ssh_user`, `ssh_auth`, key path, pasted key, passphrase or password | `k8s_namespace`, `k8s_selector`, `k8s_kubeconfig`, `k8s_context` |
-| `cpu_cores` | ✅ gives the CPU estimate | ❌ hidden; the node's core count is read | ❌ shown, but used only in Test conditions |
+| `cpu_cores` | ✅ gives the CPU estimate | ❌ hidden; the node's core count is read | ❌ hidden; CPU is measured against the pods' limits |
 | CPU source | **estimated** from throughput (cores entered), else none | **measured**, whole host `/proc/stat` | **measured**, pod CPU against its limit (or request) |
 | Sampling interval | – | 1 s | polled every 5 s, one sample kept per metrics-server refresh (typically every 15 s or more) |
 | Memory chart | ❌ | ✅ | ✅ (against the pod limit) |

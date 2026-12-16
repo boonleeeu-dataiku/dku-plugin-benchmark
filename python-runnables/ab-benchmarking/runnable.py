@@ -55,6 +55,11 @@ def trust_all_ssl(config):
     return not bool(config.get('verify_ssl', False))
 
 
+
+def uncapped_pods(collectors):
+    """The pods with a container without a CPU limit (Kubernetes): their CPU is not judged."""
+    return {p for col in collectors for p in getattr(col, 'uncapped_pods', ())}
+
 class MyRunnable(Runnable):
     """The base interface for a Python runnable"""
 
@@ -304,11 +309,8 @@ class MyRunnable(Runnable):
                 for st in steps:
                     st.pop('stalled', None)
                     if st.get('t_end') is not None:   # recomputed each time: readings for a step keep arriving
-                        cpu = bc.step_node_cpu([x for col in collectors for x in col.samples], st.get('t_start'),
-                                               st.get('t_end'), cpu_window_s)
-                        if cpu:
-                            st['node_cpu_avg'], st['node_cpu_peak'], st['node_cpu_samples'] = cpu['avg'], cpu['peak'], cpu['samples']
-                            st['node_cpu_settled'] = cpu['settled']
+                        bc.measure_step_cpu(st, [x for col in collectors for x in col.samples], cpu_window_s,
+                                            uncapped_pods(collectors))
                 bc.mark_stalled_steps(steps)
 
             ramp, ramp_stop = bc.adaptive_ramp(lambda c: ramp_step(c, step_s), max_c, mark_stalled=mark_stalled_live)
@@ -350,11 +352,9 @@ class MyRunnable(Runnable):
 
         node_cpu_by_c = {}
         for step in ramp:
-            cpu = bc.step_node_cpu([x for col in collectors for x in col.samples], step.get('t_start'), step.get('t_end'),
-                                   cpu_window_s)
+            cpu = bc.measure_step_cpu(step, [x for col in collectors for x in col.samples], cpu_window_s,
+                                      uncapped_pods(collectors))
             if cpu:
-                step['node_cpu_avg'], step['node_cpu_peak'], step['node_cpu_samples'] = cpu['avg'], cpu['peak'], cpu['samples']
-                step['node_cpu_settled'] = cpu['settled']
                 node_cpu_by_c[step['concurrency']] = cpu
         for st in ramp:
             st.pop('stalled', None)
@@ -408,7 +408,10 @@ class MyRunnable(Runnable):
                             bf.cpu_pct(ab_gen['generator_cpu_pct']), ab_gen['generator_bound'])
 
         # Everything the report is decided from, with the main run's node CPU readings selected once
-        cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
+        # the cores entered are used in black-box mode only: SSH reads them, and Kubernetes measures against pod limits
+        black_box = self.config.get('collector') in (None, '', 'none')
+        cores = next((col.cores for col in collectors if col.cores), None) or (
+            self.config.get('cpu_cores') if black_box else None) or None
         ev = bv.evidence(
             collector=self.config.get('collector'), samples=[x for col in collectors for x in col.samples],
             ab_start=ab_start, ab_end=ab_end, pauses=pauses, ssh_reading_span_s=SSH_READING_SPAN_S,
@@ -420,7 +423,7 @@ class MyRunnable(Runnable):
             retrans=retrans, main_rps=main_rps, has_collectors=bool(collectors),
             collector_errors=[e for col in collectors for e in col.errors], ab_gen=ab_gen,
             collector_cores=self._scale_cores(collectors), cpu_window_s=cpu_window_s,
-            uncapped_pods=[p for col in collectors for p in getattr(col, 'uncapped_pods', ())])
+            uncapped_pods=sorted(uncapped_pods(collectors)))
         open_loop = ev['open_loop']
         # Every fact in one band, and the sentences of those bands
         assessment = bv.assess(ev)
@@ -482,7 +485,7 @@ class MyRunnable(Runnable):
                 bf.seconds(step_s), bf.seconds(RAMP_WARMUP_S), bf.concurrency(max_c), bf.concurrency(ramp[-1]['concurrency']),
                 bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Run a concurrency ramp' is off)"),
             ("Latency target", ("p%d <= %s" % (target_pct, bf.ms(float(target_ms)))) if target_ms else None),
-            ("API node CPU cores (entered)", bf.cores(self.config.get('cpu_cores')) if self.config.get('cpu_cores') else None),
+            ("API node CPU cores (entered)", bf.cores(self.config.get('cpu_cores')) if self.config.get('cpu_cores') and black_box else None),
             ("Pod resources (detected)", next((t for t in (getattr(col, 'limits_text', lambda: None)() for col in collectors) if t), None)),
         ]
         main_desc = conditions[[k for k, _ in conditions].index("Main run")][1]

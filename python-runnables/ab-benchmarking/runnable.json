@@ -320,7 +320,7 @@
             "label": "Run a concurrency ramp",
             "type": "BOOLEAN",
             "defaultValue": true,
-            "description": "Finds peak throughput and recommended concurrency: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Works with or without SSH/Kubernetes access; without it, API node CPU is estimated from throughput."
+            "description": "Finds peak throughput and recommended concurrency: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Works in every test mode. In black-box mode, API node CPU is estimated only when its CPU cores are entered."
         },
         {
             "name": "sep_k8s_ramp",
@@ -351,8 +351,8 @@
             "name": "cpu_cores",
             "label": "CPU cores of the API node",
             "type": "INT",
-            "description": "Optional. Lets the report estimate the API node's CPU use from the ramp results. Without it there is no CPU estimate. Not needed with the SSH collector, which reads the core count from the node.",
-            "visibilityCondition": "model.infer_utilization && model.collector != 'ssh'"
+            "description": "Optional, black-box mode only. With it, the ramp section gives an estimate of the API node's CPU use; without it, there is none.",
+            "visibilityCondition": "model.infer_utilization && model.collector == 'none'"
         },
         {
             "name": "show_advanced",

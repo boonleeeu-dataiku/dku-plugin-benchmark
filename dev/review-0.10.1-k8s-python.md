@@ -150,7 +150,7 @@ The capture gives `pod_cpu_limit` True and `uncapped_pods` [] for one pod, and t
 stay between 98.8% and 100.15% across c 8 to c 32 and the main run: a flat ceiling at 2 cores. Neither file shows each
 container's limit.
 
-Finding 8 of the [first 0.10.1 review](review-0.10.1-k8s-vegeta.md) is not hit: no pod is uncapped, and no step
+Finding 8 of the [first 0.10.1 review](archive/review-0.10.1-k8s-vegeta.md) is not hit: no pod is uncapped, and no step
 stalled.
 
 ## 7. The repeated-reading fix (check 7)

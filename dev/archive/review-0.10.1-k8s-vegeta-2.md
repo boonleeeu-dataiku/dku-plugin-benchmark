@@ -2,7 +2,7 @@
 
 This run was made on 2026-12-16 between 07:51 and 07:54 UTC with the 0.10.1 bundle rebuilt from main 835b309, which
 makes every report and log text state information only. It uses the same pod, endpoint and settings as the
-[first 0.10.1 Kubernetes review](../review-0.10.1-k8s-vegeta.md): one pod, metrics-server readings, vegeta, and three
+[first 0.10.1 Kubernetes review](review-0.10.1-k8s-vegeta.md): one pod, metrics-server readings, vegeta, and three
 main runs at concurrency 32 for 60 s, with no ramp.
 
 The inputs are the macro log and the HTML report. Both stay outside the repository because they name the load
@@ -153,7 +153,7 @@ The readings are consistent with a 2-core cap. Across this run's 7 kept readings
 16, the saturated pod stayed between 97.89% and 99.88% and never passed 100%. Confirming every container outright
 needs the pod spec (`kubectl get pod … -o jsonpath='{.spec.containers[*].resources.limits.cpu}'`).
 
-Finding 8 of the [first 0.10.1 review](../review-0.10.1-k8s-vegeta.md) (uncapped pods' CPU in the delay check and the
+Finding 8 of the [first 0.10.1 review](review-0.10.1-k8s-vegeta.md) (uncapped pods' CPU in the delay check and the
 stalled-step marking) is not hit. No pod is uncapped, and there is no ramp.
 
 ## Findings

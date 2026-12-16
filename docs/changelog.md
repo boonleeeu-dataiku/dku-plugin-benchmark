@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 0.10.2
+- **The stalled-step and delay checks judge CPU only from pods with a CPU limit on every container**, as the summary's CPU sentences do since 0.10.1. A pod without one was still counted, its CPU measured against its request: it could mark a ramp step stalled, or stop the delay check from marking the results inconclusive. When no pod has a CPU limit on every container, these checks run without CPU, as in black-box mode. Found by reading the code in the review of the first real Kubernetes run of 0.10.1.
+- **CPU cores of the API node** is shown in black-box mode only, and used only there. In Kubernetes mode it had no effect on any figure.
+- The help text of "Run a concurrency ramp" says that in black-box mode CPU is estimated only when the cores are entered.
+
 ## 0.10.1
 After a real Kubernetes vegeta run with 0.10.0, whose review found this in the code (the run itself did not hit it).
 - **Kubernetes CPU is judged per pod.** A pod is judged only when every one of its containers sets a CPU limit. Until now one CPU limit in any container of any pod was enough, so a pod whose CPU was not capped (a sidecar without a limit, or a second pod without one) could get a CPU range sentence measured against its request, which it can pass. The summary's two CPU sentences now come from the other pods only and say so ("the pod with a CPU limit on every container"), and a new note says when pods were left out. When no pod has a CPU limit on every container, CPU is not judged, as before.

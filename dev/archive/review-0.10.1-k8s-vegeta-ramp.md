@@ -167,7 +167,7 @@ The capture gives `pod_cpu_limit` True and `uncapped_pods` [] for one pod, and t
 2-core cap: they peak at 99.97% and never pass 100%. As before, neither file shows each container's limits; the pod
 spec would confirm them.
 
-Finding 8 of the [first 0.10.1 review](../review-0.10.1-k8s-vegeta.md) is not hit: no pod is uncapped, and no step
+Finding 8 of the [first 0.10.1 review](review-0.10.1-k8s-vegeta.md) is not hit: no pod is uncapped, and no step
 stalled.
 
 ## 7. Duplicate metrics-server readings (finding)
