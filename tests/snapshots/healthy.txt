@@ -13,8 +13,8 @@ Your load:
 - Concurrency 8 is the recommended concurrency.
 - 1 warning: see Warnings.
 Ramp:
-- API node CPU was measured by the test mode's collector (SSH, or Kubernetes metrics-server).
-- The ramp stopped at concurrency 32: the throughput knee was confirmed by two later steps that did not scale (flat or lower).
+- API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server).
+- The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
 Utilization:
 - CPU is the whole host's use of all its cores: 100% means every core was busy.
 Warnings:

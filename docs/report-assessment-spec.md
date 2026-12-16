@@ -43,12 +43,12 @@ evidence()               kept as is: what was measured
 |---|---|---|
 | `validity` | `usable` | Otherwise. |
 | | `inconclusive` | Requests lost seconds connecting while the node's CPU was under 70% (today's `DELAY_*` check). |
-| | `unusable` | More than 1% of requests failed in a run without the ramp, or in every ramp step. |
+| | `unusable` | More than 1% of requests failed in every ramp step or, without the ramp, in at least one main run. |
 | `ramp` | `off` | No ramp. |
 | | `slow` | Requests took longer than a ramp step. |
 | | `too_few` | Fewer than 2 steps gave usable results. |
 | | `stalled` | Throughput fell below 80% of an earlier step while CPU was under 30%. |
-| | `generator_limited` | The load generator saturated before the node. |
+| | `generator_limited` | In the last ramp step the load generator used more than 80% of its CPU, or its event loop lagged more than 20 ms (p99). |
 | | `found` | A peak was found. |
 | `shape` (ramp `found`) | `rising` | Throughput still grew at the highest level tested. |
 | | `flattened` | Throughput stopped growing; no later step below 80% of the peak. |
@@ -84,13 +84,13 @@ evidence()               kept as is: what was measured
 |---|---|
 | `failed_peak` | The peak step had failed requests. |
 | `generator_near_limit` | The load generator used 80% or more of its CPU in some ramp step. |
-| `generator_limiting` | It saturated during the main run, or Apache Bench used its single core. |
-| `new_connections` | Each request opened a new connection (keep-alive off, or Apache Bench without it). |
-| `port_exhaustion` | Requests failed for lack of local ports. |
+| `generator_limiting` | During the main run it used more than 80% of its CPU (Apache Bench: of its one core), or its event loop lagged more than 20 ms (p99). |
+| `new_connections` | More than 10% of requests opened a new connection (keep-alive off, or Apache Bench reusing fewer than 90%). |
+| `port_exhaustion` | A failed request reported "cannot assign requested address" or "address not available". |
 | `retransmits` | 0.5% or more of TCP packets were retransmitted. |
-| `certificate_errors` | Requests failed certificate checks. |
-| `queue_full` | Requests were rejected with "Request queue is full". |
-| `ramp_readings_missing` | Some ramp steps had no CPU reading inside them (Kubernetes). |
+| `certificate_errors` | A failed request reported an SSL or certificate error. |
+| `queue_full` | A failed request reported "queue is full". |
+| `ramp_readings_missing` | A ramp step had no CPU reading whose whole window lay inside it (SSH or Kubernetes). |
 | `main_readings_few` | The main run had fewer CPU readings than needed for a steady average. |
 | `main_readings_none` | No CPU reading fell inside the main run. |
 | `start_left_out` | Readings from before the run were left out. |
@@ -149,7 +149,7 @@ Figures are formatted by one formatter per unit. `{who}` is "the node", "the bus
 
 | Band | Sentence |
 |---|---|
-| `rising` | Throughput was still rising at the highest level tested ({max_c}), so the limit may be higher. |
+| `rising` | Throughput was highest at concurrency {max_c}, the highest level with a measured throughput, so the limit may be higher. |
 | `flattened` | Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to {max_c}. |
 | `degraded` | **Safe ceiling: concurrency {safe_c}.** At {degraded_c}, throughput fell below 80% of the peak. |
 
@@ -201,9 +201,9 @@ The measured average and maximum are in the ramp table and the utilization table
 | `past_rec` | {load} is above the recommended concurrency ({rec_c}). |
 | `past_safe` | **{load} is above the safe ceiling ({safe_c}).** |
 | `open_below` | {load} is below 90% of the ramp's peak ({peak_rps} requests/s). |
-| `open_near` | {load} is within 10% of the ramp's peak ({peak_rps} requests/s). |
+| `open_near` | {load} is at least 90% of the ramp's peak ({peak_rps} requests/s), but below it. |
 | `open_past` | **{load} is at or above the ramp's peak ({peak_rps} requests/s).** |
-| `above_peak` | **The run served more than the ramp's peak ({peak_rps} requests/s),** so the ramp's figures understate the endpoint. |
+| `above_peak` | **The run served more than 1.1 times the ramp's peak ({peak_rps} requests/s),** so the ramp's figures understate the endpoint. |
 
 **Warnings count:** {n} warnings: see Warnings. *(empty when 0)*
 
@@ -283,7 +283,7 @@ The drafts in section 6 were checked against every run their band holds. These c
 | `validity` `unusable` | More than 1% of requests failed ... The error kinds are in the main run section. | More than 1% of the requests failed in every ramp step, or in the main run without a ramp ... The failed requests are listed in the main run section. | With the ramp, the main run itself may have had no failures. Apache Bench gives no error kinds, only counts |
 | `ramp` `slow` | requests took longer than a ramp step, so no step measured a steady throughput | fewer than 2 steps gave usable results, and in some steps requests took longer than the step itself | The band holds a ramp with one usable step as well as one with none |
 | `ramp` `stalled` | while {who} used under 30% of its CPU | while the measured CPU of {who} was under 30% | For a pod without a CPU limit, 30% is not "of its CPU" |
-| `ramp` `generator_limited` | the load generator ran out of CPU before {who} did | the load generator became saturated, so the ramp stopped | Nothing measured says the node would have run out next. "Saturated" is also the generator's loop lag, not only its CPU |
+| `ramp` `generator_limited` | the load generator ran out of CPU before {who} did | in the last ramp step the load generator used more than 80% of its CPU, or its event loop lagged more than 20 ms (p99) | Nothing measured says the node would have run out next. The band's range is stated, and "so the ramp stopped" is false when the last step also failed (it stops for errors first) |
 | CPU scale `busy`, `full` | busy, not full; full | busy, but not full; all or nearly all of it | 90% is not full |
 | CPU scale `low` | {who} used under 70% of its CPU: CPU to spare | {who} used under 70% of its CPU, so it had CPU to spare | Reads as one clause after the range |
 | `shape` `rising` | (band rule) "throughput still grew at the highest level" | the highest level tested had the most throughput | The rule that makes the sentence true, including a failed last step above the clean peak |
@@ -304,5 +304,6 @@ Also as built:
 - **A ramp step's CPU** is `unknown` when no reading's window lies inside the step, with SSH as well as Kubernetes.
 - **Warnings:** `generator_near_limit` uses the generator's CPU only (80% or more); `new_connections` holds for keep-alive off with any generator, and for Apache Bench reusing fewer than 90% of connections; `port_exhaustion` reads the error kinds ("cannot assign requested address"), not the 0.9.x projection from the request rate.
 - **No measured values in band sentences** (added after a real ramp run, where CPU at the peak was 90.82%: the summary printed 90%, rounded down so it would not read as the next band, and the ramp table 91%). The CPU, failure, spread, degraded and retransmit sentences state their band's range instead, and the tables give CPU to one decimal everywhere. The formatter that rounded CPU down (`pct_floor`) is gone, and the latencies in the summary and the tables use one formatter (`step_ms`). `tests/test_wording.py` checks that no template has a CPU, share, spread, fraction or ratio placeholder.
+- **Wording audit** (after the third real run, where the `knee_confirmed` stop text "flat or lower" was false: the step after the knee served 6.3% more). Every text the report and the log can print was checked against every run that reaches it; the table is in [dev/wording-audit-0.10.0.md](../dev/wording-audit-0.10.0.md). Changed: all five `RAMP_STOP_TEXT` entries; `validity` `unusable` (one of several repeats), `ramp` `slow` and `generator_limited`, `shape` `rising` (a slow last step), `position` `open_near` and `above_peak` (the band's range), `cpu_source` `measured` and `estimated` (the table prints above it), the `cpu_scale` pod bands (a container without a limit counts its request); the warnings `generator_near_limit`, `generator_limiting`, `new_connections` (Apache Bench reusing 85%), `port_exhaustion`, `certificate_errors`, `queue_full`, `ramp_readings_missing` and `main_readings_few` (several nodes), `collector_errors` (now logged); and fixed text: no row or chart label "peak", "recommended" or "degraded" without a peak, the legend's Requests/s, percentiles, Peak, Lagging and ramp items, two table headings, Test conditions' connections and generator usage, and the CPU-per-request table with one SSH host only. The main-run tables use the shared formatters, and `cap` is recomputed from the final stalled flags after every ramp (it could disagree with the `ramp` band).
 - **Dropped with the section notes:** the request-count guide for a too-short run, the Kubernetes lag note and the "port exhaustion risk" projection. The black-box CPU estimate stays as a table in the ramp section, its method in the `cpu_source` `estimated` sentence.
 

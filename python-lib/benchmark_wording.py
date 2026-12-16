@@ -19,20 +19,21 @@ WORDING = {
         "inconclusive": "**Results inconclusive.** Some requests took far longer than most, so "
                         "these figures may describe those delays rather than what the endpoint can handle. Use them "
                         "as a reference only.",
-        "unusable": "**Results not usable.** More than 1% of the requests failed in every ramp step, or in the main "
-                    "run without a ramp, so the report gives no capacity figures. The failed requests are listed in "
+        "unusable": "**Results not usable.** More than 1% of the requests failed in every ramp step or, without a "
+                    "ramp, in at least one main run, so the report gives no capacity figures. The failed requests are listed in "
                     "the main run section.",
     },
     "ramp": {
         "off": "**No ramp was run,** so this is not a capacity test: there is no peak, recommended level or safe "
                "ceiling. Tick \"Run a concurrency ramp\" to get them.",
-        "slow": _NO_PEAK + "fewer than 2 steps gave usable results, and in some steps requests took longer than the "
-                           "step itself. Use longer ramp steps.",
+        "slow": _NO_PEAK + "fewer than 2 steps gave usable results, and in at least one step requests took longer "
+                           "than the step itself. Use longer ramp steps.",
         "too_few": _NO_PEAK + "fewer than 2 steps gave usable results.",
         "stalled": _NO_PEAK + "throughput fell below 80% of an earlier step while the measured CPU of {who} was under "
                               "30%. The best step was {best_load}: {best_rps} requests/s.",
-        "generator_limited": _NO_PEAK + "the load generator became saturated, so the ramp stopped. The best step was "
-                                        "{best_load}: {best_rps} requests/s.",
+        "generator_limited": _NO_PEAK + "in the last ramp step the load generator used more than 80% of its CPU, or "
+                                        "its event loop lagged more than 20 ms (p99). The best step was {best_load}: "
+                                        "{best_rps} requests/s.",
         "found": "**Peak: {peak_rps} requests/s at concurrency {peak_c}** ({peak_latency}).",
     },
     "recommended": {
@@ -42,8 +43,8 @@ WORDING = {
     },
     "shape": {
         "none": "",
-        "rising": "Throughput was still rising at the highest level tested (concurrency {max_c}), so the limit may be "
-                  "higher.",
+        "rising": "Throughput was highest at concurrency {max_c}, the highest level with a measured throughput, so "
+                  "the limit may be higher.",
         "flattened": "Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to "
                      "concurrency {max_c}.",
         "degraded": "**Safe ceiling: concurrency {safe_c}.** At concurrency {degraded_c}, throughput fell below 80% "
@@ -85,10 +86,10 @@ WORDING = {
         "past_rec": "{load} is above the recommended concurrency ({rec_c}).",
         "past_safe": "**{load} is above the safe ceiling ({safe_c}).**",
         "open_below": "{load} is below 90% of the ramp's peak ({peak_rps} requests/s).",
-        "open_near": "{load} is within 10% of the ramp's peak ({peak_rps} requests/s).",
+        "open_near": "{load} is at least 90% of the ramp's peak ({peak_rps} requests/s), but below it.",
         "open_past": "**{load} is at or above the ramp's peak ({peak_rps} requests/s).**",
-        "above_peak": "**The main run served more than the ramp's peak ({peak_rps} requests/s),** so that peak "
-                      "understates what the endpoint can serve.",
+        "above_peak": "**The main run served more than 1.1 times the ramp's peak ({peak_rps} requests/s),** so "
+                      "that peak understates what the endpoint can serve.",
     },
     "warnings_count": {
         "none": "",
@@ -96,9 +97,9 @@ WORDING = {
         "several": "{n} warnings: see Warnings.",
     },
     "cpu_source": {
-        "measured": "API node CPU was measured by the test mode's collector (SSH, or Kubernetes metrics-server).",
-        "estimated": "API node CPU was not measured (Black-box test mode): the estimate below is throughput x the "
-                     "time of one request at concurrency 1 / the cores entered, so it counts waiting as CPU and may "
+        "measured": "API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server).",
+        "estimated": "API node CPU was not measured (Black-box test mode): the CPU estimate in this section is the "
+                     "highest ramp throughput x the mean time of one request at concurrency 1 / the cores entered, so it counts waiting as CPU and may "
                      "read high.",
         "not_measured": "API node CPU was not measured (Black-box test mode), so the report gives no API node CPU "
                         "figures.",
@@ -108,13 +109,14 @@ WORDING = {
     "cpu_scale": {
         "none": "",
         "node_cores": "CPU is the whole host's use of all its cores: 100% means every core was busy.",
-        "pod_limit": "CPU is a share of the pod's CPU limit: 100% = {cores} cores.",
-        "per_pod": "CPU is a share of each pod's own CPU limit: 100% = {cores} cores, the limit of one pod ({pods} "
-                   "pods).",
-        "differs": "CPU is a share of each pod's own CPU limit, which differs between pods: 100% is the limit of the "
-                   "pod in that row.",
-        "no_limit": "The pods have no CPU limit, so CPU can pass 100% (100% is a pod's CPU request, or one core "
-                    "without a request), and the report does not say how full their CPU was.",
+        "pod_limit": "CPU is a share of the pod's CPU limit (a container without a limit counts its request): 100% = "
+                     "{cores} cores.",
+        "per_pod": "CPU is a share of each pod's own CPU limit (a container without a limit counts its request): "
+                   "100% = {cores} cores, the limit of one pod ({pods} pods).",
+        "differs": "CPU is a share of each pod's own CPU limit (a container without a limit counts its request), "
+                   "which differs between pods: 100% is the limit of the pod in that row.",
+        "no_limit": "No pod sets a CPU limit, so CPU can pass 100% (100% is a pod's CPU request, or one core without "
+                    "a request), and the report does not say how full the pods' CPU was.",
     },
 }
 
@@ -122,26 +124,29 @@ WORDING = {
 _WARNINGS = (
     ("failed_peak", "The ramp step with the most throughput had failed requests, so the peak is the best step "
                     "without them."),
-    ("generator_near_limit", "The load generator used 80% or more of its CPU in some ramp steps, so those steps may "
-                             "understate the endpoint."),
-    ("generator_limiting", "The load generator was saturated during the main run, so the main run's figures may "
-                           "understate the endpoint."),
-    ("new_connections", "Most or all requests opened a new TCP connection, so their response times include "
-                        "connection setup."),
-    ("port_exhaustion", "Some requests failed because the load generator host ran out of local ports."),
+    ("generator_near_limit", "The load generator used 80% or more of its CPU in at least one ramp step, so the steps "
+                             "where it did may understate the endpoint."),
+    ("generator_limiting", "During the main run the load generator used more than 80% of its CPU, or its event loop "
+                           "lagged more than 20 ms (p99), so the main run's figures may understate the endpoint."),
+    ("new_connections", "More than 10% of the requests opened a new TCP connection, so those requests' response "
+                        "times include connection setup."),
+    ("port_exhaustion", "Some failed requests reported \"cannot assign requested address\" or \"address not "
+                        "available\" (EADDRNOTAVAIL), which can mean the load generator host ran out of local ports."),
     ("retransmits", "During the test, 0.5% or more of the load generator host's TCP packets were "
                     "retransmitted."),
-    ("certificate_errors", "Some requests failed with SSL or certificate errors."),
-    ("queue_full", "The API node rejected some requests with \"Request queue is full\"."),
-    ("ramp_readings_missing", "Some ramp steps had no CPU reading whose window lay inside the step: their CPU is "
-                              "shown as n/a or marked lagging in the ramp table."),
-    ("main_readings_few", "Fewer than 3 CPU readings cover the main run alone. A longer main run gives more."),
+    ("certificate_errors", "Some failed requests reported an SSL or certificate error."),
+    ("queue_full", "Some failed requests reported \"queue is full\"."),
+    ("ramp_readings_missing", "At least one ramp step had no CPU reading whose whole window lay inside it: its CPU "
+                              "is n/a, or includes load from before the step."),
+    ("main_readings_few", "Each node or pod had fewer than 3 CPU readings covering the main run alone. A longer main "
+                          "run gives more."),
     ("main_readings_none", "No CPU reading covers the main run alone, so the report gives no CPU figure for it. A "
                            "longer main run gives more."),
     ("start_left_out", "CPU readings that cover time before the main run were left out of its figures."),
     ("pauses_left_out", "CPU readings from the pauses between the repeated runs were left out of the main run's "
                         "figures."),
-    ("collector_errors", "The SSH or Kubernetes collector reported errors; they are in the macro log."),
+    ("collector_errors", "The SSH or Kubernetes collector reported errors while reading the API node; the macro log "
+                         "lists them under COLLECTOR ERRORS."),
 )
 for _name, _text in _WARNINGS:
     WORDING[_name] = {"no": "", "yes": _text}

@@ -179,7 +179,7 @@ SERVED_HEAD = "Served/s"   # an open-loop run's successful responses per second
 
 # The labels of the ramp table's Note column
 ROW_LABELS = {"peak": "peak", "recommended": "recommended", "degraded": "degraded", "failed": "failed requests",
-              "stalled": "stalled (CPU under 30%)", "delayed": "delayed requests", "highest_usable": "highest usable step",
+              "stalled": "stalled (CPU under 30%)", "delayed": "delayed requests", "highest_usable": "most throughput (no peak)",
               "slow": "requests longer than the step, not used"}
 
 
@@ -221,12 +221,20 @@ def error_kinds_html(ramp=(), runs=(), samples=None):
     html = ("<h3>Failed requests and their kinds</h3><table border='1' cellpadding='4'><tr><th>Run</th><th>Failed</th>"
             "<th>Requests</th><th>Kinds</th></tr>%s</table>" % body)
     if samples:
-        html += "<h3>First error response body</h3><pre>" + "\n".join(
+        html += "<h3>First response body of each error kind</h3><pre>" + "\n".join(
             "%s: %s" % (escape(str(k)), escape(str(v))) for k, v in samples.items()) + "</pre>"
     return html
 
 
-def ramp_table_html(ramp, cap=None, gen_unit=None):
+def _row_tags(tags, peak_found):
+    """A row's Note tags. Without a peak (the summary gives none) no row is called peak, recommended or degraded
+    (degraded is measured against the peak): the step with the most throughput is marked as such."""
+    if peak_found:
+        return list(tags)
+    return ["highest_usable" if t == "peak" else t for t in tags if t not in ("recommended", "degraded")]
+
+
+def ramp_table_html(ramp, cap=None, gen_unit=None, peak_found=True):
     labels = (cap or {}).get("labels", {})
     has_gen = any(s.get("gen_cpu_pct") is not None for s in ramp)
     head = ["Concurrent requests", "Requests/s", "Mean", "p50", "p95", "p99", "Failed"]
@@ -242,7 +250,7 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
     th = "".join("<th>%s</th>" % h for h in head)
     rows = ""
     for s in ramp:
-        tags = list(labels.get(s["concurrency"], []))
+        tags = _row_tags(labels.get(s["concurrency"], []), peak_found)
         if s.get("failed") and "failed" not in tags:
             tags.append("failed")
         if s.get("delayed"):
@@ -271,7 +279,7 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
     return "<table border='1' cellpadding='4'><tr>%s</tr>%s</table>" % (th, rows)
 
 
-def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95):
+def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95, peak_found=True):
     """Throughput and latency against concurrency. Returns an <img> tag or '' if there is too little data."""
     import matplotlib.pyplot as plt
     steps = [s for s in ramp if s.get("rps")]
@@ -282,7 +290,7 @@ def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95):
     ax1.plot(xs, [s["rps"] for s in steps], marker="o", color=BLUE, lw=2)
     ax1.set_ylabel("Throughput (requests per second)")
     ax1.set_ylim(bottom=0)
-    if cap:
+    if cap and peak_found:
         pk = cap["peak"]
         ax1.annotate("peak %s req/s" % _rps(pk["rps"]), (pk["concurrency"], pk["rps"]), textcoords="offset points",
                      xytext=(0, 10), ha="center", fontsize=9, color=BLUE)
@@ -307,7 +315,7 @@ def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95):
     ax2.set_xticklabels([str(x) for x in xs])
     ax2.minorticks_off()
     label_ms_log_axis(ax2)
-    if cap and cap.get("degraded_at"):
+    if cap and peak_found and cap.get("degraded_at"):
         d = cap["degraded_at"]["concurrency"]
         safe = cap["max_safe"]["concurrency"] if cap.get("max_safe") else d / 1.5
         start = (safe * d) ** 0.5
@@ -350,7 +358,7 @@ def cpu_estimate_html(est):
         return ""
     per = est.get("cpu_ms_per_request")
     return ("<h3>Indicative CPU estimate (black-box)</h3><table border='1' cellpadding='4'><tr><th>Cores entered</th>"
-            "<th>CPU at the peak (estimate)</th><th>Cores / peak throughput (CPU ms per request)</th></tr>"
+            "<th>CPU at the highest ramp throughput (estimate)</th><th>Cores x 1000 / highest ramp throughput (ms)</th></tr>"
             "<tr><td>%s</td><td>%s</td><td>%s</td></tr></table>"
             % (bw.cores(est["cores"]), bw.cpu_pct(est["pct_at_peak"]), "n/a" if per is None else "%.1f ms" % per))
 
@@ -365,20 +373,23 @@ def legend_html(open_loop=False):
             "<li><b>Concurrent requests (concurrency)</b>: how many requests are in flight at the same time. In "
             "closed-loop runs (and the ramp) each simulated client sends a request, waits for the answer, then sends "
             "the next.</li>"
-            "<li><b>Requests/s</b>: how many answers the node returns per second.</li>"
-            "<li><b>p50 / p95 / p99</b>: response time that 50%, 95% or 99% of requests beat.</li>"
-            "<li><b>Peak</b>: the tested concurrency with the highest throughput, among the steps without failed requests "
-            "when there are any.</li>"
+            "<li><b>Requests/s</b>: how many requests finished per second, failed ones included.</li>"
+            "<li><b>p50 / p95 / p99</b>: the response time that 50%, 95% or 99% of the measured requests took at "
+            "most.</li>"
+            "<li><b>Peak</b>: the ramp step with the highest throughput, among the steps without failed requests when "
+            "there are any. Stalled steps, and steps whose requests took longer than the step, are not used. When the "
+            "summary gives no peak, the ramp table marks the step with the most throughput instead.</li>"
             "<li><b>Recommended</b>: the lowest concurrency reaching 90% of the peak.</li>"
             "<li><b>Degraded</b>: a step past the peak whose throughput fell below 80% of the peak. The safe ceiling is "
             "the last step before the first degraded one.</li>"
             "<li><b>CPU</b>: under 70% is CPU to spare, 70% to under 90% busy, 90% or more all or nearly all of it. "
             "With several nodes or pods, the busiest one's.</li>"
+            "<li><b>Lagging</b> (ramp table): the step has no CPU reading whose whole window lies inside it, so its "
+            "CPU figure includes load from before the step.</li>"
             "<li><b>Kubernetes CPU readings</b> average a pod's use over metrics-server's window before each reading "
-            "(usually about 15 s). The main run's figures leave out readings whose window began before it; a ramp "
-            "step marked lagging has no reading whose window lies inside the step.</li>"
-            "<li>The ramp doubles the concurrency (1, 2, 4, 8, ...) and stops once throughput stops growing, so the "
-            "true peak can lie between two tested levels.</li></ul></details>")
+            "(usually about 15 s). The main run's figures leave out readings whose window began before it.</li>"
+            "<li>The ramp doubles the concurrency (1, 2, 4, 8, ...) up to the maximum ramp concurrency, so the true "
+            "peak can lie between two tested levels. Why it stopped is in the ramp section.</li></ul></details>")
 
 
 def conditions_html(conditions):

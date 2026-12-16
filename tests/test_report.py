@@ -25,6 +25,9 @@ def test_ramp_table_marks_rows_and_columns():
     no_gen = br.ramp_table_html([{k: v for k, v in s.items() if k != "gen_cpu_pct"} for s in RUN2P], cap)
     assert "Load generator CPU" not in no_gen
     assert "Load generator CPU (of one core)" in br.ramp_table_html(RUN2P, None, "of one core")
+    # without a peak in the summary, no row is called peak, recommended or degraded
+    none = br.ramp_table_html(RUN2P, cap, peak_found=False)
+    assert "most throughput (no peak)" in none and "peak," not in none and "degraded" not in none
 
 
 def test_ab_whole_ms_are_not_shown_with_false_decimals():

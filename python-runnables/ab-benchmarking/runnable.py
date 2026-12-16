@@ -358,10 +358,11 @@ class MyRunnable(Runnable):
         stalled_steps = bc.mark_stalled_steps(ramp)
         if stalled_steps and ramp_stop == 'knee_confirmed' and not bc.knee_confirmed_without_stalled(ramp):
             ramp_stop = 'knee_unconfirmed'   # CPU readings for the last steps arrived late: the knee rests on stalled steps
+        if ramp:   # from the final stalled flags, as the assessment is: CPU readings for the last steps arrive late
+            cap = bv.capacity(ramp, target_ms, target_pct, ramp_stop)
         if stalled_steps:
-            cap = bv.capacity(ramp, target_ms, target_pct, ramp_stop)   # without the stalled steps
-            logger.info("STALLED RAMP STEPS (throughput collapsed while node CPU was low, excluded from the capacity result): "
-                        + "; ".join("c=%d %s req/s at %s CPU" % (st['concurrency'], bw.rps(st['rps']), bw.cpu_pct(st['node_cpu_avg']))
+            logger.info("STALLED RAMP STEPS (throughput below 80% of an earlier step while the measured API node CPU "
+                        "was under 30%; not used for the peak): " + "; ".join("c=%d %s req/s at %s CPU" % (st['concurrency'], bw.rps(st['rps']), bw.cpu_pct(st['node_cpu_avg']))
                                     for st in stalled_steps))
         if node_cpu_by_c:
             logger.info("NODE CPU PER RAMP STEP (measured): " + "; ".join(
@@ -419,6 +420,8 @@ class MyRunnable(Runnable):
         # Every fact in one band, and the sentences of those bands
         assessment = bv.assess(ev)
         composed = br.compose(assessment)
+        if ev['collector_errors']:
+            logger.warning("COLLECTOR ERRORS: %s", "; ".join(ev['collector_errors']))
         logger.info(br.render_text(composed))
         logger.info("BENCHMARK VERDICT %s", json.dumps(assessment, default=str))   # one line, for checks that read the log
         # what the run measured and decided, scrubbed of hosts, addresses and names
@@ -466,15 +469,16 @@ class MyRunnable(Runnable):
                                    py_result['total'], concurrency, num_requests, min_run_s))
                                if min_run_s and py_result['total'] > int(num_requests) else
                                "%s requests, concurrency %s (closed loop)" % (num_requests, concurrency))),
-            ("Ramp", ("%s s per step after a %s s warm-up, up to concurrency %s; stopped: %s" % (
-                step_s, RAMP_WARMUP_S, max_c, bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Run a concurrency ramp' is off)"),
+            ("Ramp", ("%s s per step after a %s s warm-up, up to concurrency %s; stopped at concurrency %s: %s" % (
+                step_s, RAMP_WARMUP_S, max_c, ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Run a concurrency ramp' is off)"),
             ("Latency target", ("p%d <= %g ms" % (target_pct, float(target_ms))) if target_ms else None),
             ("API node CPU cores (entered)", self.config.get('cpu_cores') or None),
             ("Pod resources (detected)", next((t for t in (getattr(col, 'limits_text', lambda: None)() for col in collectors) if t), None)),
         ]
         main_desc = conditions[[k for k, _ in conditions].index("Main run")][1]
         ramp_desc = ("%s s steps at concurrency %s" % (step_s, ", ".join(str(st['concurrency']) for st in ramp))) if ramp else ""
-        util = self._utilization_html(collectors, ramp, cap, cores, ab_start, ab_end, ev['pauses'], ev['pause_lag'])
+        util = self._utilization_html(collectors, ramp, cap, cores, ab_start, ab_end, ev['pauses'], ev['pause_lag'],
+                                      peak_found=assessment['facts']['ramp']['band'] == 'found')
         return br.render_html(composed, {
             "ramp_title": "Concurrency ramp: %s" % ramp_desc,
             "ramp": util["ramp"] + br.cpu_estimate_html(assessment['numbers']['cpu_estimate']) if ramp else "",
@@ -491,7 +495,7 @@ class MyRunnable(Runnable):
             return "new TCP connection per request"
         if ab_keep_alive:
             return "keep-alive requested; ab reported %d keep-alive requests of %d" % tuple(ab_keep_alive)
-        return "reused (keep-alive)"
+        return "keep-alive requested"
 
     def _test_mode_text(self):
         mode = self.config.get('collector', 'none')
@@ -569,13 +573,15 @@ class MyRunnable(Runnable):
         """How busy the load generator was during the main run (shown in the test conditions)."""
         import os
         import benchmark_wording as bw
+        import benchmark_loadgen as lg
         if not r or r.get('generator_cpu_pct') is None:
             return None
         unit = "of all %d cores" % (os.cpu_count() or 1) if r['generator'] == 'vegeta' else "of one core"
         text = "CPU %s %s" % (bw.cpu_pct(r['generator_cpu_pct']), unit)
         if r.get('loop_lag_p99_ms') is not None:
             text += "; event-loop lag p99 %.1f ms" % r['loop_lag_p99_ms']
-        return text + (" (saturated)" if r.get('generator_bound') else "")
+        return text + (" (above its limit: more than 80%% CPU, or more than %g ms event-loop lag)" % lg.LOOP_LAG_WARN_MS
+                       if r.get('generator_bound') else "")
 
     @staticmethod
     def _scale_cores(collectors):
@@ -593,23 +599,23 @@ class MyRunnable(Runnable):
         import io
         import matplotlib.pyplot as plt
         import benchmark_report as br
-
-        def fmt(v):
-            return "n/a" if v is None else "%.2f" % v
+        import benchmark_wording as bw
 
         html = "<pre> " + ("VEGETA" if r['generator'] == 'vegeta' else "PYTHON LOAD GENERATOR") + ": \n" + call_desc + "\n </pre>"
         html += "<h3>Main run: result</h3>"
         # an open loop shows what the node served: above its capacity most answers are quick rejections
         open_loop = r.get('mode') == 'open'
         html += "<table border='1' cellpadding='4'><tr><th>Requests</th><th>Failed</th><th>Wall time (s)</th>" \
-                "<th>%s</th><th>Mean (ms)</th><th>Min (ms)</th><th>Max (ms)</th></tr>" % (
+                "<th>%s</th><th>Mean</th><th>Min</th><th>Max</th></tr>" % (
                     br.SERVED_HEAD if open_loop else "Requests/s")
+        # the shared formatters, so a figure here reads as it does in the summary and the other tables
         html += "<tr><td>%d</td><td>%d</td><td>%.2f</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr></table>" % (
-            r['total'], r['failed'], r['wall_s'], fmt(br.served(r) if open_loop else r['rps']), fmt(r['latency_ms']),
-            fmt(r['min_ms']), fmt(r['max_ms']))
+            r['total'], r['failed'], r['wall_s'], bw.rps(br.served(r) if open_loop else r['rps']), bw.ms(r['latency_ms']),
+            bw.ms(r['min_ms']), bw.ms(r['max_ms']))
+        pc = dict(("p%g" % p, v) for p, v in r['percentiles_ms'].items())
         html += "<h3>Main run: latency percentiles (successful requests)</h3><table border='1' cellpadding='4'><tr>"
-        html += "".join("<th>p%s</th>" % p for p in r['percentiles_ms'])
-        html += "</tr><tr>" + "".join("<td>%s ms</td>" % fmt(v) for v in r['percentiles_ms'].values()) + "</tr></table>"
+        html += "".join("<th>%s</th>" % k for k in pc)
+        html += "</tr><tr>" + "".join("<td>%s</td>" % bw.step_ms(pc, k) for k in pc) + "</tr></table>"
         lat = r['sorted_latencies_ms']
         if lat:
             fig, ax = plt.subplots(figsize=(6, 4))
@@ -644,7 +650,8 @@ class MyRunnable(Runnable):
                                     self.config.get('k8s_context'))]
         return []
 
-    def _utilization_html(self, collectors, ramp, cap, cores, ab_start, ab_end, pauses=(), pause_lag_s=SSH_READING_SPAN_S):
+    def _utilization_html(self, collectors, ramp, cap, cores, ab_start, ab_end, pauses=(), pause_lag_s=SSH_READING_SPAN_S,
+                          peak_found=True):
         """The measured parts: utilization (the node's CPU and memory during the main run, and over the whole test)
         and ramp (the ramp's chart and table). Data only: the sentences come from the assessment."""
         import io
@@ -706,12 +713,13 @@ class MyRunnable(Runnable):
         if ramp:
             t = (cap or {}).get('target')
             html = ""
-            chart = br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95)
+            chart = br.ramp_chart_html(ramp, cap, t['ms'] if t else None, t['percentile'] if t else 95, peak_found=peak_found)
             if chart:
                 html += "<h3>Ramp: throughput and response time by concurrency (measured from outside the node)</h3>" + chart
-            html += "<h3>Ramp: results per concurrency level (measured from outside the node)</h3>"
-            html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core")
-            if samples and self.config.get('collector') == 'ssh':
+            html += "<h3>Ramp: results per concurrency level</h3>"
+            html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core",
+                                       peak_found=peak_found)
+            if samples and self.config.get('collector') == 'ssh' and len(collectors) == 1:   # one host's cores
                 html += br.measured_cpu_details_html(ramp, cores)
             out["ramp"] = html
         return out

@@ -53,7 +53,7 @@ Legend: ✅ used, ❌ ignored, ⚠️ partly or conditionally used, – not poss
 | CPU% source | **estimated** from timings (utilization law) | **measured**, whole host `/proc/stat` | **measured**, pod CPU relative to its limit |
 | Sampling interval | – | 1 s | polled every 5 s, one sample kept per metrics-server refresh (typically every 15 s or more) |
 | Memory chart | ❌ | ✅ | ✅ (against the pod limit) |
-| CPU-per-request table (ramp on) | ✅ estimated, "if saturated" | ✅ measured | ❌ not shown |
+| CPU-per-request table (ramp on) | ✅ estimated, "if saturated" | ✅ measured (one SSH host only) | ❌ not shown |
 | "Estimated CPU" text | ✅ | omitted (measured replaces it) | omitted |
 | Per-step CPU (ramp on) | ❌ | ✅ | ✅ marked "lagging" if no reading lies wholly inside the step |
 | Saturation warning (CPU ≥ 90%, ramp off) | ❌ | ✅ | ✅ |

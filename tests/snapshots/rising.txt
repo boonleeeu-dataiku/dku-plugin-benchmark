@@ -2,7 +2,7 @@ BENCHMARK REPORT SUMMARY
 What the node can do:
 - Peak: 5000 requests/s at concurrency 64 (p50 15.4 ms, p95 24.8 ms, p99 34.2 ms).
 - Recommended concurrency: 64, the lowest level that reached 90% of the peak: 5000 requests/s (p50 15.4 ms, p95 24.8 ms, p99 34.2 ms).
-- Throughput was still rising at the highest level tested (concurrency 64), so the limit may be higher.
+- Throughput was highest at concurrency 64, the highest level with a measured throughput, so the limit may be higher.
 - At the peak the pod used under 70% of its CPU, so it had CPU to spare.
 - One request at a time took 9.1 ms (median) and 10.0 ms (mean).
 Your load:
@@ -12,10 +12,10 @@ Your load:
 - Concurrency 16 is below the recommended concurrency (64).
 - 1 warning: see Warnings.
 Ramp:
-- API node CPU was measured by the test mode's collector (SSH, or Kubernetes metrics-server).
-- The ramp stopped at concurrency 64: the maximum ramp concurrency was reached without confirming a knee (raise it, or the server may scale further).
+- API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server).
+- The ramp stopped at concurrency 64: it reached the maximum ramp concurrency. Raise "Ramp: maximum concurrency" to test higher levels.
 Utilization:
-- CPU is a share of the pod's CPU limit: 100% = 2 cores.
+- CPU is a share of the pod's CPU limit (a container without a limit counts its request): 100% = 2 cores.
 Warnings:
 - CPU readings that cover time before the main run were left out of its figures.
 

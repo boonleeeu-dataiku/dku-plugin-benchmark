@@ -1,5 +1,5 @@
 BENCHMARK REPORT SUMMARY
-Results not usable. More than 1% of the requests failed in every ramp step, or in the main run without a ramp, so the report gives no capacity figures. The failed requests are listed in the main run section.
+Results not usable. More than 1% of the requests failed in every ramp step or, without a ramp, in at least one main run, so the report gives no capacity figures. The failed requests are listed in the main run section.
 
 certificate_errors: no
 collector_errors: no

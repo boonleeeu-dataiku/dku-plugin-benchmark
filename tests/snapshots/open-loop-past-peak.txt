@@ -11,9 +11,9 @@ Your load:
 - 1 warning: see Warnings.
 Ramp:
 - API node CPU was not measured (Black-box test mode), so the report gives no API node CPU figures.
-- The ramp stopped at concurrency 32: the throughput knee was confirmed by two later steps that did not scale (flat or lower).
+- The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
 Warnings:
-- The API node rejected some requests with "Request queue is full".
+- Some failed requests reported "queue is full".
 
 certificate_errors: no
 collector_errors: no
