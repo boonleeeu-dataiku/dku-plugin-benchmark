@@ -3,12 +3,12 @@ What the node can do:
 - Peak: 2943 requests/s at concurrency 8 (p50 1.3 ms, p95 3.4 ms, p99 34.5 ms).
 - Recommended concurrency: 8, the lowest level that reached 90% of the peak: 2943 requests/s (p50 1.3 ms, p95 3.4 ms, p99 34.5 ms).
 - Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to concurrency 32.
-- At the peak the pod used 99% of its CPU: all or nearly all of it.
+- At the peak the pod used 90% or more of its CPU: all or nearly all of it.
 - One request at a time took 2.1 ms (median) and 1.6 ms (mean).
 Your load:
 - 3 runs at concurrency 32: 2751 to 2763 requests/s served, within 10% of each other. Figures from the worst run: p50 3.9 ms, p95 61.2 ms, p99 74.1 ms.
 - No requests failed.
-- During the main run the pod used 99% of its CPU on average (99% at most): all or nearly all of it.
+- During the main run the pod used on average 90% or more of its CPU: all or nearly all of it.
 - Concurrency 32 is above the recommended concurrency (8).
 - 2 warnings: see Warnings.
 Ramp:

@@ -2,7 +2,7 @@ BENCHMARK REPORT SUMMARY
 What the node can do:
 - Peak: 720 requests/s at concurrency 8 (p50 10 ms, p95 16 ms, p99 30 ms).
 - Recommended concurrency: 4, the lowest level that reached 90% of the peak: 700 requests/s (p50 5.2 ms, p95 7.5 ms, p99 11.0 ms).
-- Safe ceiling: concurrency 8. At concurrency 16, throughput fell to 69% of the peak.
+- Safe ceiling: concurrency 8. At concurrency 16, throughput fell below 80% of the peak.
 - One request at a time took 4.5 ms (median) and 5.0 ms (mean).
 Your load:
 - One run at concurrency 32: 310 requests/s served (p50 98 ms, p95 205 ms, p99 390 ms).

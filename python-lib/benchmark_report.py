@@ -183,16 +183,6 @@ ROW_LABELS = {"peak": "peak", "recommended": "recommended", "degraded": "degrade
               "slow": "requests longer than the step, not used"}
 
 
-def _whole_ms(step):
-    vals = [step.get(k) for k in ("p50", "p95", "p99") if step.get(k) is not None]
-    return bool(vals) and all(float(v).is_integer() for v in vals)
-
-
-def _pms(step, key):
-    v = step.get(key)
-    return "%.0f ms" % v if v is not None and _whole_ms(step) else _ms(v)
-
-
 def _failed_cell(failed, total):
     return ("%d (%s%%)" % (failed, bw.failed_pct(100.0 * failed / total))) if failed and total else str(failed or 0)
 
@@ -206,7 +196,7 @@ def repeat_table_html(runs, rate=None, concurrency=None):
     for i, r in enumerate(runs, 1):
         style = ' style="background:#fde8df;color:#111"' if r["failed"] else ""
         cells = [str(i), _rps(served(r) if rate else r.get("rps")), _failed_cell(r["failed"], r["total"]),
-                 _ms(r.get("p50")), _ms(r.get("p95")), _ms(r.get("p99")), _ms(r.get("max"))]
+                 bw.step_ms(r, "p50"), bw.step_ms(r, "p95"), bw.step_ms(r, "p99"), bw.step_ms(r, "max")]
         rows += "<tr%s>%s</tr>" % (style, "".join('<td style="white-space:nowrap">%s</td>' % c for c in cells))
     mode = ("open-loop run at %s requests/s" % rate if rate else
             "closed-loop run at concurrency %s" % concurrency if concurrency else "run")
@@ -267,13 +257,13 @@ def ramp_table_html(ramp, cap=None, gen_unit=None):
             style = ' style="background:#fdf3d0;color:#111"'
         elif "peak" in tags or "recommended" in tags:
             style = ' style="background:#dff3ea;color:#111;font-weight:bold"'
-        cells = [str(s["concurrency"]), _rps(s.get("rps")), _ms(s.get("latency_ms")), _pms(s, "p50"),
-                 _pms(s, "p95"), _pms(s, "p99"), str(s.get("failed", ""))]
+        cells = [str(s["concurrency"]), _rps(s.get("rps")), _ms(s.get("latency_ms")), bw.step_ms(s, "p50"),
+                 bw.step_ms(s, "p95"), bw.step_ms(s, "p99"), str(s.get("failed", ""))]
         if has_gen:
-            cells.append("n/a" if s.get("gen_cpu_pct") is None else "%.0f%%" % s["gen_cpu_pct"])
+            cells.append(bw.cpu_pct(s.get("gen_cpu_pct")))
         if has_node:
-            cells.append("n/a" if s.get("node_cpu_avg") is None else "%.0f%% (peak %.0f%%)%s" % (
-                s["node_cpu_avg"], s["node_cpu_peak"], "" if s.get("node_cpu_settled", True) else ", lagging"))
+            cells.append("n/a" if s.get("node_cpu_avg") is None else "%s (peak %s)%s" % (
+                bw.cpu_pct(s["node_cpu_avg"]), bw.cpu_pct(s["node_cpu_peak"]), "" if s.get("node_cpu_settled", True) else ", lagging"))
         if has_readings:
             cells.append(str(s.get("node_cpu_samples") or 0))
         cells.append(note)
@@ -344,8 +334,8 @@ def measured_cpu_details_html(ramp, cores):
         if s.get("node_cpu_avg") is None or not s.get("rps") or not cores:
             continue
         per = s["node_cpu_avg"] * cores * 10.0 / s["rps"]
-        rows += "<tr><td>%d</td><td>%s</td><td>%.0f%%</td><td>%.1f ms</td></tr>" % (
-            s["concurrency"], _rps(s["rps"]), s["node_cpu_avg"], per)
+        rows += "<tr><td>%d</td><td>%s</td><td>%s</td><td>%.1f ms</td></tr>" % (
+            s["concurrency"], _rps(s["rps"]), bw.cpu_pct(s["node_cpu_avg"]), per)
     if not rows:
         return ""
     return ("<details><summary><b>Measured CPU per request</b></summary><table border='1' cellpadding='4'>"
@@ -361,8 +351,8 @@ def cpu_estimate_html(est):
     per = est.get("cpu_ms_per_request")
     return ("<h3>Indicative CPU estimate (black-box)</h3><table border='1' cellpadding='4'><tr><th>Cores entered</th>"
             "<th>CPU at the peak (estimate)</th><th>Cores / peak throughput (CPU ms per request)</th></tr>"
-            "<tr><td>%s</td><td>%.0f%%</td><td>%s</td></tr></table>"
-            % (bw.cores(est["cores"]), est["pct_at_peak"], "n/a" if per is None else "%.1f ms" % per))
+            "<tr><td>%s</td><td>%s</td><td>%s</td></tr></table>"
+            % (bw.cores(est["cores"]), bw.cpu_pct(est["pct_at_peak"]), "n/a" if per is None else "%.1f ms" % per))
 
 
 def legend_html(open_loop=False):

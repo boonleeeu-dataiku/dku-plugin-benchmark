@@ -217,6 +217,5 @@ def test_apache_bench_failures_count_non_2xx_responses_once():
             "Requests per second:    282.45 [#/sec] (mean)\nTime per request:       113.296 [ms] (mean)\n"
             "  50%     98\n  95%    180\n  99%    240\n")
     a = bv.assess(bv.evidence(generator="ab", ab_text=text, concurrency=32, keep_alive=False))
-    assert a["facts"]["main_failures"] == {"band": "some", "figures": {"failed": 26, "total": 5000,
-                                                                       "failed_share": 0.52}}
+    assert a["facts"]["main_failures"] == {"band": "some", "figures": {"failed": 26, "total": 5000}}
     assert band(a, "new_connections") == "yes" and band(a, "main_result") == "single"

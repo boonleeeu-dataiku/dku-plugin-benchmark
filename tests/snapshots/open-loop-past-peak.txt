@@ -6,7 +6,7 @@ What the node can do:
 - One request at a time took 6.0 ms (median) and 6.6 ms (mean).
 Your load:
 - One run at a sent rate of 1200 requests/s: 1050 requests/s served (p50 40 ms, p95 450 ms, p99 600 ms).
-- 1800 of 36000 requests failed (5.0%), more than 1%.
+- 1800 of 36000 requests failed: more than 1%.
 - A sent rate of 1200 requests/s is at or above the ramp's peak (1010 requests/s).
 - 1 warning: see Warnings.
 Ramp:

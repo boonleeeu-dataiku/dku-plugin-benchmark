@@ -3,12 +3,12 @@ What the node can do:
 - Peak: 5000 requests/s at concurrency 64 (p50 15.4 ms, p95 24.8 ms, p99 34.2 ms).
 - Recommended concurrency: 64, the lowest level that reached 90% of the peak: 5000 requests/s (p50 15.4 ms, p95 24.8 ms, p99 34.2 ms).
 - Throughput was still rising at the highest level tested (concurrency 64), so the limit may be higher.
-- At the peak the pod used 60% of its CPU: CPU to spare.
+- At the peak the pod used under 70% of its CPU, so it had CPU to spare.
 - One request at a time took 9.1 ms (median) and 10.0 ms (mean).
 Your load:
 - One run at concurrency 16: 1490 requests/s served (p50 10.6 ms, p95 15.2 ms, p99 19.8 ms).
 - No requests failed.
-- During the main run the pod used 40% of its CPU on average (40% at most): CPU to spare.
+- During the main run the pod used on average under 70% of its CPU, so it had CPU to spare.
 - Concurrency 16 is below the recommended concurrency (64).
 - 1 warning: see Warnings.
 Ramp:

@@ -200,17 +200,17 @@ FIGURES = {
              "generator_limited": ("best_load", "best_rps"), "found": ("peak_rps", "peak_c", "peak_latency")},
     "recommended": {"none": (), "found": ("rec_c", "rec_rps", "rec_latency")},
     "shape": {"none": (), "rising": ("max_c",), "flattened": ("max_c",),
-              "degraded": ("safe_c", "degraded_c", "degraded_share")},
-    "cpu_at_peak": dict((b, () if b == "unknown" else ("who", "cpu")) for b in _CPU),
+              "degraded": ("safe_c", "degraded_c")},
+    "cpu_at_peak": dict((b, () if b == "unknown" else ("who",)) for b in _CPU),
     "idle": {"none": (), "measured": ("idle_p50", "idle_mean")},
     "target": {"none_set": (), "met_all": ("target",), "best_level": ("target", "met_c", "missed_c", "target_c",
                                                                        "target_rps"),
                "met_none": ("target",), "not_measured": ("target",)},
     "main_result": {"single": ("load", "rps", "latency"), "steady": ("n", "load", "rps_low", "rps_high", "latency"),
-                    "variable": ("n", "load", "rps_low", "rps_high", "spread", "latency")},
-    "main_failures": {"none": (), "some": ("failed", "total", "failed_share"),
-                      "many": ("failed", "total", "failed_share")},
-    "main_cpu": dict((b, () if b == "unknown" else ("who", "cpu", "cpu_max")) for b in _CPU),
+                    "variable": ("n", "load", "rps_low", "rps_high", "latency")},
+    "main_failures": {"none": (), "some": ("failed", "total"),
+                      "many": ("failed", "total")},
+    "main_cpu": dict((b, () if b == "unknown" else ("who",)) for b in _CPU),
     "position": {"none": (), "below_rec": ("load", "rec_c"), "at_rec": ("load",), "past_rec": ("load", "rec_c"),
                  "past_safe": ("load", "safe_c"), "open_below": ("load", "peak_rps"),
                  "open_near": ("load", "peak_rps"), "open_past": ("load", "peak_rps"), "above_peak": ("peak_rps",)},
@@ -223,7 +223,7 @@ FIGURES = {
 WARNINGS = ("failed_peak", "generator_near_limit", "generator_limiting", "new_connections", "port_exhaustion",
             "retransmits", "certificate_errors", "queue_full", "ramp_readings_missing", "main_readings_few",
             "main_readings_none", "start_left_out", "pauses_left_out", "collector_errors")
-_WARNING_FIGURES = {"retransmits": ("retrans_share",)}
+_WARNING_FIGURES = {}
 for _w in WARNINGS:
     FIGURES[_w] = {"no": (), "yes": _WARNING_FIGURES.get(_w, ())}
 
@@ -371,7 +371,7 @@ def warnings_of(ev, cap):
         out["port_exhaustion"] = {}
     rt = ev["retrans"]
     if rt and rt.get("fraction") is not None and rt["fraction"] >= RETRANS_WARN_FRACTION:
-        out["retransmits"] = {"retrans_share": 100.0 * rt["fraction"]}
+        out["retransmits"] = {}
     if _errors_match(texts, CERT_ERRORS):
         out["certificate_errors"] = {}
     if _errors_match(texts, ("queue is full",)):
@@ -456,13 +456,12 @@ def assess(ev):
         shape = shape_band(ramp, cap)
         if shape == "degraded":
             deg = cap["degraded_at"]
-            put("shape", shape, safe_c=safe["concurrency"] if safe else None, degraded_c=deg["concurrency"],
-                degraded_share=100.0 * deg["rps"] / peak["rps"])
+            put("shape", shape, safe_c=safe["concurrency"] if safe else None, degraded_c=deg["concurrency"])
         else:
             put("shape", shape, max_c=_measured(ramp)[-1]["concurrency"])
         nc = ev["node_cpu_by_c"].get(peak["concurrency"])
         pct = nc["avg"] if nc and nc.get("settled", True) and cpu_judged else None
-        put("cpu_at_peak", cpu_band(pct), **({"who": who, "cpu": pct} if pct is not None else {}))
+        put("cpu_at_peak", cpu_band(pct), **({"who": who} if pct is not None else {}))
         idle = cap.get("idle")
         if idle:
             put("idle", "measured", idle_p50=idle.get("p50"), idle_mean=idle.get("latency_ms"))
@@ -504,16 +503,14 @@ def assess(ev):
         known = [r for r in rates if r is not None]
         figs = dict(n=len(runs), load=load, rps_low=min(known, default=None), rps_high=max(known, default=None),
                     latency=_latency(plan))
-        if mband == "variable":
-            figs["spread"] = 100.0 * spread(rates)
         put("main_result", mband, **figs)
     failed, total = sum(r.get("failed") or 0 for r in runs), sum(r.get("total") or 0 for r in runs)
     fband = failures_band(failed, total)
     put("main_failures", fband, **({} if fband == "none" else
-                                   {"failed": failed, "total": total, "failed_share": 100.0 * _share(failed, total)}))
+                                   {"failed": failed, "total": total}))
     nc = ev["node_cpu"]
     pct = nc["avg"] if nc and cpu_judged else None
-    put("main_cpu", cpu_band(pct), **({"who": who, "cpu": pct, "cpu_max": nc["peak"]} if pct is not None else {}))
+    put("main_cpu", cpu_band(pct), **({"who": who} if pct is not None else {}))
 
     if found:
         served_low = min((r for r in rates if r is not None), default=None)

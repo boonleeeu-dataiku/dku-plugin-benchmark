@@ -87,6 +87,7 @@ class MyRunnable(Runnable):
         import benchmark_report as br
         import benchmark_verdict as bv
         import benchmark_capture as bcap
+        import benchmark_wording as bw
         import pandas as pd
         import logging
         import platform
@@ -360,11 +361,11 @@ class MyRunnable(Runnable):
         if stalled_steps:
             cap = bv.capacity(ramp, target_ms, target_pct, ramp_stop)   # without the stalled steps
             logger.info("STALLED RAMP STEPS (throughput collapsed while node CPU was low, excluded from the capacity result): "
-                        + "; ".join("c=%d %.0f req/s at %.0f%% CPU" % (st['concurrency'], st['rps'], st['node_cpu_avg'])
+                        + "; ".join("c=%d %s req/s at %s CPU" % (st['concurrency'], bw.rps(st['rps']), bw.cpu_pct(st['node_cpu_avg']))
                                     for st in stalled_steps))
         if node_cpu_by_c:
             logger.info("NODE CPU PER RAMP STEP (measured): " + "; ".join(
-                "c=%d avg %.0f%% peak %.0f%%" % (c, v['avg'], v['peak']) for c, v in sorted(node_cpu_by_c.items())))
+                "c=%d avg %s peak %s" % (c, bw.cpu_pct(v['avg']), bw.cpu_pct(v['peak'])) for c, v in sorted(node_cpu_by_c.items())))
 
         if use_python:
             rates = sorted(r['rps'] for r in runs if r.get('rps'))
@@ -398,7 +399,7 @@ class MyRunnable(Runnable):
                         ab_det.get('total'), ab_main.get('failed'), ab_main.get('non_2xx'), ab_main.get('rps'),
                         ab_main.get('latency_ms'), ab_det.get('p50'), ab_det.get('p95'), ab_det.get('p99'))
             if ab_gen:
-                logger.info("Generator CPU (ab): %.0f%% of one core, generator_bound=%s",
+                logger.info("Generator CPU (ab): %.1f%% of one core, generator_bound=%s",
                             ab_gen['generator_cpu_pct'], ab_gen['generator_bound'])
 
         # Everything the report is decided from, with the main run's node CPU readings selected once
@@ -549,7 +550,7 @@ class MyRunnable(Runnable):
             + (" served=%s" % f(r['served_rps']) if r.get('mode') == 'open' and r.get('served_rps') is not None else "")]
         lines.append("Percentiles (ms): " + ", ".join("p%s=%s" % (p, f(v)) for p, v in r['percentiles_ms'].items()))
         if r.get('generator_cpu_pct') is not None:
-            lines.append("Generator CPU: %.0f%%, loop lag p99: %s, generator_bound=%s" % (
+            lines.append("Generator CPU: %.1f%%, loop lag p99: %s, generator_bound=%s" % (
                 r['generator_cpu_pct'], "n/a" if r.get('loop_lag_p99_ms') is None else "%.2fms" % r['loop_lag_p99_ms'], r.get('generator_bound')))
         if r['errors']:
             lines.append("Errors: " + ", ".join("%s x%d" % kv for kv in r['errors'].items()))
@@ -567,10 +568,11 @@ class MyRunnable(Runnable):
     def _generator_usage_text(r):
         """How busy the load generator was during the main run (shown in the test conditions)."""
         import os
+        import benchmark_wording as bw
         if not r or r.get('generator_cpu_pct') is None:
             return None
         unit = "of all %d cores" % (os.cpu_count() or 1) if r['generator'] == 'vegeta' else "of one core"
-        text = "CPU %.0f%% %s" % (r['generator_cpu_pct'], unit)
+        text = "CPU %s %s" % (bw.cpu_pct(r['generator_cpu_pct']), unit)
         if r.get('loop_lag_p99_ms') is not None:
             text += "; event-loop lag p99 %.1f ms" % r['loop_lag_p99_ms']
         return text + (" (saturated)" if r.get('generator_bound') else "")

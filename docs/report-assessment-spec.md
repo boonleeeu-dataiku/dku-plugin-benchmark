@@ -14,7 +14,8 @@ What follows from it:
 - **No sentences for combinations.** When two facts matter together, the report shows both slots side by side. Nothing is written for a particular combination of figures, and nothing is tested per combination.
 - **No conditions inside a sentence.** No optional clauses and no "same, plus …" variants. If a sentence would need a condition, it either becomes two bands or the clause is dropped.
 - **Facts only.** A sentence states what was measured. It may give advice only when that advice holds for every run in the band (for example "use longer ramp steps" when requests took longer than a step). There are no guesses at causes.
-- **Numbers and labels fill the sentence.** Placeholders are figures (requests/s, ms, %, concurrency) or fixed labels that only name things (`{who}`: "the node", "the pod"). A label never changes what a sentence claims.
+- **A band's sentence states the band's range, never the measured value.** "70% to under 90% of its CPU", not "88% of its CPU": the same words for every run in the band. A measure whose only job would be to show where in its band a run lies (a CPU %, a failure share, a spread, a ratio to the peak) is not a placeholder.
+- **Measured values appear only in the tables and as results, never rounded or adjusted toward a band.** Results fill the sentences: concurrency levels, requests/s, latencies and counts, each with the same formatter as the tables, so the summary and a table never show one value two ways. CPU is shown to one decimal in every table and log line (90.82% is 90.8%). Other placeholders are fixed labels that only name things (`{who}`: "the node", "the pod"); a label never changes what a sentence claims.
 
 Why: the 0.9.x reports grew to 61 statement codes and 251 message pieces, plus 28 rules to stop them contradicting each other. Each real run found a new combination to word, and the tests grew to match (about 6,800 lines, a simulator and Layer C) for a plugin of about 4,900 lines.
 
@@ -150,16 +151,18 @@ Figures are formatted by one formatter per unit. `{who}` is "the node", "the bus
 |---|---|
 | `rising` | Throughput was still rising at the highest level tested ({max_c}), so the limit may be higher. |
 | `flattened` | Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to {max_c}. |
-| `degraded` | **Safe ceiling: concurrency {safe_c}.** At {degraded_c}, throughput fell to {degraded_share}% of the peak. |
+| `degraded` | **Safe ceiling: concurrency {safe_c}.** At {degraded_c}, throughput fell below 80% of the peak. |
 
 **CPU scale** (`cpu_at_peak` and `main_cpu` use the same band words)
 
 | Band | `cpu_at_peak` | `main_cpu` |
 |---|---|---|
 | `unknown` | *(empty)* | *(empty)* |
-| `low` | At the peak {who} used {cpu}% of its CPU: CPU to spare. | During the run {who} used {cpu}% of its CPU on average ({cpu_max}% at most): CPU to spare. |
-| `busy` | At the peak {who} used {cpu}% of its CPU: busy, not full. | During the run {who} used {cpu}% of its CPU on average ({cpu_max}% at most): busy, not full. |
-| `full` | At the peak {who} used {cpu}% of its CPU: full. | During the run {who} used {cpu}% of its CPU on average ({cpu_max}% at most): full. |
+| `low` | At the peak {who} used under 70% of its CPU: CPU to spare. | During the run {who} used on average under 70% of its CPU: CPU to spare. |
+| `busy` | At the peak {who} used 70% to under 90% of its CPU: busy, not full. | During the run {who} used on average 70% to under 90% of its CPU: busy, not full. |
+| `full` | At the peak {who} used 90% or more of its CPU: full. | During the run {who} used on average 90% or more of its CPU: full. |
+
+The measured average and maximum are in the ramp table and the utilization table, to one decimal.
 
 **`idle`:** One request at a time took {idle_p50} (median) and {idle_mean} (mean).
 
@@ -179,15 +182,15 @@ Figures are formatted by one formatter per unit. `{who}` is "the node", "the bus
 |---|---|
 | `single` | **One run at {load}:** {rps} requests/s served ({latency}). |
 | `steady` | **{n} runs at {load}:** {rps_low} to {rps_high} requests/s served, within 10% of each other. Figures from the worst run: {latency}. |
-| `variable` | **{n} runs at {load}:** {rps_low} to {rps_high} requests/s served, {spread}% apart, so one run is not a reliable measure. Figures from the worst run: {latency}. |
+| `variable` | **{n} runs at {load}:** {rps_low} to {rps_high} requests/s served, more than 10% apart, so one run is not a reliable measure. Figures from the worst run: {latency}. |
 
 **`main_failures`**
 
 | Band | Sentence |
 |---|---|
 | `none` | No requests failed. |
-| `some` | {failed} of {total} requests failed ({failed_share}%). |
-| `many` | **{failed} of {total} requests failed ({failed_share}%),** more than 1%. |
+| `some` | {failed} of {total} requests failed: 1% or less. |
+| `many` | **{failed} of {total} requests failed: more than 1%.** |
 
 **`position`**
 
@@ -282,6 +285,7 @@ The drafts in section 6 were checked against every run their band holds. These c
 | `ramp` `stalled` | while {who} used under 30% of its CPU | while the measured CPU of {who} was under 30% | For a pod without a CPU limit, 30% is not "of its CPU" |
 | `ramp` `generator_limited` | the load generator ran out of CPU before {who} did | the load generator became saturated, so the ramp stopped | Nothing measured says the node would have run out next. "Saturated" is also the generator's loop lag, not only its CPU |
 | CPU scale `busy`, `full` | busy, not full; full | busy, but not full; all or nearly all of it | 90% is not full |
+| CPU scale `low` | {who} used under 70% of its CPU: CPU to spare | {who} used under 70% of its CPU, so it had CPU to spare | Reads as one clause after the range |
 | `shape` `rising` | (band rule) "throughput still grew at the highest level" | the highest level tested had the most throughput | The rule that makes the sentence true, including a failed last step above the clean peak |
 | `target` `best_level` | met up to concurrency {target_c}, {target_rps} requests/s | met at concurrency {met_c}, not at {missed_c}. The most throughput within it was {target_rps} requests/s, at concurrency {target_c}. | "Up to" is false when a lower level missed the target and a higher one met it |
 | `main_cpu` | During the run | During the main run | With repeats, the CPU figure covers all of them (see below) |
@@ -299,5 +303,6 @@ Also as built:
 - **Validity of an open-loop run without a ramp** follows the table above: more than 1% failed makes it `unusable` (0.9.x excluded open loop).
 - **A ramp step's CPU** is `unknown` when no reading's window lies inside the step, with SSH as well as Kubernetes.
 - **Warnings:** `generator_near_limit` uses the generator's CPU only (80% or more); `new_connections` holds for keep-alive off with any generator, and for Apache Bench reusing fewer than 90% of connections; `port_exhaustion` reads the error kinds ("cannot assign requested address"), not the 0.9.x projection from the request rate.
+- **No measured values in band sentences** (added after a real ramp run, where CPU at the peak was 90.82%: the summary printed 90%, rounded down so it would not read as the next band, and the ramp table 91%). The CPU, failure, spread, degraded and retransmit sentences state their band's range instead, and the tables give CPU to one decimal everywhere. The formatter that rounded CPU down (`pct_floor`) is gone, and the latencies in the summary and the tables use one formatter (`step_ms`). `tests/test_wording.py` checks that no template has a CPU, share, spread, fraction or ratio placeholder.
 - **Dropped with the section notes:** the request-count guide for a too-short run, the Kubernetes lag note and the "port exhaustion risk" projection. The black-box CPU estimate stays as a table in the ramp section, its method in the `cpu_source` `estimated` sentence.
 

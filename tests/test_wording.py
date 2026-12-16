@@ -20,8 +20,7 @@ EXAMPLES = {
     "target": {"percentile": 95, "ms": 50}, "peak_rps": 1150.4, "rec_rps": 1100.2, "best_rps": 720.0, "rps": 1095.3,
     "rps_low": 900.0, "rps_high": 1150.0, "target_rps": 1100.0, "peak_c": 16, "rec_c": 8, "safe_c": 16,
     "degraded_c": 32, "max_c": 64, "target_c": 8, "stop_c": 32, "n": 3, "failed": 120, "total": 36000, "pods": 3,
-    "met_c": [1, 2, 4, 8], "missed_c": [16, 32], "idle_p50": 4.5, "idle_mean": 5.0, "cpu": 88.4, "cpu_max": 93.0,
-    "degraded_share": 69.4, "spread": 21.7, "retrans_share": 0.8, "failed_share": 0.33, "cores": 2.0,
+    "met_c": [1, 2, 4, 8], "missed_c": [16, 32], "idle_p50": 4.5, "idle_mean": 5.0, "cores": 2.0,
     "peak_latency": {"p50": 13.0, "p95": 60.2, "p99": 90.1}, "rec_latency": {"p50": 6.8, "p95": 9.5, "p99": 14.2},
     "latency": {"p50": 6.9, "p95": 9.6, "p99": 14.0},
 }
@@ -29,11 +28,7 @@ EXAMPLES = {
 
 # Figures that differ by band, so each example reads as its band
 BY_BAND = {
-    ("cpu_at_peak", "low"): {"cpu": 45.0}, ("cpu_at_peak", "busy"): {"cpu": 78.0}, ("cpu_at_peak", "full"): {"cpu": 96.0},
-    ("main_cpu", "low"): {"cpu": 45.0, "cpu_max": 52.0}, ("main_cpu", "busy"): {"cpu": 78.0, "cpu_max": 84.0},
-    ("main_cpu", "full"): {"cpu": 96.0, "cpu_max": 100.0},
-    ("main_failures", "some"): {"failed": 36, "failed_share": 0.1},
-    ("main_failures", "many"): {"failed": 1800, "failed_share": 5.0},
+    ("main_failures", "some"): {"failed": 36}, ("main_failures", "many"): {"failed": 1800},
     ("main_result", "steady"): {"rps_low": 1080.0},
     ("position", "below_rec"): {"load": {"concurrency": 4}}, ("position", "at_rec"): {"load": {"concurrency": 8}},
     ("position", "past_rec"): {"load": {"concurrency": 12}},
@@ -64,6 +59,23 @@ def test_every_placeholder_is_a_figure_of_its_band_with_a_formatter(fact):
         names = placeholders(template)
         assert names <= set(bv.FIGURES[fact][band]), (fact, band, names - set(bv.FIGURES[fact][band]))
         assert names <= set(bw.FORMAT), (fact, band, names - set(bw.FORMAT))
+
+
+# Measures whose only job in a sentence would be to show where in its band a run lies: a sentence states the band's
+# range instead, and the measured value is in the tables
+BAND_MEASURES = ("cpu", "share", "spread", "fraction", "pct", "ratio")
+
+
+def test_no_template_gives_a_measure_that_only_places_the_run_in_its_band():
+    for fact, bands in bw.WORDING.items():
+        for band, template in bands.items():
+            bad = {n for n in placeholders(template) if any(m in n for m in BAND_MEASURES)}
+            assert not bad, (fact, band, bad)
+
+
+def test_no_formatter_rounds_toward_a_band():
+    assert not hasattr(bw, "pct_floor")
+    assert (bw.cpu_pct(90.82), bw.cpu_pct(69.96), bw.cpu_pct(89.94)) == ("90.8%", "70.0%", "89.9%")
 
 
 @pytest.mark.parametrize("name", fixture_runs.NAMES)

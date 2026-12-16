@@ -6,12 +6,12 @@ the formatter of its unit (FORMAT). **bold** is marked; there is no HTML here.
 
 docs/report-wording.md is generated from this file (tests/test_wording.py, UPDATE_CATALOGUE=1).
 """
-import math
-
 import benchmark_collectors as bc
 
 _NO_PEAK = "**The ramp found no peak:** "
-_CPU_WORDS = {"low": "CPU to spare.", "busy": "busy, but not full.", "full": "all or nearly all of it."}
+_CPU_WORDS = {"low": "under 70% of its CPU, so it had CPU to spare.",
+              "busy": "70% to under 90% of its CPU: busy, but not full.",
+              "full": "90% or more of its CPU: all or nearly all of it."}
 
 WORDING = {
     "validity": {
@@ -46,10 +46,10 @@ WORDING = {
                   "higher.",
         "flattened": "Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to "
                      "concurrency {max_c}.",
-        "degraded": "**Safe ceiling: concurrency {safe_c}.** At concurrency {degraded_c}, throughput fell to "
-                    "{degraded_share}% of the peak.",
+        "degraded": "**Safe ceiling: concurrency {safe_c}.** At concurrency {degraded_c}, throughput fell below 80% "
+                    "of the peak.",
     },
-    "cpu_at_peak": dict([("unknown", "")] + [(b, "At the peak {who} used {cpu}% of its CPU: " + w)
+    "cpu_at_peak": dict([("unknown", "")] + [(b, "At the peak {who} used " + w)
                                              for b, w in sorted(_CPU_WORDS.items())]),
     "idle": {
         "none": "",
@@ -67,16 +67,16 @@ WORDING = {
         "single": "**One run at {load}:** {rps} requests/s served ({latency}).",
         "steady": "**{n} runs at {load}:** {rps_low} to {rps_high} requests/s served, within 10% of each other. "
                   "Figures from the worst run: {latency}.",
-        "variable": "**{n} runs at {load}:** {rps_low} to {rps_high} requests/s served, {spread}% apart, so one run "
-                    "is not a reliable measure. Figures from the worst run: {latency}.",
+        "variable": "**{n} runs at {load}:** {rps_low} to {rps_high} requests/s served, more than "
+                    "10% apart, so one run is not a reliable measure. Figures from the worst run: {latency}.",
     },
     "main_failures": {
         "none": "No requests failed.",
-        "some": "{failed} of {total} requests failed ({failed_share}%).",
-        "many": "**{failed} of {total} requests failed ({failed_share}%),** more than 1%.",
+        "some": "{failed} of {total} requests failed: 1% or less.",
+        "many": "**{failed} of {total} requests failed: more than 1%.**",
     },
     "main_cpu": dict([("unknown", "")] + [
-        (b, "During the main run {who} used {cpu}% of its CPU on average ({cpu_max}% at most): " + w)
+        (b, "During the main run {who} used on average " + w)
         for b, w in sorted(_CPU_WORDS.items())]),
     "position": {
         "none": "",
@@ -129,8 +129,8 @@ _WARNINGS = (
     ("new_connections", "Most or all requests opened a new TCP connection, so their response times include "
                         "connection setup."),
     ("port_exhaustion", "Some requests failed because the load generator host ran out of local ports."),
-    ("retransmits", "The load generator host retransmitted {retrans_share}% of its TCP segments during the test, "
-                    "0.5% or more."),
+    ("retransmits", "During the test, 0.5% or more of the load generator host's TCP packets were "
+                    "retransmitted."),
     ("certificate_errors", "Some requests failed with SSL or certificate errors."),
     ("queue_full", "The API node rejected some requests with \"Request queue is full\"."),
     ("ramp_readings_missing", "Some ramp steps had no CPU reading whose window lay inside the step: their CPU is "
@@ -170,13 +170,17 @@ def levels(v):
     return " and ".join(v) if len(v) < 3 else ", ".join(v[:-1]) + " and " + v[-1]
 
 
-def pct_floor(v):
-    """A percentage against a band edge, rounded down so it never reads as the next band (69.6 -> 69)."""
-    return "n/a" if v is None else "%d" % math.floor(v)
+def cpu_pct(v):
+    """A measured CPU % in the tables and the log: one decimal, as measured (90.82 -> '90.8%')."""
+    return "n/a" if v is None else "%.1f%%" % v
 
 
-def pct_1(v):
-    return "n/a" if v is None else "%.1f" % v
+def step_ms(x, key):
+    """One latency of a step or run: whole milliseconds when Apache Bench gave whole milliseconds, else ms()."""
+    v = x.get(key)
+    vals = [x.get(k) for k in ("p50", "p95", "p99") if x.get(k) is not None]
+    whole_ms = bool(vals) and all(float(u).is_integer() for u in vals)
+    return "%.0f ms" % v if v is not None and whole_ms else ms(v)
 
 
 def failed_pct(v):
@@ -197,10 +201,7 @@ def cores(v):
 def latency(x):
     """{p50, p95, p99, latency_ms} -> 'p50 1.2 ms, p95 3.4 ms, p99 8.0 ms' (the mean when no percentile is known).
     Whole milliseconds (Apache Bench reports no finer) are not given false decimals."""
-    vals = [x.get(k) for k in ("p50", "p95", "p99") if x.get(k) is not None]
-    whole_ms = bool(vals) and all(float(v).is_integer() for v in vals)
-    parts = ["%s %s" % (k, "%.0f ms" % x[k] if whole_ms else ms(x[k])) for k in ("p50", "p95", "p99")
-             if x.get(k) is not None]
+    parts = ["%s %s" % (k, step_ms(x, k)) for k in ("p50", "p95", "p99") if x.get(k) is not None]
     return ", ".join(parts) if parts else "mean %s" % ms(x.get("latency_ms"))
 
 
@@ -227,8 +228,7 @@ FORMAT = {
     "met_c": levels, "missed_c": levels,
     "peak_latency": latency, "rec_latency": latency, "latency": latency,
     "idle_p50": ms, "idle_mean": ms,
-    "cpu": pct_floor, "cpu_max": pct_floor, "degraded_share": pct_floor,
-    "spread": pct_1, "retrans_share": pct_1, "failed_share": failed_pct, "cores": cores,
+    "cores": cores,
 }
 
 

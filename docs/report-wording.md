@@ -37,16 +37,16 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | `none` | *(empty)* |
 | `rising` | Throughput was still rising at the highest level tested (concurrency 64), so the limit may be higher. |
 | `flattened` | Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to concurrency 64. |
-| `degraded` | **Safe ceiling: concurrency 16.** At concurrency 32, throughput fell to 69% of the peak. |
+| `degraded` | **Safe ceiling: concurrency 16.** At concurrency 32, throughput fell below 80% of the peak. |
 
 ## `cpu_at_peak`
 
 | Band | Sentence |
 |---|---|
 | `unknown` | *(empty)* |
-| `low` | At the peak the node used 45% of its CPU: CPU to spare. |
-| `busy` | At the peak the node used 78% of its CPU: busy, but not full. |
-| `full` | At the peak the node used 96% of its CPU: all or nearly all of it. |
+| `low` | At the peak the node used under 70% of its CPU, so it had CPU to spare. |
+| `busy` | At the peak the node used 70% to under 90% of its CPU: busy, but not full. |
+| `full` | At the peak the node used 90% or more of its CPU: all or nearly all of it. |
 
 ## `idle`
 
@@ -71,24 +71,24 @@ Every sentence the report can print, one per band of each fact, filled with exam
 |---|---|
 | `single` | **One run at concurrency 32:** 1095 requests/s served (p50 6.9 ms, p95 9.6 ms, p99 14.0 ms). |
 | `steady` | **3 runs at concurrency 32:** 1080 to 1150 requests/s served, within 10% of each other. Figures from the worst run: p50 6.9 ms, p95 9.6 ms, p99 14.0 ms. |
-| `variable` | **3 runs at concurrency 32:** 900 to 1150 requests/s served, 21.7% apart, so one run is not a reliable measure. Figures from the worst run: p50 6.9 ms, p95 9.6 ms, p99 14.0 ms. |
+| `variable` | **3 runs at concurrency 32:** 900 to 1150 requests/s served, more than 10% apart, so one run is not a reliable measure. Figures from the worst run: p50 6.9 ms, p95 9.6 ms, p99 14.0 ms. |
 
 ## `main_failures`
 
 | Band | Sentence |
 |---|---|
 | `none` | No requests failed. |
-| `some` | 36 of 36000 requests failed (0.1%). |
-| `many` | **1800 of 36000 requests failed (5.0%),** more than 1%. |
+| `some` | 36 of 36000 requests failed: 1% or less. |
+| `many` | **1800 of 36000 requests failed: more than 1%.** |
 
 ## `main_cpu`
 
 | Band | Sentence |
 |---|---|
 | `unknown` | *(empty)* |
-| `low` | During the main run the node used 45% of its CPU on average (52% at most): CPU to spare. |
-| `busy` | During the main run the node used 78% of its CPU on average (84% at most): busy, but not full. |
-| `full` | During the main run the node used 96% of its CPU on average (100% at most): all or nearly all of it. |
+| `low` | During the main run the node used on average under 70% of its CPU, so it had CPU to spare. |
+| `busy` | During the main run the node used on average 70% to under 90% of its CPU: busy, but not full. |
+| `full` | During the main run the node used on average 90% or more of its CPU: all or nearly all of it. |
 
 ## `position`
 
@@ -182,7 +182,7 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | Band | Sentence |
 |---|---|
 | `no` | *(empty)* |
-| `yes` | The load generator host retransmitted 0.8% of its TCP segments during the test, 0.5% or more. |
+| `yes` | During the test, 0.5% or more of the load generator host's TCP packets were retransmitted. |
 
 ## `certificate_errors`
 

@@ -2,13 +2,13 @@ BENCHMARK REPORT SUMMARY
 What the node can do:
 - Peak: 461 requests/s at concurrency 8 (p50 15.6 ms, p95 34.2 ms, p99 55.9 ms).
 - Recommended concurrency: 8, the lowest level that reached 90% of the peak: 461 requests/s (p50 15.6 ms, p95 34.2 ms, p99 55.9 ms).
-- Safe ceiling: concurrency 8. At concurrency 16, throughput fell to 20% of the peak.
-- At the peak the node used 100% of its CPU: all or nearly all of it.
+- Safe ceiling: concurrency 8. At concurrency 16, throughput fell below 80% of the peak.
+- At the peak the node used 90% or more of its CPU: all or nearly all of it.
 - One request at a time took 5.3 ms (median) and 5.8 ms (mean).
 Your load:
 - One run at concurrency 32: 244 requests/s served (p50 93.1 ms, p95 327 ms, p99 396 ms).
 - No requests failed.
-- During the main run the node used 99% of its CPU on average (100% at most): all or nearly all of it.
+- During the main run the node used on average 90% or more of its CPU: all or nearly all of it.
 - Concurrency 32 is above the safe ceiling (8).
 - 1 warning: see Warnings.
 Ramp:
