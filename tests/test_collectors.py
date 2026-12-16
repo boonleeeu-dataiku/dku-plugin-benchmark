@@ -328,6 +328,18 @@ def test_k8s_keeps_one_sample_per_metrics_refresh():
     assert abs(col.samples[0]["mem_total_mb"] - 512.0) < 1e-9
 
 
+def test_k8s_skips_an_older_reading_returned_after_a_newer_one():
+    """A real ramp run: metrics-server returned the readings of 10:00:00 and 10:00:20 again after 10:00:40."""
+    col = bc.K8sCollector("ns", "app=x")
+    col._t0 = 0.0
+    col._limits = {"p1": (1.0, 512.0)}
+    for stamp in ("2026-11-13T10:00:00Z", "2026-11-13T10:00:20Z", "2026-11-13T10:00:40Z",
+                  "2026-11-13T10:00:00Z", "2026-11-13T10:00:20Z", "2026-11-13T10:01:00Z"):
+        col._custom = _FakeMetrics([_pod_metrics(stamp)])
+        col._poll()
+    assert [s["t"] - col.samples[0]["t"] for s in col.samples] == [0.0, 20.0, 40.0, 60.0]
+
+
 def test_k8s_without_a_timestamp_still_samples_every_poll():
     col = bc.K8sCollector("ns", "app=x")
     col._t0 = 0.0

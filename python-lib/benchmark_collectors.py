@@ -363,10 +363,13 @@ class K8sCollector(Collector):
             label_selector=self.selector).get("items", [])
         for item in items:
             name = item["metadata"]["name"]
-            # metrics-server refreshes about every 15 s; polling faster returns the same reading again, which would
-            # inflate the sample count and weight one reading several times. Keep one sample per refresh.
+            # metrics-server refreshes about every 15 s; polling faster returns the same reading again, and a replica
+            # can return an older reading after a newer one. Keep a reading only when it is newer than the last one
+            # kept for that pod, so each refresh is one sample.
             stamp = item.get("timestamp")
-            if stamp and self._last_stamp.get(name) == stamp:
+            at, last = _metrics_epoch(stamp), self._last_stamp.get(name)
+            if stamp and (stamp == last or (at is not None and _metrics_epoch(last) is not None
+                                            and at <= _metrics_epoch(last))):
                 continue
             self._last_stamp[name] = stamp
             cpu = sum(parse_cpu_quantity(c["usage"]["cpu"]) for c in item["containers"])
