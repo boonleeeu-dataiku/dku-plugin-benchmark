@@ -12,7 +12,7 @@ A DSS plugin with one macro, **Benchmarking**, that load-tests a Dataiku API nod
    - **Black-box**: no access to the API node. CPU is estimated from throughput.
    - **SSH** or **Kubernetes**: also measures the node's real CPU and memory.
 6. Leave **Run a concurrency ramp** ticked. Optionally set a **Latency target**, and in black-box mode the **CPU cores of the API node**.
-7. Run it. The report opens with a plain-language capacity summary: peak throughput, recommended concurrency, safe ceiling and warnings. The details follow in labelled blocks for the ramp and the main run.
+7. Run it. The report opens with a plain-language capacity summary: peak throughput, recommended concurrency, safe ceiling and notes. The details follow in labelled blocks for the ramp and the main run.
 
 **Ramp and main run.** The ramp runs first, in timed steps at concurrency 1, 2, 4, ..., and produces the capacity summary. The main run follows at the load you set (Requests and Concurrency, or Run length). With the ramp off, you get that one run only, which is not a capacity test.
 

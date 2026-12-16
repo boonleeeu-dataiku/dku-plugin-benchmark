@@ -29,10 +29,10 @@ DELAY_MEAN_RATIO = bc.DELAY_MEAN_RATIO       # ... above this many times p99
 STEADY_SPREAD = 0.10           # main_result steady: throughput spread at most this share of the highest run
 OPEN_NEAR_FRACTION = 0.9       # position open_below below this share of the peak, open_near from it
 ABOVE_PEAK_FACTOR = 1.1        # position above_peak: the main run served more than this times the peak
-GENERATOR_NEAR_PCT = 80        # warning generator_near_limit: the generator used this share of its CPU or more
-RETRANS_WARN_FRACTION = bc.RETRANS_WARN_FRACTION   # warning retransmits: 0.5% or more of TCP segments
+GENERATOR_NEAR_PCT = 80        # note generator_near_limit: the generator used this share of its CPU or more
+RETRANS_WARN_FRACTION = bc.RETRANS_WARN_FRACTION   # note retransmits: 0.5% or more of TCP segments
 MIN_RUN_READINGS = 2           # readings of one node needed to give the main run's CPU
-FEW_READINGS = 3               # warning main_readings_few: fewer readings than this inside the main run
+FEW_READINGS = 3               # note main_readings_few: fewer readings than this inside the main run
 
 SCHEMA = 4   # the assessment's format (logged as BENCHMARK VERDICT and kept in the capture). 4: bands (0.10.0)
 
@@ -191,7 +191,7 @@ def capacity(ramp, target_ms=None, target_pct=95, ramp_stop=None):
 # Facts: each a band and the figures its sentence prints
 # ---------------------------------------------------------------------------
 
-# Every fact's bands, in order, and the figures assess() gives for each (spec sections 3 and 6). The warnings are
+# Every fact's bands, in order, and the figures assess() gives for each (spec sections 3 and 6). The notes are
 # yes/no facts.
 _CPU = ("unknown", "low", "busy", "full")
 FIGURES = {
@@ -214,18 +214,18 @@ FIGURES = {
     "position": {"none": (), "below_rec": ("load", "rec_c"), "at_rec": ("load",), "past_rec": ("load", "rec_c"),
                  "past_safe": ("load", "safe_c"), "open_below": ("load", "peak_rps"),
                  "open_near": ("load", "peak_rps"), "open_past": ("load", "peak_rps"), "above_peak": ("peak_rps",)},
-    "warnings_count": {"none": (), "one": (), "several": ("n",)},
+    "notes_count": {"none": (), "one": (), "several": ("n",)},
     "cpu_source": {"measured": (), "estimated": (), "not_measured": ()},
     "ramp_stop": dict([("none", ())] + [(k, ("stop_c",)) for k in sorted(bc.RAMP_STOP_TEXT)]),
     "cpu_scale": {"none": (), "node_cores": (), "pod_limit": ("cores",), "per_pod": ("cores", "pods"), "differs": (),
                   "no_limit": ()},
 }
-WARNINGS = ("failed_peak", "generator_near_limit", "generator_limiting", "new_connections", "port_exhaustion",
+NOTES = ("failed_peak", "generator_near_limit", "generator_limiting", "new_connections", "port_exhaustion",
             "retransmits", "certificate_errors", "queue_full", "ramp_readings_missing", "main_readings_few",
             "main_readings_none", "start_left_out", "pauses_left_out", "collector_errors")
-_WARNING_FIGURES = {}
-for _w in WARNINGS:
-    FIGURES[_w] = {"no": (), "yes": _WARNING_FIGURES.get(_w, ())}
+_NOTE_FIGURES = {}
+for _w in NOTES:
+    FIGURES[_w] = {"no": (), "yes": _NOTE_FIGURES.get(_w, ())}
 
 
 def cpu_band(pct):
@@ -353,8 +353,8 @@ def _error_texts(ev):
     return out
 
 
-def warnings_of(ev, cap):
-    """The true warnings, in the order of WARNINGS, each with its figures."""
+def notes_of(ev, cap):
+    """The true notes, in the order of NOTES, each with its figures."""
     ramp, out = ev["ramp"], {}
     kube = ev["collector"] == "kubernetes"
     if cap and cap.get("failed_peak"):
@@ -395,7 +395,7 @@ def warnings_of(ev, cap):
         out["pauses_left_out"] = {}
     if ev["collector_errors"]:
         out["collector_errors"] = {}
-    return [(w, out[w]) for w in WARNINGS if w in out]
+    return [(w, out[w]) for w in NOTES if w in out]
 
 
 def cpu_scale_band(ev):
@@ -419,7 +419,7 @@ def cpu_scale_band(ev):
 
 
 def assess(ev):
-    """evidence() -> the assessment: dict(schema, facts={fact: {band, figures}}, warnings=[name], numbers).
+    """evidence() -> the assessment: dict(schema, facts={fact: {band, figures}}, notes=[name], numbers).
     Marks the ramp steps whose requests lost time ('delayed'), as the ramp table shows them."""
     ramp, cap, runs = ev["ramp"], ev["cap"], ev["main_runs"]
     facts = {}
@@ -524,12 +524,12 @@ def assess(ev):
     else:
         put("position", "none")
 
-    warnings = warnings_of(ev, cap if found else None)
-    n = len(warnings)
-    put("warnings_count", "none" if not n else "one" if n == 1 else "several", **({"n": n} if n > 1 else {}))
-    for w in WARNINGS:
+    notes = notes_of(ev, cap if found else None)
+    n = len(notes)
+    put("notes_count", "none" if not n else "one" if n == 1 else "several", **({"n": n} if n > 1 else {}))
+    for w in NOTES:
         put(w, "no")
-    for w, figs in warnings:
+    for w, figs in notes:
         put(w, "yes", **figs)
 
     # Black-box with the cores entered: the utilization law's estimate, shown as data in the ramp section
@@ -550,4 +550,4 @@ def assess(ev):
     numbers = {"peak": peak, "recommended": rec, "safe_ceiling": safe,
                "degraded_at": cap.get("degraded_at") if found else None, "planning_run": plan,
                "node_cpu": ev["node_cpu"], "cpu_estimate": estimate, "delayed_steps": [s["concurrency"] for s in ramp if s.get("delayed")]}
-    return {"schema": SCHEMA, "facts": facts, "warnings": [w for w, _ in warnings], "numbers": numbers}
+    return {"schema": SCHEMA, "facts": facts, "notes": [w for w, _ in notes], "numbers": numbers}

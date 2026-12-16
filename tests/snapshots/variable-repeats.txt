@@ -5,10 +5,10 @@ Your load:
 - 3 runs at concurrency 32: 900 to 1150 requests/s served, more than 10% apart, so one run is not a reliable measure. Figures from the worst run: p50 33 ms, p95 60 ms, p99 81 ms.
 - No requests failed.
 - During the main run the node used on average 90% or more of its CPU: all or nearly all of it.
-- 2 warnings: see Warnings.
+- 2 notes: see Notes.
 Utilization:
 - CPU is the whole host's use of all its cores: 100% means every core was busy.
-Warnings:
+Notes:
 - CPU readings that cover time before the main run were left out of its figures.
 - CPU readings from the pauses between the repeated runs were left out of the main run's figures.
 
@@ -27,6 +27,7 @@ main_readings_few: no
 main_readings_none: no
 main_result: variable
 new_connections: no
+notes_count: several
 pauses_left_out: yes
 port_exhaustion: no
 position: none
@@ -40,4 +41,3 @@ shape: none
 start_left_out: yes
 target: none_set
 validity: usable
-warnings_count: several

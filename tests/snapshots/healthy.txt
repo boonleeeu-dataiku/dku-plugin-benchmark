@@ -11,13 +11,13 @@ Your load:
 - No requests failed.
 - During the main run the node used on average 70% to under 90% of its CPU: busy, but not full.
 - Concurrency 8 is the recommended concurrency.
-- 1 warning: see Warnings.
+- 1 note: see Notes.
 Ramp:
 - API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server).
 - The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
 Utilization:
 - CPU is the whole host's use of all its cores: 100% means every core was busy.
-Warnings:
+Notes:
 - CPU readings that cover time before the main run were left out of its figures.
 
 certificate_errors: no
@@ -35,6 +35,7 @@ main_readings_few: no
 main_readings_none: no
 main_result: single
 new_connections: no
+notes_count: one
 pauses_left_out: no
 port_exhaustion: no
 position: at_rec
@@ -48,4 +49,3 @@ shape: flattened
 start_left_out: yes
 target: best_level
 validity: usable
-warnings_count: one

@@ -143,13 +143,13 @@ def test_position(open_loop, rate, c, served, safe, expected):
 
 
 @pytest.mark.parametrize("gen_cpu,expected", [(79.9, False), (80, True)])
-def test_warning_generator_near_limit(gen_cpu, expected):
+def test_note_generator_near_limit(gen_cpu, expected):
     a = bv.assess(ev(GOOD[:2] + [step(4, 300, gen_cpu_pct=gen_cpu)]))
     assert (band(a, "generator_near_limit") == "yes") == expected
 
 
 @pytest.mark.parametrize("fraction,expected", [(0.0049, False), (0.005, True)])
-def test_warning_retransmits(fraction, expected):
+def test_note_retransmits(fraction, expected):
     a = bv.assess(ev(retrans={"sent": 10000, "retrans": 1, "fraction": fraction}))
     assert (band(a, "retransmits") == "yes") == expected
 
@@ -160,27 +160,27 @@ def _readings(times, node="node-1"):
 
 @pytest.mark.parametrize("times,few,none", [
     ([], False, True), ([12], True, False), ([12, 14], True, False), ([12, 14, 16], False, False)])
-def test_warnings_main_readings(times, few, none):
+def test_notes_main_readings(times, few, none):
     a = bv.assess(ev(collector="ssh", samples=_readings(times), has_collectors=True, ab_start=10.0, ab_end=20.0))
     assert (band(a, "main_readings_few"), band(a, "main_readings_none")) == ("yes" if few else "no",
                                                                              "yes" if none else "no")
 
 
-@pytest.mark.parametrize("errors,warning", [
+@pytest.mark.parametrize("errors,note", [
     ({"OSError: Cannot assign requested address": 3}, "port_exhaustion"),
     ({"ClientConnectorCertificateError": 3}, "certificate_errors"),
     ({"SSLError": 1}, "certificate_errors"),
 ])
-def test_warnings_from_error_kinds(errors, warning):
+def test_notes_from_error_kinds(errors, note):
     e = ev(runs=[run(100, 3)])
     e["main"]["errors"] = errors
-    assert band(bv.assess(e), warning) == "yes"
-    assert band(bv.assess(ev()), warning) == "no"
+    assert band(bv.assess(e), note) == "yes"
+    assert band(bv.assess(ev()), note) == "no"
 
 
 @pytest.mark.parametrize("keep_alive,ab_keep_alive,expected", [
     (False, None, True), (True, None, False), (True, (899, 1000), True), (True, (900, 1000), False)])
-def test_warning_new_connections(keep_alive, ab_keep_alive, expected):
+def test_note_new_connections(keep_alive, ab_keep_alive, expected):
     e = ev(keep_alive=keep_alive)
     e["ab_keep_alive"] = ab_keep_alive
     assert (band(bv.assess(e), "new_connections") == "yes") == expected

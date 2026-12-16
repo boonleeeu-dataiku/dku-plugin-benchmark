@@ -16,6 +16,7 @@ main_readings_few: no
 main_readings_none: no
 main_result: single
 new_connections: no
+notes_count: none
 pauses_left_out: no
 port_exhaustion: no
 position: none
@@ -29,4 +30,3 @@ shape: none
 start_left_out: no
 target: none_set
 validity: unusable
-warnings_count: none

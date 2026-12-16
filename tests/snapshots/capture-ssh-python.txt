@@ -10,13 +10,13 @@ Your load:
 - No requests failed.
 - During the main run the node used on average 90% or more of its CPU: all or nearly all of it.
 - Concurrency 32 is above the safe ceiling (8).
-- 1 warning: see Warnings.
+- 1 note: see Notes.
 Ramp:
 - API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server).
 - The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
 Utilization:
 - CPU is the whole host's use of all its cores: 100% means every core was busy.
-Warnings:
+Notes:
 - CPU readings that cover time before the main run were left out of its figures.
 
 certificate_errors: no
@@ -34,6 +34,7 @@ main_readings_few: no
 main_readings_none: no
 main_result: single
 new_connections: no
+notes_count: one
 pauses_left_out: no
 port_exhaustion: no
 position: past_safe
@@ -47,4 +48,3 @@ shape: degraded
 start_left_out: yes
 target: none_set
 validity: usable
-warnings_count: one

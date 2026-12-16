@@ -17,8 +17,8 @@ commit. "Changed" rows give the run that made the old text false.
 
 ## How the report is gated (`r` 38–68)
 
-Unusable: banner, error kinds, warnings and test conditions only (no ramp section, main data, utilization or legend).
-Inconclusive: banner, data and warnings, no summary parts. Without a peak the node part shows the ramp slot only (and
+Unusable: banner, error kinds, notes and test conditions only (no ramp section, main data, utilization or legend).
+Inconclusive: banner, data and notes, no summary parts. Without a peak the node part shows the ramp slot only (and
 the latency target when the ramp is off). Ramp-section sentences print after the ramp data; the utilization sentence
 after the utilization data. Any pointer a text makes to another part of the report must hold under this gating.
 
@@ -50,7 +50,7 @@ after the utilization data. Any pointer a text makes to another part of the repo
 | position `open_near` | {load} is at least 90% of the ramp's peak ({peak_rps} requests/s), but below it. | `v` 313 | 0.9 × peak ≤ rate < peak. | **changed**: "within 10% of the ramp's peak" also describes a rate 5% above the peak, which is `open_past` |
 | position `open_past` | **{load} is at or above the ramp's peak ({peak_rps} requests/s).** | `v` 313 | rate ≥ peak. | unchanged |
 | position `above_peak` | **The main run served more than 1.1 times the ramp's peak ({peak_rps} requests/s),** so that peak understates what the endpoint can serve. | `v` 313 | The slowest repeat served more than 1.1 × peak, so every run did. | **changed**: the band's range is "more than 1.1 times"; "more than the peak" gave a measured comparison, not the band |
-| warnings_count | 1 warning: see Warnings. / {n} warnings: see Warnings. | `v` 529 | The Warnings section is shown whenever a warning is true (`r` render_html). | unchanged |
+| notes_count | 1 note: see Notes. / {n} notes: see Notes. | `v` 529 | The Notes section is shown whenever a note is true (`r` render_html). | **changed**: was "1 warning: see Warnings." (see the rename below) |
 | cpu_source `measured` | API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server). | `v` 542 | Any run with a collector, including one whose readings miss the main run. | **changed**: "was measured" is false for a collector that gave no reading in the run (a short run: `main_readings_none`) |
 | cpu_source `estimated` | API node CPU was not measured (Black-box test mode): the CPU estimate in this section is the highest ramp throughput x the mean time of one request at concurrency 1 / the cores entered, so it counts waiting as CPU and may read high. | `v` 534–542; `c` 746 | `infer_utilization`: 100 × max rps × mean latency at c 1 / cores. The estimate table is part of the ramp data, which prints before the section's sentences. | **changed**: "the estimate below" is false (the table prints above the sentence); "throughput" did not say which |
 | cpu_source `not_measured` | API node CPU was not measured (Black-box test mode), so the report gives no API node CPU figures. | `v` 542 | No collector and no estimate (no cores, no step at c 1, or not usable). | unchanged |
@@ -69,9 +69,18 @@ after the utilization data. Any pointer a text makes to another part of the repo
 | `generator_bound` | in that step the load generator used more than 80% of its CPU, or its event loop lagged more than 20 ms (p99), so higher concurrency was not tried | `c` 639; `g` 47 | `gen_bound` is exactly that range. | **changed**: "would only measure the generator" claims what was not measured |
 | `knee_unconfirmed` | a throughput knee was confirmed while the ramp ran, but it rests on steps that stalled (throughput below 80% of an earlier step while the measured API node CPU was under 30%) | `n` 359 | Set only when the ramp stopped `knee_confirmed` with the live flags, steps stalled with the final readings, and without them no knee is confirmed. The stall edge is `c` 432. | **changed**: "the steps after the throughput drop stalled (the node was not busy), so no knee was confirmed" misplaced the stalled steps and named the stop's cause wrongly; "repeat the ramp" is advice that does not hold for every run |
 
-## Warnings (`w` `_WARNINGS`, decided in `v` 356–399)
+## Notes (`w` `_NOTES`, decided in `v` 356–399)
 
-| Warning | Text as built | Decided at | Why it holds | Status |
+Called warnings until this audit. The section title is fixed text, so it must be true for every line it can hold:
+none of these 14 lines says something is wrong (each reports what happened or what the checks did) and several are
+routine (`start_left_out`, `pauses_left_out`, `new_connections`), so the section is "Notes", its count "1 note: see
+Notes." / "{n} notes: see Notes.", and the identifiers `NOTES`, `notes_count`, the `notes` slot and the assessment's
+`notes` list. The logger's own WARNING level and the collector-error log messages keep their level. The two hedged
+lines, `generator_near_limit` and `generator_limiting` ("may understate the endpoint"), state a possibility that is
+true for every run in the band (the generator was at or near its limit, so throughput may have been its limit, not
+the endpoint's); they name no cause.
+
+| Note | Text as built | Decided at | Why it holds | Status |
 |---|---|---|---|---|
 | `failed_peak` | The ramp step with the most throughput had failed requests, so the peak is the best step without them. | `v` 361; `c` 449 | The best usable step failed and served more than the clean peak. | unchanged |
 | `generator_near_limit` | The load generator used 80% or more of its CPU in at least one ramp step, so the steps where it did may understate the endpoint. | `v` 363 | Any step with generator CPU ≥ 80%. | **changed**: "in some ramp steps … those steps" is false for one step |
@@ -91,7 +100,7 @@ after the utilization data. Any pointer a text makes to another part of the repo
 
 | Location | Text as built | Condition | Why it holds | Status |
 |---|---|---|---|---|
-| `r` 33 TITLES, `r` 125 "Capacity summary" | What the node can do / Your load / Ramp / Utilization / Warnings; Capacity summary | always | Headings only. | unchanged |
+| `r` 33 TITLES, `r` 125 "Capacity summary" | What the node can do / Your load / Ramp / Utilization / Notes; Capacity summary | always | Headings only; "Notes" is true for every line the section can hold. | **changed**: "Warnings" (none of the lines says something is wrong) |
 | `r` 181 ROW_LABELS `peak`, `recommended`, `degraded`, `failed requests`, `stalled (CPU under 30%)`, `delayed requests`, `requests longer than the step, not used` | as listed | `c` 449 labels; `r` 229 | Each is the tag's own condition. Without a peak (`ramp` not `found`), `_row_tags` now drops peak, recommended and degraded. | **changed**: the table and chart called a step "peak" (and "recommended", "degraded") when the ramp was `generator_limited`, while the summary said "The ramp found no peak" |
 | `r` 181 `highest_usable` | most throughput (no peak) | no peak | The step that would be the peak. | **changed**: "highest usable step" reads as the highest concurrency |
 | `r` ramp_chart_html | "peak … req/s" label and the "degraded" shading | `peak_found` | As above. | **changed** (no label or shading without a peak) |
@@ -113,7 +122,7 @@ after the utilization data. Any pointer a text makes to another part of the repo
 | `n` other Test conditions | Date, plugin version, target, test mode, generator, host, SSL, payload, timeout, repeats, main run, latency target, cores entered, pod resources | | Settings as configured or detected. | unchanged |
 | `n` 595 main-run tables (Python, vegeta) | result table and latency percentiles, with `bw.rps`, `bw.ms`, `bw.step_ms` | | Printed `%.2f` (274.73 req/s, 85.68 ms) where the summary and repeat table print 275 and 85.7 ms (third real run, finding 4). | **changed** |
 | `n` log: STALLED RAMP STEPS | (throughput below 80% of an earlier step while the measured API node CPU was under 30%; not used for the peak) | stalled steps | `c` 432. | **changed**: "collapsed while node CPU was low" |
-| `n` log: COLLECTOR ERRORS | COLLECTOR ERRORS: … | collector errors | New, so the warning's pointer holds. | added |
+| `n` log: COLLECTOR ERRORS | COLLECTOR ERRORS: … | collector errors | New, so the note's pointer holds. | added |
 | `n` log: BENCHMARK SUMMARY, NODE CPU PER RAMP STEP, WORST OF N RUNS, MAIN RUN i of N, Ramp stopped …, Generator CPU (ab), BENCHMARK REPORT SUMMARY / VERDICT / CAPTURE | data lines | | Raw figures (two decimals for the generator's own numbers, CPU to one decimal); no band words. | unchanged |
 | `n` errors before a run (ab with Kubernetes, missing SSH host, ab not installed, open loop without a rate, Kubernetes durations, failed collector) | as raised | settings | Each is raised by its own check; no report is made. | unchanged |
 
@@ -123,7 +132,7 @@ after the utilization data. Any pointer a text makes to another part of the repo
   Bench they come from its percentile table, which it prints for every completed run. If it ever did not,
   "{idle_p50} (median)" would print "n/a (median)": not false, but empty.
 - **`port_exhaustion` "which can mean".** It names a possible meaning of the error, not a cause of these failures. If
-  that counts as a guess, the clause should go and the warning would only quote the error.
+  that counts as a guess, the clause should go and the note would only quote the error.
 - **The form's help text** for "Ramp: maximum concurrency" ("normally stops well before this") is a guess, but the
   form is not report wording; left for a separate change.
 

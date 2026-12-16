@@ -78,9 +78,9 @@ evidence()               kept as is: what was measured
 | `cpu_scale` | `pod_limit`, `node_cores`, `per_pod`, `differs` | What 100% means in the CPU figures (today's `CPU_SCALE`). |
 | `cpu_source` | `measured`, `estimated` | SSH or Kubernetes readings, or the black-box estimate from throughput. |
 
-**Warnings** are yes/no facts, each with one sentence. They all go in the Warnings section; the summary only counts them.
+**Notes** are yes/no facts, each with one sentence. They all go in the Notes section; the summary only counts them. (Called warnings before the 0.10.0 audit: none of them says something is wrong, and several are routine, so the section title "Warnings" was not true for every line it holds.)
 
-| Warning | True when |
+| Note | True when |
 |---|---|
 | `failed_peak` | The peak step had failed requests. |
 | `generator_near_limit` | The load generator used 80% or more of its CPU in some ramp step. |
@@ -103,11 +103,11 @@ evidence()               kept as is: what was measured
 |---|---|
 | Summary: banner | `validity` |
 | Summary: **What the node can do** | `ramp`, then, when ramp is `found`: recommended (one fixed sentence), `shape`, `cpu_at_peak`, `idle`, `target` |
-| Summary: **Your load** | `main_result`, `main_failures`, `main_cpu`, `position`, then the warnings count |
+| Summary: **Your load** | `main_result`, `main_failures`, `main_cpu`, `position`, then the notes count (`notes_count`) |
 | Ramp section | data tables and charts; `cpu_source`; the ramp's stop reason (a fixed label from `RAMP_STOP_TEXT`) |
 | Main run section | data tables, charts, the repeat table and the error kinds |
 | Utilization section | data tables and charts; `cpu_scale` |
-| Warnings | one line per true warning, in the order of the table above |
+| Notes | one line per true note, in the order of the table above |
 | How to read this report, conditions | fixed text and settings, as today |
 
 There is no bottom line. The sections hold data and their one fixed slot each; they do not repeat the summary.
@@ -116,8 +116,8 @@ There is no bottom line. The sections hold data and their one fixed slot each; t
 
 | When | Shown |
 |---|---|
-| `validity` is `unusable` | The banner, the main run section's error kinds, the warnings, the conditions. |
-| `validity` is `inconclusive` | The banner, every data section and the warnings. No summary parts below the banner. |
+| `validity` is `unusable` | The banner, the main run section's error kinds, the notes, the conditions. |
+| `validity` is `inconclusive` | The banner, every data section and the notes. No summary parts below the banner. |
 | `ramp` is not `found` | "What the node can do" shows the `ramp` slot only. `position` is empty. |
 
 ## 6. Wording (draft)
@@ -205,9 +205,9 @@ The measured average and maximum are in the ramp table and the utilization table
 | `open_past` | **{load} is at or above the ramp's peak ({peak_rps} requests/s).** |
 | `above_peak` | **The run served more than 1.1 times the ramp's peak ({peak_rps} requests/s),** so the ramp's figures understate the endpoint. |
 
-**Warnings count:** {n} warnings: see Warnings. *(empty when 0)*
+**Notes count:** {n} notes: see Notes. *(empty when 0; "1 note: see Notes." for one)*
 
-**`cpu_scale`**, **`cpu_source`**, the stop reason and each warning start from today's message text, cut to one sentence that holds for every run where the fact is true.
+**`cpu_scale`**, **`cpu_source`**, the stop reason and each note start from today's message text, cut to one sentence that holds for every run where the fact is true.
 
 **Catalogue.** `docs/report-wording.md` is generated from `WORDING`, with example figures: every fact, every band. Reviewing that one file is reviewing every sentence the report can print.
 
@@ -222,7 +222,7 @@ The measured average and maximum are in the ramp table and the utilization table
 | "Two groups" at concurrency 1 (F27) | The idle line gives the median and the mean every time. |
 | "CPU is the limit", "the node was not the limit", "more throughput needs more CPU" | Not true for every run in the band (for example a single-threaded server, or threads that spin). The CPU band word stays. |
 | Possible-causes lists | Guesses at causes. |
-| Caveats in the summary (at most 2, in priority) | Warnings are listed in one place; the summary counts them. |
+| Caveats in the summary (at most 2, in priority) | Notes are listed in one place; the summary counts them. |
 | Short forms of summary lines in the sections | Each fact is stated once. |
 | `READINGS_IN_WINDOW` | Moves to "How to read this report" as fixed text. |
 
@@ -268,7 +268,7 @@ All on one branch, replacing the old code (no side-by-side build and no replay o
 | D8 | No bottom line. | Accepted 2026-12-16 |
 | D9 | Delete the simulator and Layer C. | Accepted 2026-12-16 |
 | D10 | Drop the lines in section 7. | Accepted 2026-12-16 |
-| D11 | Warnings only in the Warnings section; the summary counts them. | In this rewrite |
+| D11 | Notes only in the Notes section (called Warnings until the 0.10.0 audit); the summary counts them. | In this rewrite |
 | D12 | No replay diff: review the catalogue and about 8 snapshots instead. | In this rewrite |
 
 D2, D5 and D6 of the earlier version are replaced by D10, D11 and D12.
@@ -295,15 +295,16 @@ The drafts in section 6 were checked against every run their band holds. These c
 
 Also as built:
 
-- **Bands added for an empty slot:** `recommended`, `shape`, `idle` and `position` have a `none` band (no peak), `ramp_stop` has `none` (no ramp), and `warnings_count` has `none`, `one` and `several` (for "1 warning").
+- **Bands added for an empty slot:** `recommended`, `shape`, `idle` and `position` have a `none` band (no peak), `ramp_stop` has `none` (no ramp), and `notes_count` has `none`, `one` and `several` (for "1 note").
 - **The stop reason** is the fact `ramp_stop`, one band per `RAMP_STOP_TEXT` entry, so it is in the catalogue too.
 - **Main-run failures** are counted over all the repeats, so "No requests failed" holds for every run. The other main-run figures are the planning run's.
 - **The main run's CPU** covers all the repeats with the pauses left out: a Kubernetes reading averages about 15 s, so the readings cannot be split per repeat.
 - **The latency target without a ramp** is shown under "What the node can do" with the ramp slot, as its band definition implies; it is met only when every repeat met it.
 - **Validity of an open-loop run without a ramp** follows the table above: more than 1% failed makes it `unusable` (0.9.x excluded open loop).
 - **A ramp step's CPU** is `unknown` when no reading's window lies inside the step, with SSH as well as Kubernetes.
-- **Warnings:** `generator_near_limit` uses the generator's CPU only (80% or more); `new_connections` holds for keep-alive off with any generator, and for Apache Bench reusing fewer than 90% of connections; `port_exhaustion` reads the error kinds ("cannot assign requested address"), not the 0.9.x projection from the request rate.
+- **Notes:** `generator_near_limit` uses the generator's CPU only (80% or more); `new_connections` holds for keep-alive off with any generator, and for Apache Bench reusing fewer than 90% of connections; `port_exhaustion` reads the error kinds ("cannot assign requested address"), not the 0.9.x projection from the request rate.
 - **No measured values in band sentences** (added after a real ramp run, where CPU at the peak was 90.82%: the summary printed 90%, rounded down so it would not read as the next band, and the ramp table 91%). The CPU, failure, spread, degraded and retransmit sentences state their band's range instead, and the tables give CPU to one decimal everywhere. The formatter that rounded CPU down (`pct_floor`) is gone, and the latencies in the summary and the tables use one formatter (`step_ms`). `tests/test_wording.py` checks that no template has a CPU, share, spread, fraction or ratio placeholder.
-- **Wording audit** (after the third real run, where the `knee_confirmed` stop text "flat or lower" was false: the step after the knee served 6.3% more). Every text the report and the log can print was checked against every run that reaches it; the table is in [dev/wording-audit-0.10.0.md](../dev/wording-audit-0.10.0.md). Changed: all five `RAMP_STOP_TEXT` entries; `validity` `unusable` (one of several repeats), `ramp` `slow` and `generator_limited`, `shape` `rising` (a slow last step), `position` `open_near` and `above_peak` (the band's range), `cpu_source` `measured` and `estimated` (the table prints above it), the `cpu_scale` pod bands (a container without a limit counts its request); the warnings `generator_near_limit`, `generator_limiting`, `new_connections` (Apache Bench reusing 85%), `port_exhaustion`, `certificate_errors`, `queue_full`, `ramp_readings_missing` and `main_readings_few` (several nodes), `collector_errors` (now logged); and fixed text: no row or chart label "peak", "recommended" or "degraded" without a peak, the legend's Requests/s, percentiles, Peak, Lagging and ramp items, two table headings, Test conditions' connections and generator usage, and the CPU-per-request table with one SSH host only. The main-run tables use the shared formatters, and `cap` is recomputed from the final stalled flags after every ramp (it could disagree with the `ramp` band).
+- **Wording audit** (after the third real run, where the `knee_confirmed` stop text "flat or lower" was false: the step after the knee served 6.3% more). Every text the report and the log can print was checked against every run that reaches it; the table is in [dev/wording-audit-0.10.0.md](../dev/wording-audit-0.10.0.md). Changed: all five `RAMP_STOP_TEXT` entries; `validity` `unusable` (one of several repeats), `ramp` `slow` and `generator_limited`, `shape` `rising` (a slow last step), `position` `open_near` and `above_peak` (the band's range), `cpu_source` `measured` and `estimated` (the table prints above it), the `cpu_scale` pod bands (a container without a limit counts its request); the notes `generator_near_limit`, `generator_limiting`, `new_connections` (Apache Bench reusing 85%), `port_exhaustion`, `certificate_errors`, `queue_full`, `ramp_readings_missing` and `main_readings_few` (several nodes), `collector_errors` (now logged); and fixed text: no row or chart label "peak", "recommended" or "degraded" without a peak, the legend's Requests/s, percentiles, Peak, Lagging and ramp items, two table headings, Test conditions' connections and generator usage, and the CPU-per-request table with one SSH host only. The main-run tables use the shared formatters, and `cap` is recomputed from the final stalled flags after every ramp (it could disagree with the `ramp` band).
+- **Warnings renamed Notes.** The section, its count ("1 note: see Notes.", "{n} notes: see Notes.") and the identifiers (`NOTES`, `notes_count`, the `notes` slot and title, the assessment's `notes` list). None of the 14 lines says something is wrong; each reports what happened or what the checks did, and several are routine (`start_left_out`, `pauses_left_out`, `new_connections`), so "Warnings" was not true for every line the section holds. The hedged lines (`generator_near_limit`, `generator_limiting`: "may understate the endpoint") state a possibility that holds for every run in the band, not a cause. The logger's own WARNING level is unchanged.
 - **Dropped with the section notes:** the request-count guide for a too-short run, the Kubernetes lag note and the "port exhaustion risk" projection. The black-box CPU estimate stays as a table in the ramp section, its method in the `cpu_source` `estimated` sentence.
 

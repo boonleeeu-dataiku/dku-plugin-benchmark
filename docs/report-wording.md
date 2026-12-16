@@ -104,13 +104,13 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | `open_past` | **A sent rate of 1200 requests/s is at or above the ramp's peak (1150 requests/s).** |
 | `above_peak` | **The main run served more than 1.1 times the ramp's peak (1150 requests/s),** so that peak understates what the endpoint can serve. |
 
-## `warnings_count`
+## `notes_count`
 
 | Band | Sentence |
 |---|---|
 | `none` | *(empty)* |
-| `one` | 1 warning: see Warnings. |
-| `several` | 3 warnings: see Warnings. |
+| `one` | 1 note: see Notes. |
+| `several` | 3 notes: see Notes. |
 
 ## `cpu_source`
 

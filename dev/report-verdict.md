@@ -5,7 +5,7 @@ How the report's sentences are made, for developers changing them (0.10.0). It i
 ## The flow
 
 1. **`evidence()`** (`python-lib/benchmark_verdict.py`) collects what the run measured into one dict. All reading selection happens here: `main_run_readings()` is the one selection for the summary and the utilization table.
-2. **`assess(evidence)`** puts every fact in one band and gives the figures that band's sentence prints: `{"schema": 4, "facts": {fact: {"band", "figures"}}, "warnings": [...], "numbers": {...}}`. It is the only place that computes a figure or picks a band. All band edges are in the constants block at the top of the module. `FIGURES[fact][band]` lists the figures of each band.
+2. **`assess(evidence)`** puts every fact in one band and gives the figures that band's sentence prints: `{"schema": 4, "facts": {fact: {"band", "figures"}}, "notes": [...], "numbers": {...}}`. It is the only place that computes a figure or picks a band. All band edges are in the constants block at the top of the module. `FIGURES[fact][band]` lists the figures of each band.
 3. **`WORDING[fact][band]`** (`python-lib/benchmark_wording.py`) holds one template per band; an empty one shows nothing. `FORMAT` has one formatter per unit.
 4. **`compose(assessment)`** (`python-lib/benchmark_report.py`) puts one sentence per slot into the report's parts, in the order of spec section 4, and applies the gating of section 5. **`render_html()`** and **`render_text()`** only format: the log's summary is `render_text`.
 5. **`runnable.py`** draws the measured tables and charts and writes no wording. It logs `render_text`, then `BENCHMARK VERDICT` (the assessment as JSON) and `BENCHMARK CAPTURE`.

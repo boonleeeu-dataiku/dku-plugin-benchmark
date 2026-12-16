@@ -27,13 +27,13 @@ _ms, _rps = bw.ms, bw.rps
 SLOTS = {
     "banner": ("validity",),
     "node": ("ramp", "recommended", "shape", "cpu_at_peak", "idle", "target"),
-    "load": ("main_result", "main_failures", "main_cpu", "position", "warnings_count"),
+    "load": ("main_result", "main_failures", "main_cpu", "position", "notes_count"),
     "ramp": ("cpu_source", "ramp_stop"),
     "utilization": ("cpu_scale",),
-    "warnings": bv.WARNINGS,
+    "notes": bv.NOTES,
 }
 TITLES = {"node": "What the node can do", "load": "Your load", "ramp": "Ramp", "utilization": "Utilization",
-          "warnings": "Warnings"}
+          "notes": "Notes"}
 
 
 def compose(a):
@@ -62,9 +62,9 @@ def compose(a):
         "load": slots("load", SLOTS["load"]) if usable else [],
         "ramp": slots("ramp", SLOTS["ramp"]) if ramp != "off" else [],
         "utilization": slots("utilization", SLOTS["utilization"]),
-        "warnings": slots("warnings", SLOTS["warnings"]),
+        "notes": slots("notes", SLOTS["notes"]),
     }
-    data = validity != "unusable"   # an unusable run shows the error kinds, the warnings and the conditions only
+    data = validity != "unusable"   # an unusable run shows the error kinds, the notes and the conditions only
     show = {"ramp": data, "main": data, "errors": True, "utilization": data, "legend": data, "conditions": True}
     return {"validity": validity, "parts": parts, "show": show}
 
@@ -91,11 +91,11 @@ def _slots_html(slots, tag="p"):
 
 def render_text(composed):
     """The report's sentences for the macro log, as plain lines: the banner, the summary's two parts, the ramp and
-    utilization sections' sentences (when those sections are shown) and the warnings."""
+    utilization sections' sentences (when those sections are shown) and the notes."""
     parts, show = composed["parts"], composed["show"]
     lines = ["BENCHMARK REPORT SUMMARY"]
     lines += [_plain(s["text"]) for s in parts["banner"]]
-    for part in ("node", "load", "ramp", "utilization", "warnings"):
+    for part in ("node", "load", "ramp", "utilization", "notes"):
         if parts[part] and show.get(part, True):
             lines.append(TITLES[part] + ":")
             lines += ["- " + _plain(s["text"]) for s in parts[part]]
@@ -145,8 +145,8 @@ def render_html(composed, data):
                              data["utilization"] + _slots_html(parts["utilization"]))
     if faded:
         html += "</div>"
-    if parts["warnings"]:
-        html += section_html(TITLES["warnings"], "<ul>%s</ul>" % _slots_html(parts["warnings"], "li"))
+    if parts["notes"]:
+        html += section_html(TITLES["notes"], "<ul>%s</ul>" % _slots_html(parts["notes"], "li"))
     if show["legend"]:
         html += data.get("legend") or ""
     if show["conditions"]:

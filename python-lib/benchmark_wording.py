@@ -92,10 +92,10 @@ WORDING = {
         "above_peak": "**The main run served more than 1.1 times the ramp's peak ({peak_rps} requests/s),** so "
                       "that peak understates what the endpoint can serve.",
     },
-    "warnings_count": {
+    "notes_count": {
         "none": "",
-        "one": "1 warning: see Warnings.",
-        "several": "{n} warnings: see Warnings.",
+        "one": "1 note: see Notes.",
+        "several": "{n} notes: see Notes.",
     },
     "cpu_source": {
         "measured": "API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server).",
@@ -121,8 +121,8 @@ WORDING = {
     },
 }
 
-# The warnings: yes/no facts, one sentence each, in the order the Warnings section lists them
-_WARNINGS = (
+# The notes: yes/no facts, one sentence each, in the order the Notes section lists them
+_NOTES = (
     ("failed_peak", "The ramp step with the most throughput had failed requests, so the peak is the best step "
                     "without them."),
     ("generator_near_limit", "The load generator used 80% or more of its CPU in at least one ramp step, so the steps "
@@ -149,7 +149,7 @@ _WARNINGS = (
     ("collector_errors", "The SSH or Kubernetes collector reported errors while reading the API node; the macro log "
                          "lists them under COLLECTOR ERRORS."),
 )
-for _name, _text in _WARNINGS:
+for _name, _text in _NOTES:
     WORDING[_name] = {"no": "", "yes": _text}
 
 

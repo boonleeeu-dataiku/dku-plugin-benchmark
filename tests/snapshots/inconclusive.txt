@@ -3,7 +3,7 @@ Results inconclusive. Some requests took far longer than most, so these figures 
 Ramp:
 - API node CPU was not measured (Black-box test mode), so the report gives no API node CPU figures.
 - The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
-Warnings:
+Notes:
 - More than 10% of the requests opened a new TCP connection, so those requests' response times include connection setup.
 
 certificate_errors: no
@@ -21,6 +21,7 @@ main_readings_few: no
 main_readings_none: no
 main_result: single
 new_connections: yes
+notes_count: one
 pauses_left_out: no
 port_exhaustion: no
 position: at_rec
@@ -34,4 +35,3 @@ shape: flattened
 start_left_out: no
 target: none_set
 validity: inconclusive
-warnings_count: one

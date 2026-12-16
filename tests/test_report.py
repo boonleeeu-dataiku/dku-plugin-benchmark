@@ -89,7 +89,7 @@ DATA = {"ramp": "<p>RAMP DATA</p>", "main": "<p>MAIN DATA</p>", "errors": "<p>ER
         "utilization": "<p>UTILIZATION DATA</p>", "legend": "<p>LEGEND</p>", "conditions": "<p>CONDITIONS</p>"}
 
 
-def test_an_unusable_run_shows_the_banner_error_kinds_warnings_and_conditions_only():
+def test_an_unusable_run_shows_the_banner_error_kinds_notes_and_conditions_only():
     c = _composed("unusable")
     html = br.render_html(c, DATA)
     assert [s["fact"] for s in c["parts"]["banner"]] == ["validity"] and not c["parts"]["node"] and not c["parts"]["load"]
@@ -98,11 +98,11 @@ def test_an_unusable_run_shows_the_banner_error_kinds_warnings_and_conditions_on
         assert hidden not in html
 
 
-def test_an_inconclusive_run_shows_the_banner_the_data_and_the_warnings_but_no_summary():
+def test_an_inconclusive_run_shows_the_banner_the_data_and_the_notes_but_no_summary():
     c = _composed("inconclusive")
     html = br.render_html(c, DATA)
     assert not c["parts"]["node"] and not c["parts"]["load"] and 'data-band="inconclusive"' in html
-    for shown in ("RAMP DATA", "MAIN DATA", "ERROR KINDS", "Warnings"):
+    for shown in ("RAMP DATA", "MAIN DATA", "ERROR KINDS", "Notes"):
         assert shown in html
 
 
@@ -119,7 +119,7 @@ def test_a_usable_run_shows_every_part_and_the_log_gives_the_same_sentences():
     c = _composed("healthy")
     html, text = br.render_html(c, DATA), br.render_text(c)
     assert "What the node can do" in html and "Your load" in html and "RAMP DATA" in html
-    for part in ("node", "load", "ramp", "utilization", "warnings"):
+    for part in ("node", "load", "ramp", "utilization", "notes"):
         for s in c["parts"][part]:
             assert 'data-fact="%s"' % s["fact"] in html and s["text"].replace("**", "") in text
     assert "<b>Peak:" in html and "**" not in html

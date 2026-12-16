@@ -8,11 +8,11 @@ Your load:
 - One run at concurrency 32: 310 requests/s served (p50 98 ms, p95 205 ms, p99 390 ms).
 - No requests failed.
 - Concurrency 32 is above the safe ceiling (8).
-- 1 warning: see Warnings.
+- 1 note: see Notes.
 Ramp:
 - API node CPU was not measured (Black-box test mode): the CPU estimate in this section is the highest ramp throughput x the mean time of one request at concurrency 1 / the cores entered, so it counts waiting as CPU and may read high.
 - The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
-Warnings:
+Notes:
 - More than 10% of the requests opened a new TCP connection, so those requests' response times include connection setup.
 
 certificate_errors: no
@@ -30,6 +30,7 @@ main_readings_few: no
 main_readings_none: no
 main_result: single
 new_connections: yes
+notes_count: one
 pauses_left_out: no
 port_exhaustion: no
 position: past_safe
@@ -43,4 +44,3 @@ shape: degraded
 start_left_out: no
 target: none_set
 validity: usable
-warnings_count: one

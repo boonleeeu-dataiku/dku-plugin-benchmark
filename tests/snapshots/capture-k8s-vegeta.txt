@@ -10,13 +10,13 @@ Your load:
 - No requests failed.
 - During the main run the pod used on average 90% or more of its CPU: all or nearly all of it.
 - Concurrency 32 is above the recommended concurrency (8).
-- 2 warnings: see Warnings.
+- 2 notes: see Notes.
 Ramp:
 - API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server).
 - The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
 Utilization:
 - CPU is a share of the pod's CPU limit (a container without a limit counts its request): 100% = 2 cores.
-Warnings:
+Notes:
 - CPU readings that cover time before the main run were left out of its figures.
 - CPU readings from the pauses between the repeated runs were left out of the main run's figures.
 
@@ -35,6 +35,7 @@ main_readings_few: no
 main_readings_none: no
 main_result: steady
 new_connections: no
+notes_count: several
 pauses_left_out: yes
 port_exhaustion: no
 position: past_rec
@@ -48,4 +49,3 @@ shape: flattened
 start_left_out: yes
 target: none_set
 validity: usable
-warnings_count: several

@@ -47,7 +47,7 @@ def _runnable(collector="kubernetes", generator="python"):
 
 
 def _bands(collector, samples, ab_start, ab_end, pauses=()):
-    """The warnings about the main run's readings, from the readings alone."""
+    """The notes about the main run's readings, from the readings alone."""
     py = {"rps": 100.0, "latency_ms": 5.0, "percentiles_ms": {50: 5.0, 95: 6.0, 99: 7.0}, "failed": 0, "total": 100}
     ev = bv.evidence(collector=collector, samples=samples, ab_start=ab_start, ab_end=ab_end, pauses=pauses,
                      py_result=py, concurrency=8, keep_alive=True, has_collectors=True)
