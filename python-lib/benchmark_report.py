@@ -10,6 +10,7 @@ import re
 from html import escape
 
 import benchmark_verdict as bv
+import benchmark_format as bf
 import benchmark_wording as bw
 from benchmark_verdict import run_stats, served  # noqa: F401  (the runnable and the tables use them from here)
 
@@ -166,7 +167,7 @@ def label_ms_log_axis(ax):
         if len(ticks) >= 3:
             break
     ax.yaxis.set_major_locator(FixedLocator(ticks) if len(ticks) >= 3 else MaxNLocator(5))
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: "%g" % value))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: "%g" % value))   # format: axis tick positions
     ax.yaxis.set_minor_formatter(NullFormatter())
 
 
@@ -184,7 +185,8 @@ ROW_LABELS = {"peak": "peak", "recommended": "recommended", "degraded": "degrade
 
 
 def _failed_cell(failed, total):
-    return ("%d (%s%%)" % (failed, bw.failed_pct(100.0 * failed / total))) if failed and total else str(failed or 0)
+    return ("%s (%s%%)" % (bf.count(failed), bf.failed_pct(100.0 * failed / total))) if failed and total \
+        else bf.count(failed or 0)
 
 
 def repeat_table_html(runs, rate=None, concurrency=None):
@@ -205,7 +207,7 @@ def repeat_table_html(runs, rate=None, concurrency=None):
 
 
 def _kinds(errs):
-    return ", ".join("%s x%s" % (escape(str(k)), v) for k, v in sorted((errs or {}).items(), key=lambda kv: -kv[1]))
+    return ", ".join("%s x%s" % (escape(str(k)), bf.count(v)) for k, v in sorted((errs or {}).items(), key=lambda kv: -kv[1]))
 
 
 def error_kinds_html(ramp=(), runs=(), samples=None):
@@ -217,7 +219,7 @@ def error_kinds_html(ramp=(), runs=(), samples=None):
     if not rows:
         return ""
     body = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-        name, x.get("failed") or 0, x.get("total") or "n/a", _kinds(x.get("errors")) or "n/a") for name, x in rows)
+        name, bf.count(x.get("failed") or 0), bf.count(x.get("total")), _kinds(x.get("errors")) or "n/a") for name, x in rows)
     html = ("<h3>Failed requests and their kinds</h3><table border='1' cellpadding='4'><tr><th>Run</th><th>Failed</th>"
             "<th>Requests</th><th>Kinds</th></tr>%s</table>" % body)
     if samples:
@@ -265,15 +267,15 @@ def ramp_table_html(ramp, cap=None, gen_unit=None, peak_found=True):
             style = ' style="background:#fdf3d0;color:#111"'
         elif "peak" in tags or "recommended" in tags:
             style = ' style="background:#dff3ea;color:#111;font-weight:bold"'
-        cells = [str(s["concurrency"]), _rps(s.get("rps")), _ms(s.get("latency_ms")), bw.step_ms(s, "p50"),
-                 bw.step_ms(s, "p95"), bw.step_ms(s, "p99"), str(s.get("failed", ""))]
+        cells = [bf.concurrency(s["concurrency"]), _rps(s.get("rps")), _ms(s.get("latency_ms")), bw.step_ms(s, "p50"),
+                 bw.step_ms(s, "p95"), bw.step_ms(s, "p99"), bf.count(s.get("failed"))]
         if has_gen:
             cells.append(bw.cpu_pct(s.get("gen_cpu_pct")))
         if has_node:
             cells.append("n/a" if s.get("node_cpu_avg") is None else "%s (peak %s)%s" % (
                 bw.cpu_pct(s["node_cpu_avg"]), bw.cpu_pct(s["node_cpu_peak"]), "" if s.get("node_cpu_settled", True) else ", lagging"))
         if has_readings:
-            cells.append(str(s.get("node_cpu_samples") or 0))
+            cells.append(bf.count(s.get("node_cpu_samples") or 0))
         cells.append(note)
         rows += "<tr%s>%s</tr>" % (style, "".join('<td style="white-space:nowrap">%s</td>' % c for c in cells))
     return "<table border='1' cellpadding='4'><tr>%s</tr>%s</table>" % (th, rows)
@@ -304,7 +306,7 @@ def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95, peak_f
         ax2.plot(xs, [s["latency_ms"] for s in steps], marker="o", color=GREEN, lw=2, label="mean")
     if target_ms:
         ax2.axhline(target_ms, color=GREY, ls="--", lw=1.2)
-        ax2.annotate("target p%d = %s ms" % (int(target_percentile), "%g" % target_ms), (xs[0], target_ms),
+        ax2.annotate("target p%d = %s" % (int(target_percentile), bf.ms(float(target_ms))), (xs[0], target_ms),
                      textcoords="offset points", xytext=(4, 4), fontsize=9, color=GREY)
     ax2.set_yscale("log")
     ax2.set_ylabel("Response time (ms, log scale)")
@@ -312,7 +314,7 @@ def ramp_chart_html(ramp, cap=None, target_ms=None, target_percentile=95, peak_f
     ax2.legend(fontsize=8, loc="upper left")
     ax2.set_xscale("log", base=2)
     ax2.set_xticks(xs)
-    ax2.set_xticklabels([str(x) for x in xs])
+    ax2.set_xticklabels([bf.concurrency(x) for x in xs])
     ax2.minorticks_off()
     label_ms_log_axis(ax2)
     if cap and peak_found and cap.get("degraded_at"):
@@ -342,14 +344,14 @@ def measured_cpu_details_html(ramp, cores):
         if s.get("node_cpu_avg") is None or not s.get("rps") or not cores:
             continue
         per = s["node_cpu_avg"] * cores * 10.0 / s["rps"]
-        rows += "<tr><td>%d</td><td>%s</td><td>%s</td><td>%.1f ms</td></tr>" % (
-            s["concurrency"], _rps(s["rps"]), bw.cpu_pct(s["node_cpu_avg"]), per)
+        rows += "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+            bf.concurrency(s["concurrency"]), _rps(s["rps"]), bf.cpu_pct(s["node_cpu_avg"]), bf.ms(per))
     if not rows:
         return ""
     return ("<details><summary><b>Measured CPU per request</b></summary><table border='1' cellpadding='4'>"
             "<tr><th>Concurrent requests</th><th>Requests/s</th><th>Node CPU (avg)</th><th>CPU per request</th></tr>%s"
             "</table><p><i>CPU per request = average whole-host CPU x %s cores / requests per second. It includes "
-            "everything running on the host.</i></p></details>" % (rows, cores))
+            "everything running on the host.</i></p></details>" % (rows, bf.cores(cores)))
 
 
 def cpu_estimate_html(est):
@@ -360,7 +362,7 @@ def cpu_estimate_html(est):
     return ("<h3>Indicative CPU estimate (black-box)</h3><table border='1' cellpadding='4'><tr><th>Cores entered</th>"
             "<th>CPU at the highest ramp throughput (estimate)</th><th>Cores x 1000 / highest ramp throughput (ms)</th></tr>"
             "<tr><td>%s</td><td>%s</td><td>%s</td></tr></table>"
-            % (bw.cores(est["cores"]), bw.cpu_pct(est["pct_at_peak"]), "n/a" if per is None else "%.1f ms" % per))
+            % (bw.cores(est["cores"]), bw.cpu_pct(est["pct_at_peak"]), bf.ms(per)))
 
 
 def legend_html(open_loop=False):

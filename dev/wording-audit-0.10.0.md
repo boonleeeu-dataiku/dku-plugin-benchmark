@@ -126,3 +126,63 @@ after the utilization data. Any pointer a text makes to another part of the repo
   that counts as a guess, the clause should go and the warning would only quote the error.
 - **The form's help text** for "Ramp: maximum concurrency" ("normally stops well before this") is a guess, but the
   form is not report wording; left for a separate change.
+
+## Number formats
+
+Every number the report, its tables, charts and the macro log print goes through one formatter of its unit, in
+`python-lib/benchmark_format.py` (the collectors and the load generator use it too, so it does not depend on the
+wording). `benchmark_wording` re-exports them for the sentences. Each unit has one precision, picked to show the
+measured value as measured; none rounds toward a band edge. `None` prints as `n/a`.
+`tests/test_wording.py::test_numbers_are_printed_only_by_the_unit_formatters` fails on a float format spec, `%g` or
+`round()` anywhere else in `python-lib/` and `python-runnables/`, unless the line carries a `# format: <why>` comment.
+
+| Unit | Formatter | Precision | Examples |
+|---|---|---|---|
+| Requests/s (throughput, served, a sent rate) | `rps` | whole; two significant digits below 1 | 609.6 → `610`; 0.456 → `0.46` |
+| Milliseconds (response times, latency target, loop lag, CPU per request) | `ms` | one decimal below 100 ms, whole from 100 ms | 85.68 → `85.7 ms`; 285.75 → `286 ms`; target 50 → `50.0 ms` |
+| A step's or run's percentile | `step_ms` | whole ms when its p50, p95 and p99 are all whole (Apache Bench reports no finer), else `ms` | ab 98 → `98 ms`; 11.31 → `11.3 ms` |
+| CPU % (measured or estimated) | `cpu_pct` | one decimal | 90.82 → `90.8%` |
+| Failed share % (tables) | `failed_pct` | one decimal, never `0.0` for a failure nor `100.0` with a success | 0.52 → `0.5`; 0.004 → `0.004`; 99.97 → `99.9` |
+| Count (requests, failures, readings, runs, pods, bytes, characters, error kinds) | `count` | whole | `25449` |
+| Concurrency | `concurrency`, `levels` | whole | `32`; `1, 2 and 4` |
+| Seconds (run, step, warm-up, pause, timeout, wall time) | `seconds` | one decimal | 20 → `20.0 s`; 30.04 → `30.0 s` |
+| Cores | `cores` | as given, no trailing zeros | 2 → `2`; 0.5 → `0.5` |
+| Memory | `mib` | whole MiB | 2048.4 → `2048 MiB` |
+
+### Call sites changed
+
+| Where (as of this commit) | Before | After |
+|---|---|---|
+| `benchmark_wording.py` 162–177 | the formatters defined here; `load()` rate `%g`; `target()` `%g ms` | re-exported from `benchmark_format`; rate `rps`, target `ms` (the catalogue now prints "50.0 ms") |
+| `benchmark_report.py` 188 failed cell | `%d (…%)` | `count` + `failed_pct` |
+| `benchmark_report.py` 210, 222 error kinds | raw count, `x.get("total") or "n/a"` | `count` |
+| `benchmark_report.py` 270–278 ramp table | `str(concurrency)`, `str(failed)`, `str(readings)` | `concurrency`, `count` |
+| `benchmark_report.py` 309 chart target label | `%g ms` | `ms` |
+| `benchmark_report.py` 317 chart x labels | `str(x)` | `concurrency` |
+| `benchmark_report.py` 348, 354 CPU per request | `%d`, `%.1f ms`, raw cores | `concurrency`, `ms`, `cores` |
+| `benchmark_report.py` 365 CPU estimate | `%.1f ms` | `ms` |
+| `benchmark_collectors.py` 135, 198, 351, 354 | `%d`, `%g core`, `%.0f MiB` | `count`, `cores`, `mib` |
+| `benchmark_loadgen.py` 106 | `%d other kinds of error` | `count` |
+| `runnable.py` 40–44 Kubernetes refusals | `%d s` | `seconds` |
+| `runnable.py` 213–223 call description | raw rate, `%s s`, `%d s`, `%d times`; "reused (keep-alive) connections" | `rps`, `seconds`, `count`; "keep-alive requested" |
+| `runnable.py` 315, 335, 368–379 log lines | `%d` concurrency and counts | `concurrency`, `count`, `rps`, `cpu_pct` |
+| `runnable.py` 403–408 ab summary log | raw values, `%.1f%%` | `count`, `rps`, `ms`, `step_ms`, `cpu_pct` |
+| `runnable.py` 458–487 Test conditions and ramp title | `%s CPU cores`, `%d bytes`, `%s s`, `%d runs, %d s`, raw rate and concurrency, `%g ms` | `cores`, `count`, `seconds`, `rps`, `concurrency`, `ms` |
+| `runnable.py` 506 ab keep-alive | `%d … of %d` | `count` |
+| `runnable.py` 559–575 `BENCHMARK SUMMARY` log | `%.2f` for rps and ms, `%.2fs`, `%.1f%%`, `%.2fms`, `%d` | `rps`, `ms`, `step_ms`, `seconds`, `cpu_pct`, `count` |
+| `runnable.py` 588–591 generator usage | `of all %d cores`, `%.1f ms` | `cores`, `ms` |
+| `runnable.py` 623–631 main-run tables | `%d`, `%.2f` (wall time) | `count`, `seconds` (header "Wall time") |
+| `runnable.py` 683–696 utilization table | pandas `.round(1)`, headers "(%)", "(MiB)" | `cpu_pct`, `mib`, `count` per column |
+| `runnable.py` 709, 718, 736 chart labels, ramp table unit | `c=%d`, `total %.0f MiB`, `of all %d cores` | `concurrency`, `mib`, `cores` |
+
+### Left alone, and why
+
+- **Band edges written in sentences and fixed text** ("80%", "90%", "20 ms", "10% more", "under 30%"): they are words
+  of a band's range (spec rule 1), the same in every sentence, never a measured value. Test conditions' generator
+  limit uses the same words.
+- **Percentile names** (`p50`, `p99.9`, `p%d` keys and headers): names, not values (`# format:` comments).
+- **vegeta command arguments** (`-rate=%g`, `-duration=%.3fs`, `-timeout`, `-workers`): input to a program, not shown.
+- **Chart axis tick labels** (`label_ms_log_axis`, `%g`): the axis's scale positions, not measurements.
+- **Identifiers**: `HTTP %d` status codes, `node-1` aliases, run numbers ("Main run 2"), the date.
+- **Apache Bench's own output**, printed verbatim in the main run section.
+- **`BENCHMARK VERDICT` and `BENCHMARK CAPTURE`**: JSON, raw values by design.

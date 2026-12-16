@@ -10,6 +10,8 @@ import re
 import threading
 import time
 
+import benchmark_format as bf
+
 logger = logging.getLogger(__name__)
 
 
@@ -130,7 +132,7 @@ class Collector(object):
                     self.errors.append(msg)
                 in_a_row += 1
                 if in_a_row >= MAX_POLL_FAILURES:   # one hiccup is tolerated, a streak is a failed collector
-                    self._fail("%s: %d readings in a row failed (%s)" % (self.label, in_a_row, e))
+                    self._fail("%s: %s readings in a row failed (%s)" % (self.label, bf.count(in_a_row), e))
                     return
             self._stop.wait(self.interval)
 
@@ -192,8 +194,8 @@ def describe_key_text(text):
         return "the pasted key text is empty"
     first, last = lines[0].strip(), lines[-1].strip()
     show = lambda l: ("'%s'" % l[:45]) if l.startswith("-") else "(not a '-----' line)"
-    return "pasted text: %d characters, %d lines, first line %s, last line %s%s" % (
-        len(text), len(lines), show(first), show(last),
+    return "pasted text: %s characters, %s lines, first line %s, last line %s%s" % (
+        bf.count(len(text)), bf.count(len(lines)), show(first), show(last),
         ", contains non-ASCII characters" if any(ord(c) > 127 for c in text) else "")
 
 
@@ -346,10 +348,10 @@ class K8sCollector(Collector):
             return None
         distinct = sorted(set(self._limits.values()))
         def one(cpu, mem):
-            return "CPU %g core%s%s" % (cpu, "" if cpu == 1 else "s", ", memory %.0f MiB" % mem if mem else "")
+            return "CPU %s core%s%s" % (bf.cores(cpu), "" if cpu == 1 else "s", ", memory %s" % bf.mib(mem) if mem else "")
         shown = one(*distinct[0]) + " per pod" if len(distinct) == 1 else "; ".join(one(*d) for d in distinct) + " (differs between pods)"
-        return "%s (%d pod%s; the limit, or the request when no limit is set)" % (
-            shown, len(self._limits), "" if len(self._limits) == 1 else "s")
+        return "%s (%s pod%s; the limit, or the request when no limit is set)" % (
+            shown, bf.count(len(self._limits)), "" if len(self._limits) == 1 else "s")
 
     def _poll(self):
         items = self._custom.list_namespaced_custom_object(

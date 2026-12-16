@@ -60,10 +60,10 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | Band | Sentence |
 |---|---|
 | `none_set` | *(empty)* |
-| `met_all` | Latency target (p95 response time of 50 ms): met at every level tested. |
-| `best_level` | Latency target (p95 response time of 50 ms): met at concurrency 1, 2, 4 and 8, not at 16 and 32. The most throughput within it was 1100 requests/s, at concurrency 8. |
-| `met_none` | Latency target (p95 response time of 50 ms): not met at any level tested. |
-| `not_measured` | Latency target (p95 response time of 50 ms): that percentile was not measured. |
+| `met_all` | Latency target (p95 response time of 50.0 ms): met at every level tested. |
+| `best_level` | Latency target (p95 response time of 50.0 ms): met at concurrency 1, 2, 4 and 8, not at 16 and 32. The most throughput within it was 1100 requests/s, at concurrency 8. |
+| `met_none` | Latency target (p95 response time of 50.0 ms): not met at any level tested. |
+| `not_measured` | Latency target (p95 response time of 50.0 ms): that percentile was not measured. |
 
 ## `main_result`
 

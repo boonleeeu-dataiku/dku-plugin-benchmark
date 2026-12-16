@@ -15,6 +15,8 @@ import subprocess
 import time
 from datetime import datetime
 
+import benchmark_format as bf
+
 # Generator is considered saturated above this share of its CPU budget (one core for the single-threaded
 # python generator, all cores for vegeta) or when its event loop wakes up this late. The lag limit is generous on
 # purpose: a few ms of lag is ordinary OS scheduling jitter on a busy host and says nothing about saturation.
@@ -101,7 +103,7 @@ def _keep_frequent(errors, keep=ERROR_KINDS_KEPT):
     ranked = sorted(errors.items(), key=lambda kv: (-kv[1], str(kv[0])))
     rest = ranked[keep:]
     out = dict(ranked[:keep])
-    out["%d other kinds of error" % len(rest)] = sum(v for _, v in rest)
+    out["%s other kinds of error" % bf.count(len(rest))] = sum(v for _, v in rest)
     return out
 
 
@@ -295,8 +297,8 @@ def build_vegeta_attack_args(vegeta, body_path, rate, duration_s, timeout_s, api
 
     rate 0 with max_workers = as fast as `max_workers` connections allow (closed loop).
     """
-    args = [vegeta, "attack", "-rate=%s" % (("%g" % rate) if rate else "0"),
-            "-duration=%.3fs" % duration_s, "-timeout=%ss" % int(timeout_s),
+    args = [vegeta, "attack", "-rate=%s" % (("%g" % rate) if rate else "0"),   # format: command arguments
+            "-duration=%.3fs" % duration_s, "-timeout=%ss" % int(timeout_s),   # format: command arguments
             "-body=" + body_path, "-header=Content-Type: application/json"]
     if not keep_alive:
         args.append("-keepalive=false")  # new TCP connection per request

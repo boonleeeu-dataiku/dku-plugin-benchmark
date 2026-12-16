@@ -7,6 +7,7 @@ the formatter of its unit (FORMAT). **bold** is marked; there is no HTML here.
 docs/report-wording.md is generated from this file (tests/test_wording.py, UPDATE_CATALOGUE=1).
 """
 import benchmark_collectors as bc
+import benchmark_format as bf
 
 _NO_PEAK = "**The ramp found no peak:** "
 _CPU_WORDS = {"low": "under 70% of its CPU, so it had CPU to spare.",
@@ -156,51 +157,10 @@ for _name, _text in _WARNINGS:
 # One formatter per unit
 # ---------------------------------------------------------------------------
 
-def ms(v):
-    return "n/a" if v is None else ("%.0f ms" % v if v >= 100 else "%.1f ms" % v)
-
-
-def rps(v):
-    """Requests/s: whole numbers, and two significant digits below 1."""
-    return "n/a" if v is None else "%.2g" % v if 0 < v < 1 else "%.0f" % v
-
-
-def whole(v):
-    return "n/a" if v is None else "%d" % v
-
-
-def levels(v):
-    """[1, 2, 4] -> '1, 2 and 4'."""
-    v = [str(c) for c in v or ()]
-    return " and ".join(v) if len(v) < 3 else ", ".join(v[:-1]) + " and " + v[-1]
-
-
-def cpu_pct(v):
-    """A measured CPU % in the tables and the log: one decimal, as measured (90.82 -> '90.8%')."""
-    return "n/a" if v is None else "%.1f%%" % v
-
-
-def step_ms(x, key):
-    """One latency of a step or run: whole milliseconds when Apache Bench gave whole milliseconds, else ms()."""
-    v = x.get(key)
-    vals = [x.get(k) for k in ("p50", "p95", "p99") if x.get(k) is not None]
-    whole_ms = bool(vals) and all(float(u).is_integer() for u in vals)
-    return "%.0f ms" % v if v is not None and whole_ms else ms(v)
-
-
-def failed_pct(v):
-    """A failure share in %: one decimal, never 0.0 for a failure nor 100.0 when some request succeeded."""
-    if v is None:
-        return "n/a"
-    if 0 < v < 0.05:
-        return "%.1g" % v if v >= 0.0001 else "<0.0001"
-    if 99.95 <= v < 100:
-        return "99.9"
-    return "%.1f" % v
-
-
-def cores(v):
-    return "n/a" if v is None else "%g" % v
+# The unit formatters live in benchmark_format (the collectors and the runnable use them too); the composite ones
+# below build on them.
+ms, rps, step_ms, cpu_pct, failed_pct = bf.ms, bf.rps, bf.step_ms, bf.cpu_pct, bf.failed_pct
+whole, levels, cores, seconds, mib = bf.count, bf.levels, bf.cores, bf.seconds, bf.mib
 
 
 def latency(x):
@@ -213,12 +173,12 @@ def latency(x):
 def load(x):
     """{'concurrency': 32} -> 'concurrency 32'; {'rate': 2000} -> 'a sent rate of 2000 requests/s'."""
     if x.get("rate") is not None:
-        return "a sent rate of %s requests/s" % ("%g" % float(x["rate"]))
-    return "concurrency %s" % x.get("concurrency")
+        return "a sent rate of %s requests/s" % rps(float(x["rate"]))
+    return "concurrency %s" % bf.concurrency(x.get("concurrency"))
 
 
 def target(x):
-    return "p%d response time of %g ms" % (x["percentile"], float(x["ms"]))
+    return "p%d response time of %s" % (x["percentile"], ms(float(x["ms"])))
 
 
 def label(v):

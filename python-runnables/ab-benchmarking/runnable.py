@@ -33,13 +33,15 @@ def check_k8s_durations(config):
     """Refuse a Kubernetes run whose ramp steps or vegeta run are too short to measure the pod's CPU."""
     if config.get('collector') != 'kubernetes':
         return
+    import benchmark_format as bf
     problems = []
     if config.get('infer_utilization', True) and ramp_step_seconds(config) < K8S_MIN_RAMP_STEP_S:
-        problems.append("Ramp step duration is %d s but needs at least %d s (under 'Show advanced settings'); leave it "
-                        "empty for %d s." % (ramp_step_seconds(config), K8S_MIN_RAMP_STEP_S, K8S_RAMP_STEP_S))
+        problems.append("Ramp step duration is %s but needs at least %s (under 'Show advanced settings'); leave it "
+                        "empty for %s." % (bf.seconds(ramp_step_seconds(config)), bf.seconds(K8S_MIN_RAMP_STEP_S),
+                                           bf.seconds(K8S_RAMP_STEP_S)))
     if config.get('load_generator') == 'vegeta' and vegeta_run_seconds(config) < K8S_MIN_MAIN_RUN_S:
-        problems.append("Run length is %d s but needs at least %d s; leave it empty for %d s." % (
-            vegeta_run_seconds(config), K8S_MIN_MAIN_RUN_S, K8S_MIN_MAIN_RUN_S))
+        problems.append("Run length is %s but needs at least %s; leave it empty for %s." % (
+            bf.seconds(vegeta_run_seconds(config)), bf.seconds(K8S_MIN_MAIN_RUN_S), bf.seconds(K8S_MIN_MAIN_RUN_S)))
     if problems:
         raise Exception("Kubernetes test mode: nothing was sent, because the run is too short to measure the pod's CPU. "
                         + " ".join(problems))
@@ -87,7 +89,7 @@ class MyRunnable(Runnable):
         import benchmark_report as br
         import benchmark_verdict as bv
         import benchmark_capture as bcap
-        import benchmark_wording as bw
+        import benchmark_format as bf
         import pandas as pd
         import logging
         import platform
@@ -208,17 +210,18 @@ class MyRunnable(Runnable):
         if use_python:
             name = "vegeta" if generator == 'vegeta' else "Python asyncio"
             if target_rate:
-                call_desc = "%s, open loop at %s req/s for %s s" % (name, target_rate, run_s)
+                call_desc = "%s, open loop at %s req/s for %s" % (name, bf.rps(float(target_rate)), bf.seconds(run_s))
             elif generator == 'vegeta':
-                call_desc = "%s, closed loop, concurrency %s for %s s (Requests is not used)" % (
-                    name, concurrency, run_s)
+                call_desc = "%s, closed loop, concurrency %s for %s (Requests is not used)" % (
+                    name, bf.concurrency(int(concurrency)), bf.seconds(run_s))
             else:
-                call_desc = "%s, closed loop, %s requests, concurrency %s" % (name, num_requests, concurrency)
+                call_desc = "%s, closed loop, %s requests, concurrency %s" % (
+                    name, bf.count(int(num_requests)), bf.concurrency(int(concurrency)))
                 if min_run_s:
-                    call_desc += " (Kubernetes: keeps sending until at least %d s have passed)" % min_run_s
+                    call_desc += " (Kubernetes: keeps sending until at least %s have passed)" % bf.seconds(min_run_s)
             if repeats > 1:
-                call_desc += ", repeated %d times" % repeats
-            call_desc += ", %s" % ("reused (keep-alive) connections" if keep_alive else "a new TCP connection per request")
+                call_desc += ", repeated %s times" % bf.count(repeats)
+            call_desc += ", %s" % ("keep-alive requested" if keep_alive else "a new TCP connection per request")
             call_desc += "\nPOST " + req_url
         else:
             call_desc = " ".join(ab_args)
@@ -309,7 +312,7 @@ class MyRunnable(Runnable):
                 bc.mark_stalled_steps(steps)
 
             ramp, ramp_stop = bc.adaptive_ramp(lambda c: ramp_step(c, step_s), max_c, mark_stalled=mark_stalled_live)
-            logger.info("Ramp stopped at concurrency %d: %s", ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])
+            logger.info("Ramp stopped at concurrency %s: %s", bf.concurrency(ramp[-1]['concurrency']), bc.RAMP_STOP_TEXT[ramp_stop])
         target_ms = self.config.get('latency_target_ms') or None
         target_pct = int(str(self.config.get('latency_target_percentile') or 'p95').lstrip('p'))
         cap = bv.capacity(ramp, target_ms, target_pct, ramp_stop) if ramp else None
@@ -329,7 +332,7 @@ class MyRunnable(Runnable):
                     runs.append(run_generator(num_requests, concurrency, target_rate,
                                               run_s if generator == 'vegeta' else None, min_run_s))
                     if repeats > 1:
-                        logger.info("MAIN RUN %d of %d: %s", i + 1, repeats, self._python_summary_text(runs[-1], [], None))
+                        logger.info("MAIN RUN %s of %s: %s", bf.count(i + 1), bf.count(repeats), self._python_summary_text(runs[-1], [], None))
                 # every main-run figure comes from the planning run: most failures, then lowest throughput
                 py_result = bv.planning_run(runs)
             else:
@@ -362,18 +365,18 @@ class MyRunnable(Runnable):
             cap = bv.capacity(ramp, target_ms, target_pct, ramp_stop)
         if stalled_steps:
             logger.info("STALLED RAMP STEPS (throughput below 80% of an earlier step while the measured API node CPU "
-                        "was under 30%; not used for the peak): " + "; ".join("c=%d %s req/s at %s CPU" % (st['concurrency'], bw.rps(st['rps']), bw.cpu_pct(st['node_cpu_avg']))
+                        "was under 30%; not used for the peak): " + "; ".join("c=%s %s req/s at %s CPU" % (bf.concurrency(st['concurrency']), bf.rps(st['rps']), bf.cpu_pct(st['node_cpu_avg']))
                                     for st in stalled_steps))
         if node_cpu_by_c:
             logger.info("NODE CPU PER RAMP STEP (measured): " + "; ".join(
-                "c=%d avg %s peak %s" % (c, bw.cpu_pct(v['avg']), bw.cpu_pct(v['peak'])) for c, v in sorted(node_cpu_by_c.items())))
+                "c=%s avg %s peak %s" % (bf.concurrency(c), bf.cpu_pct(v['avg']), bf.cpu_pct(v['peak'])) for c, v in sorted(node_cpu_by_c.items())))
 
         if use_python:
             rates = sorted(r['rps'] for r in runs if r.get('rps'))
             main_rps = rates[len(rates) // 2] if rates else py_result['rps']   # median over the repeats
             repeat = ({"runs": [br.run_stats(r) for r in runs], "run_s": run_s, "rate": target_rate,
                        "concurrency": concurrency} if repeats > 1 else None)
-            logger.info(("WORST OF %d RUNS (shown in the report details): " % repeats if repeats > 1 else "")
+            logger.info(("WORST OF %s RUNS (shown in the report details): " % bf.count(repeats) if repeats > 1 else "")
                         + self._python_summary_text(py_result, ramp, ramp_stop))
         else:
             repeat = None
@@ -396,12 +399,13 @@ class MyRunnable(Runnable):
             ab_main = bc.parse_ab_text(text_output)
             main_rps = ab_main.get('rps')
             ab_det = bc.parse_ab_details(text_output)
-            logger.info("BENCHMARK SUMMARY (ab): total=%s failed=%s (non-2xx=%s) rps=%s mean=%sms p50=%s p95=%s p99=%s",
-                        ab_det.get('total'), ab_main.get('failed'), ab_main.get('non_2xx'), ab_main.get('rps'),
-                        ab_main.get('latency_ms'), ab_det.get('p50'), ab_det.get('p95'), ab_det.get('p99'))
+            logger.info("BENCHMARK SUMMARY (ab): total=%s failed=%s (non-2xx=%s) rps=%s mean=%s p50=%s p95=%s p99=%s",
+                        bf.count(ab_det.get('total')), bf.count(ab_main.get('failed')), bf.count(ab_main.get('non_2xx')),
+                        bf.rps(ab_main.get('rps')), bf.ms(ab_main.get('latency_ms')), bf.step_ms(ab_det, 'p50'),
+                        bf.step_ms(ab_det, 'p95'), bf.step_ms(ab_det, 'p99'))
             if ab_gen:
-                logger.info("Generator CPU (ab): %.1f%% of one core, generator_bound=%s",
-                            ab_gen['generator_cpu_pct'], ab_gen['generator_bound'])
+                logger.info("Generator CPU (ab): %s of one core, generator_bound=%s",
+                            bf.cpu_pct(ab_gen['generator_cpu_pct']), ab_gen['generator_bound'])
 
         # Everything the report is decided from, with the main run's node CPU readings selected once
         cores = next((col.cores for col in collectors if col.cores), None) or self.config.get('cpu_cores') or None
@@ -451,32 +455,36 @@ class MyRunnable(Runnable):
             ("Target", req_url),
             ("Test mode", self._test_mode_text()),
             ("Load generator", {"python": "Python (asyncio)", "vegeta": "vegeta", "ab": "Apache Bench"}.get(generator, generator)),
-            ("Load generator host", "%s (%s CPU cores)" % (platform.node(), os.cpu_count())),
+            ("Load generator host", "%s (%s CPU cores)" % (platform.node(), bf.cores(os.cpu_count()))),
             ("Load generator usage (main run)", self._generator_usage_text(
                 py_result or (dict(ab_gen, generator='ab') if ab_gen else None))),
             ("Connections", self._connections_text(keep_alive, ev['ab_keep_alive'])),
             ("SSL certificate", None if not is_https else (
                 "not checked by Apache Bench (ab never verifies it)" if generator == 'ab' else
                 "verified" if verify_ssl else "NOT verified (Trust all SSL certificates is ticked)")),
-            ("Request payload", "%d bytes" % len(json.dumps(data))),
-            ("Request timeout", "%s s" % timeout_s if generator != 'ab' else None),
-            ("Main run repeats", "%d runs, %d s pause between runs (details show the worst run)" % (repeats, REPEAT_PAUSE_S)
-                                 if repeats > 1 else None),
-            ("Main run", ("%s s at %s req/s (open loop)" % (run_s, target_rate)) if target_rate
-                         else ("concurrency %s for %s s (closed loop; Requests is not used)" % (concurrency, run_s)
+            ("Request payload", "%s bytes" % bf.count(len(json.dumps(data)))),
+            ("Request timeout", bf.seconds(timeout_s) if generator != 'ab' else None),
+            ("Main run repeats", "%s runs, %s pause between runs (details show the worst run)" % (
+                bf.count(repeats), bf.seconds(REPEAT_PAUSE_S)) if repeats > 1 else None),
+            ("Main run", ("%s at %s req/s (open loop)" % (bf.seconds(run_s), bf.rps(float(target_rate)))) if target_rate
+                         else ("concurrency %s for %s (closed loop; Requests is not used)" % (
+                                   bf.concurrency(int(concurrency)), bf.seconds(run_s))
                                if generator == 'vegeta' else
-                               ("%d requests, concurrency %s (closed loop; %s set, extended to run %d s)" % (
-                                   py_result['total'], concurrency, num_requests, min_run_s))
+                               ("%s requests, concurrency %s (closed loop; %s set, extended to run %s)" % (
+                                   bf.count(py_result['total']), bf.concurrency(int(concurrency)),
+                                   bf.count(int(num_requests)), bf.seconds(min_run_s)))
                                if min_run_s and py_result['total'] > int(num_requests) else
-                               "%s requests, concurrency %s (closed loop)" % (num_requests, concurrency))),
-            ("Ramp", ("%s s per step after a %s s warm-up, up to concurrency %s; stopped at concurrency %s: %s" % (
-                step_s, RAMP_WARMUP_S, max_c, ramp[-1]['concurrency'], bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Run a concurrency ramp' is off)"),
-            ("Latency target", ("p%d <= %g ms" % (target_pct, float(target_ms))) if target_ms else None),
-            ("API node CPU cores (entered)", self.config.get('cpu_cores') or None),
+                               "%s requests, concurrency %s (closed loop)" % (bf.count(int(num_requests)),
+                                                                             bf.concurrency(int(concurrency))))),
+            ("Ramp", ("%s per step after a %s warm-up, up to concurrency %s; stopped at concurrency %s: %s" % (
+                bf.seconds(step_s), bf.seconds(RAMP_WARMUP_S), bf.concurrency(max_c), bf.concurrency(ramp[-1]['concurrency']),
+                bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Run a concurrency ramp' is off)"),
+            ("Latency target", ("p%d <= %s" % (target_pct, bf.ms(float(target_ms)))) if target_ms else None),
+            ("API node CPU cores (entered)", bf.cores(self.config.get('cpu_cores')) if self.config.get('cpu_cores') else None),
             ("Pod resources (detected)", next((t for t in (getattr(col, 'limits_text', lambda: None)() for col in collectors) if t), None)),
         ]
         main_desc = conditions[[k for k, _ in conditions].index("Main run")][1]
-        ramp_desc = ("%s s steps at concurrency %s" % (step_s, ", ".join(str(st['concurrency']) for st in ramp))) if ramp else ""
+        ramp_desc = ("%s steps at concurrency %s" % (bf.seconds(step_s), ", ".join(bf.concurrency(st['concurrency']) for st in ramp))) if ramp else ""
         util = self._utilization_html(collectors, ramp, cap, cores, ab_start, ab_end, ev['pauses'], ev['pause_lag'],
                                       peak_found=assessment['facts']['ramp']['band'] == 'found')
         return br.render_html(composed, {
@@ -491,10 +499,11 @@ class MyRunnable(Runnable):
     def _connections_text(keep_alive, ab_keep_alive=None):
         """The connections setting, with what Apache Bench reported when keep-alive was on. ab_keep_alive: (keep-alive
         requests, total) from its output."""
+        import benchmark_format as bf
         if not keep_alive:
             return "new TCP connection per request"
         if ab_keep_alive:
-            return "keep-alive requested; ab reported %d keep-alive requests of %d" % tuple(ab_keep_alive)
+            return "keep-alive requested; ab reported %s keep-alive requests of %s" % tuple(bf.count(v) for v in ab_keep_alive)
         return "keep-alive requested"
 
     def _test_mode_text(self):
@@ -546,24 +555,24 @@ class MyRunnable(Runnable):
     @staticmethod
     def _python_summary_text(r, ramp, ramp_stop=None):
         """Plain-text digest of the run for the macro log (survives truncation of the HTML result)."""
-        def f(v):
-            return "n/a" if v is None else "%.2f" % v
-        lines = ["BENCHMARK SUMMARY (%s): total=%d failed=%d wall=%.2fs rps=%s mean=%sms min=%sms max=%sms" % (
-            r['generator'], r['total'], r['failed'], r['wall_s'], f(r['rps']), f(r['latency_ms']),
-            f(r['min_ms']), f(r['max_ms']))
-            + (" served=%s" % f(r['served_rps']) if r.get('mode') == 'open' and r.get('served_rps') is not None else "")]
-        lines.append("Percentiles (ms): " + ", ".join("p%s=%s" % (p, f(v)) for p, v in r['percentiles_ms'].items()))
+        import benchmark_format as bf
+        pc = dict(("p%g" % p, v) for p, v in r['percentiles_ms'].items())   # format: percentile names, not values
+        lines = ["BENCHMARK SUMMARY (%s): total=%s failed=%s wall=%s rps=%s mean=%s min=%s max=%s" % (
+            r['generator'], bf.count(r['total']), bf.count(r['failed']), bf.seconds(r['wall_s']), bf.rps(r['rps']),
+            bf.ms(r['latency_ms']), bf.ms(r['min_ms']), bf.ms(r['max_ms']))
+            + (" served=%s" % bf.rps(r['served_rps']) if r.get('mode') == 'open' and r.get('served_rps') is not None else "")]
+        lines.append("Percentiles: " + ", ".join("%s=%s" % (k, bf.step_ms(pc, k)) for k in pc))
         if r.get('generator_cpu_pct') is not None:
-            lines.append("Generator CPU: %.1f%%, loop lag p99: %s, generator_bound=%s" % (
-                r['generator_cpu_pct'], "n/a" if r.get('loop_lag_p99_ms') is None else "%.2fms" % r['loop_lag_p99_ms'], r.get('generator_bound')))
+            lines.append("Generator CPU: %s, loop lag p99: %s, generator_bound=%s" % (
+                bf.cpu_pct(r['generator_cpu_pct']), bf.ms(r.get('loop_lag_p99_ms')), r.get('generator_bound')))
         if r['errors']:
-            lines.append("Errors: " + ", ".join("%s x%d" % kv for kv in r['errors'].items()))
+            lines.append("Errors: " + ", ".join("%s x%s" % (k, bf.count(v)) for k, v in r['errors'].items()))
             for k, v in (r.get('error_samples') or {}).items():
                 lines.append("First %s response body: %s" % (k, v))
         for step in ramp or []:
-            lines.append("Ramp c=%s: rps=%s latency=%sms failed=%s gen_cpu=%s%% gen_bound=%s" % (
-                step.get('concurrency'), f(step.get('rps')), f(step.get('latency_ms')), step.get('failed'),
-                f(step.get('gen_cpu_pct')), step.get('gen_bound')))
+            lines.append("Ramp c=%s: rps=%s latency=%s failed=%s gen_cpu=%s gen_bound=%s" % (
+                bf.concurrency(step.get('concurrency')), bf.rps(step.get('rps')), bf.ms(step.get('latency_ms')),
+                bf.count(step.get('failed')), bf.cpu_pct(step.get('gen_cpu_pct')), step.get('gen_bound')))
         if ramp_stop:
             lines.append("Ramp stopped: %s" % ramp_stop)
         return "\n".join(lines)
@@ -573,14 +582,14 @@ class MyRunnable(Runnable):
         """How busy the load generator was during the main run (shown in the test conditions)."""
         import os
         import benchmark_wording as bw
-        import benchmark_loadgen as lg
         if not r or r.get('generator_cpu_pct') is None:
             return None
-        unit = "of all %d cores" % (os.cpu_count() or 1) if r['generator'] == 'vegeta' else "of one core"
+        unit = "of all %s cores" % bw.cores(os.cpu_count() or 1) if r['generator'] == 'vegeta' else "of one core"
         text = "CPU %s %s" % (bw.cpu_pct(r['generator_cpu_pct']), unit)
         if r.get('loop_lag_p99_ms') is not None:
-            text += "; event-loop lag p99 %.1f ms" % r['loop_lag_p99_ms']
-        return text + (" (above its limit: more than 80%% CPU, or more than %g ms event-loop lag)" % lg.LOOP_LAG_WARN_MS
+            text += "; event-loop lag p99 %s" % bw.ms(r['loop_lag_p99_ms'])
+        # the band edges are words, as in the report's sentences (80%, 20 ms), not measured values
+        return text + (" (above its limit: more than 80% CPU, or more than 20 ms event-loop lag)"
                        if r.get('generator_bound') else "")
 
     @staticmethod
@@ -605,14 +614,14 @@ class MyRunnable(Runnable):
         html += "<h3>Main run: result</h3>"
         # an open loop shows what the node served: above its capacity most answers are quick rejections
         open_loop = r.get('mode') == 'open'
-        html += "<table border='1' cellpadding='4'><tr><th>Requests</th><th>Failed</th><th>Wall time (s)</th>" \
+        html += "<table border='1' cellpadding='4'><tr><th>Requests</th><th>Failed</th><th>Wall time</th>" \
                 "<th>%s</th><th>Mean</th><th>Min</th><th>Max</th></tr>" % (
                     br.SERVED_HEAD if open_loop else "Requests/s")
         # the shared formatters, so a figure here reads as it does in the summary and the other tables
-        html += "<tr><td>%d</td><td>%d</td><td>%.2f</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr></table>" % (
-            r['total'], r['failed'], r['wall_s'], bw.rps(br.served(r) if open_loop else r['rps']), bw.ms(r['latency_ms']),
+        html += "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr></table>" % (
+            bw.whole(r['total']), bw.whole(r['failed']), bw.seconds(r['wall_s']), bw.rps(br.served(r) if open_loop else r['rps']), bw.ms(r['latency_ms']),
             bw.ms(r['min_ms']), bw.ms(r['max_ms']))
-        pc = dict(("p%g" % p, v) for p, v in r['percentiles_ms'].items())
+        pc = dict(("p%g" % p, v) for p, v in r['percentiles_ms'].items())   # format: percentile names, not values
         html += "<h3>Main run: latency percentiles (successful requests)</h3><table border='1' cellpadding='4'><tr>"
         html += "".join("<th>%s</th>" % k for k in pc)
         html += "</tr><tr>" + "".join("<td>%s</td>" % bw.step_ms(pc, k) for k in pc) + "</tr></table>"
@@ -659,6 +668,7 @@ class MyRunnable(Runnable):
         import base64
         import pandas as pd
         import matplotlib.pyplot as plt
+        import benchmark_format as bf
         import benchmark_report as br
         import benchmark_verdict as bv
 
@@ -673,11 +683,16 @@ class MyRunnable(Runnable):
                 window = df.iloc[table['kept']]
                 summary = window.groupby('node').agg(avg_cpu=('cpu_pct', 'mean'), peak_cpu=('cpu_pct', 'max'),
                                                      avg_mem_mb=('mem_used_mb', 'mean'), peak_mem_mb=('mem_used_mb', 'max'),
-                                                     samples=('t', 'count')).round(1)
-                summary.columns = ["Avg CPU (%)", "Peak CPU (%)", "Avg memory (MiB)", "Peak memory (MiB)", "Samples"]
+                                                     samples=('t', 'count'))
+                summary.columns = ["Avg CPU", "Peak CPU", "Avg memory", "Peak memory", "Samples"]
                 summary.index.name = "Pod" if kube else "Host"
                 html += "<h3>API node utilization during the main run (measured: %s)</h3>" % self.config.get('collector')
-                html += summary.to_html()
+
+                def nan(f):   # a missing figure is n/a
+                    return lambda v: f(None if pd.isna(v) else v)
+                html += summary.to_html(formatters={"Avg CPU": nan(bf.cpu_pct), "Peak CPU": nan(bf.cpu_pct),
+                                                    "Avg memory": nan(bf.mib), "Peak memory": nan(bf.mib),
+                                                    "Samples": nan(bf.count)})
             fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(8, 6))
             for node, g in df.groupby('node'):
                 marker = 'o' if len(g) <= 30 else None   # few readings (metrics-server): show where each one is
@@ -690,7 +705,7 @@ class MyRunnable(Runnable):
                     continue
                 for ax in (ax1, ax2):
                     ax.axvspan(st['t_start'], st['t_end'], color='tab:blue' if i % 2 == 0 else 'tab:orange', alpha=0.08)
-                ax1.text((st['t_start'] + st['t_end']) / 2, 1.01 if i % 2 == 0 else 1.07, "c=%d" % st['concurrency'], fontsize=7, ha='center',
+                ax1.text((st['t_start'] + st['t_end']) / 2, 1.01 if i % 2 == 0 else 1.07, "c=%s" % bf.concurrency(st['concurrency']), fontsize=7, ha='center',
                          transform=ax1.get_xaxis_transform())
             ax1.set_ylabel('API node CPU use (%)'); ax2.set_ylabel('API node memory in use (MiB)'); ax2.set_xlabel('Time since the test started (seconds)')
             ax1.legend(fontsize=7)
@@ -699,7 +714,7 @@ class MyRunnable(Runnable):
             total = float(totals.max()) if len(totals) else None
             if total:
                 ax2.axhline(total, color='grey', linestyle='--', linewidth=1)
-                ax2.text(0.99, 0.94, "total %.0f MiB" % total, transform=ax2.transAxes, fontsize=7, ha='right', va='top')
+                ax2.text(0.99, 0.94, "total %s" % bf.mib(total), transform=ax2.transAxes, fontsize=7, ha='right', va='top')
             ax2.set_ylim(0, (total or float(df.mem_used_mb.max())) * 1.1)
             buf = io.BytesIO()
             fig.savefig(buf, format='png'); plt.close(fig)
@@ -717,7 +732,7 @@ class MyRunnable(Runnable):
             if chart:
                 html += "<h3>Ramp: throughput and response time by concurrency (measured from outside the node)</h3>" + chart
             html += "<h3>Ramp: results per concurrency level</h3>"
-            html += br.ramp_table_html(ramp, cap, "of all %d cores" % (os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core",
+            html += br.ramp_table_html(ramp, cap, "of all %s cores" % bf.cores(os.cpu_count() or 1) if self.config.get('load_generator') == "vegeta" else "of one core",
                                        peak_found=peak_found)
             if samples and self.config.get('collector') == 'ssh' and len(collectors) == 1:   # one host's cores
                 html += br.measured_cpu_details_html(ramp, cores)

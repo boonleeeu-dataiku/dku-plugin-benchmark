@@ -5,7 +5,7 @@ What the node can do:
 - Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to concurrency 32.
 - At the peak the node used 70% to under 90% of its CPU: busy, but not full.
 - One request at a time took 4.5 ms (median) and 5.0 ms (mean).
-- Latency target (p95 response time of 50 ms): met at concurrency 1, 2, 4 and 8, not at 16 and 32. The most throughput within it was 1100 requests/s, at concurrency 8.
+- Latency target (p95 response time of 50.0 ms): met at concurrency 1, 2, 4 and 8, not at 16 and 32. The most throughput within it was 1100 requests/s, at concurrency 8.
 Your load:
 - One run at concurrency 8: 1095 requests/s served (p50 6.9 ms, p95 9.6 ms, p99 14.0 ms).
 - No requests failed.

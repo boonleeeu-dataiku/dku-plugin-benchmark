@@ -210,8 +210,8 @@ def test_main_run_cpu_leaves_out_the_pauses_between_repeats():
     pauses = [(30.0, 35.0)]
     assert all(x["cpu_pct"] == 100.0 for x in bc.without_pauses(col.samples, pauses, 1.2))
     args = ([col], None, None, 2.0, 0.5, 65.0)
-    assert "<td>100.0</td>" in r._utilization_html(*args, pauses=pauses)["utilization"]
-    assert "<td>92.3</td>" in r._utilization_html(*args)["utilization"]
+    assert "<td>100.0%</td>" in r._utilization_html(*args, pauses=pauses)["utilization"]
+    assert "<td>92.3%</td>" in r._utilization_html(*args)["utilization"]
     assert _bands("ssh", col.samples, 0.5, 65.0, pauses)["pauses_left_out"] == "yes"
     assert _bands("ssh", col.samples, 0.5, 65.0)["pauses_left_out"] == "no"
 
@@ -223,7 +223,7 @@ def test_main_run_cpu_leaves_out_the_reading_left_over_from_the_ramp():
         for t in range(1, 41)])
     gaps = bc.main_run_gaps(col.samples, 10.5, 40.0, [], 1.2)
     html = r._utilization_html([col], None, None, 2.0, 10.5, 40.0, pauses=gaps)["utilization"]
-    assert "<td>5.0</td>" in html and "<td>87.0</td>" not in html
+    assert "<td>5.0%</td>" in html and "<td>87.0%</td>" not in html
     assert _bands("ssh", col.samples, 10.5, 40.0) == {"start_left_out": "yes", "pauses_left_out": "no",
                                                        "main_readings_few": "no", "main_readings_none": "no"}
     # even with too few readings to spare one, the one begun before the run is left out
@@ -240,8 +240,8 @@ def test_kubernetes_readings_from_before_the_run_are_left_out_however_few_remain
 
 
 @pytest.mark.parametrize("extra,message", [
-    ({"ramp_step_seconds": 5}, "Ramp step duration is 5 s"),
-    ({"load_generator": "vegeta", "run_seconds": 30}, "Run length is 30 s"),
+    ({"ramp_step_seconds": 5}, "Ramp step duration is 5.0 s"),
+    ({"load_generator": "vegeta", "run_seconds": 30}, "Run length is 30.0 s"),
 ])
 def test_kubernetes_refuses_short_runs(extra, message):
     cfg = dict({"collector": "kubernetes", "load_generator": "python"}, **extra)
@@ -272,7 +272,7 @@ def test_kubernetes_main_run_cpu_leaves_out_readings_covering_the_pauses():
     assert len(kept) == 8 and min(kept) > 99
     html = _runnable(generator="vegeta")._utilization_html([col], None, None, 2.0, 4.0, 203.0, pauses=pauses,
                                                             pause_lag_s=20)["utilization"]
-    assert "<td>99.4</td>" in html
+    assert "<td>99.4%</td>" in html
     assert bc.pauses_to_leave_out(col.samples, 19.0, 70.0, [(30.0, 60.0)], 20) == []   # too few left: keep all
 
 

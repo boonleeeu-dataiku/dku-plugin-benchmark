@@ -3,7 +3,9 @@ that band. Catalogue: docs/report-wording.md matches WORDING.
 
 After an intended wording change:  UPDATE_CATALOGUE=1 python -m pytest tests/test_wording.py   then review git diff.
 """
+import glob
 import os
+import re
 import string
 
 import pytest
@@ -76,6 +78,25 @@ def test_no_template_gives_a_measure_that_only_places_the_run_in_its_band():
 def test_no_formatter_rounds_toward_a_band():
     assert not hasattr(bw, "pct_floor")
     assert (bw.cpu_pct(90.82), bw.cpu_pct(69.96), bw.cpu_pct(89.94)) == ("90.8%", "70.0%", "89.9%")
+
+
+# A number's own format spec (a float precision, %g, round()) anywhere but benchmark_format. A line may opt out with a
+# "# format: <why>" comment, for what is not a displayed measurement (command arguments, axis ticks, names).
+RAW_NUMBER_FORMAT = re.compile(r"%[-+#0]*[0-9]*(\.[0-9]+)?[fgeG]|\bround\(|\{[^{}]*:[<>^]?[0-9]*\.[0-9]+[fgeG%]\}")
+
+
+def test_numbers_are_printed_only_by_the_unit_formatters():
+    root = os.path.join(os.path.dirname(__file__), "..")
+    files = glob.glob(os.path.join(root, "python-lib", "*.py")) + glob.glob(os.path.join(root, "python-runnables", "*", "*.py"))
+    bad = []
+    for path in files:
+        if path.endswith("benchmark_format.py"):
+            continue
+        with open(path) as f:
+            for n, line in enumerate(f, 1):
+                if RAW_NUMBER_FORMAT.search(line) and "# format:" not in line:
+                    bad.append("%s:%d: %s" % (os.path.basename(path), n, line.strip()))
+    assert not bad, "\n".join(bad)
 
 
 @pytest.mark.parametrize("name", fixture_runs.NAMES)
