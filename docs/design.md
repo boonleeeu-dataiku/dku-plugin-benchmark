@@ -46,4 +46,4 @@ Decide, then render. `benchmark_verdict.evidence()` gathers the run's figures, a
 
 ## Testing
 
-Three layers of `pytest` tests: unit tests of each module; whole macro runs against a simulated API node, with scenarios, snapshots and generated draws checked against what the simulator knows to be true; and, started by hand, the real Python, Apache Bench and vegeta (12.13.0) generators and the real SSH and Kubernetes collectors against a test server. The plan, and how to run each layer, is `tests/TEST_PLAN.md` in the repository.
+`pytest` tests of each module. The 0.10.0 report is tested by its band edges, a check that every band has a sentence, and a few snapshots of saved runs ([report wording spec](report-assessment-spec.md)). Until 0.10.0 ships, the suite also holds the 0.9.x tests: whole macro runs against a simulated API node, and Layer C. The plan, and how to run each layer, is `tests/TEST_PLAN.md` in the repository.
