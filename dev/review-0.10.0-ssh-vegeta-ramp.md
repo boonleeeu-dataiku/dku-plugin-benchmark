@@ -92,3 +92,7 @@ span, so a reading that began before the step is left out): the same averages, p
 Optional, not a fix: this capture would make a second SSH/vegeta snapshot fixture, the only one with a degraded
 shape, `cpu_at_peak` `full`, `position` `past_safe` and steady repeats together (`evidence()` built as in section 1,
 with `cores=2`).
+
+## 4. Outcome
+
+Finding 3 was not fixed as recommended. The user ruled out rounding measured values toward a band. Instead, `e3c2386` takes the measured values out of the band sentences, so they now state the band's range ("90% or more"). It deletes `pct_floor` and shows CPU to one decimal in every table and log line.
