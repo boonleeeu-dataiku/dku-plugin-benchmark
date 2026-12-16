@@ -1,8 +1,7 @@
 name: tests
 
 # The only check that runs on its own: the whole test suite, once, on Python 3.9.
-# Everything else (other Python versions, Layer C, large generated runs) is started
-# by hand: Actions > tests > Run workflow, or the other workflows' Run workflow.
+# Other Python versions are started by hand: Actions > tests > Run workflow.
 on:
   push:
     branches: [main]

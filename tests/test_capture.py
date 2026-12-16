@@ -1,7 +1,9 @@
 """The capture block: one scrubbed JSON line with what a run measured and decided. That the macro writes it once
 per run is checked by tests/test_runnable_report.py."""
+import glob
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python-lib"))
@@ -47,3 +49,15 @@ def test_a_kubernetes_block_says_which_pods_have_no_cpu_limit_by_their_scrubbed_
                          pod_cpu_limit=True, uncapped_pods=["api-7f9c-zzzzz"])
     assert "api-7f9c" not in json.dumps(block)
     assert (block["pod_cpu_limit"], block["uncapped_pods"]) == (True, ["pod-2"])
+
+
+# What a committed capture or fixture must not hold: an IPv4 address, a URL, a host or cluster name, a key
+LEAKS = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|[a-z]+://|\.(?:svc|internal|local|com|net|org|io)\b|PRIVATE KEY", re.I)
+
+
+def test_committed_captures_and_fixtures_are_scrubbed():
+    here = os.path.dirname(__file__)
+    paths = glob.glob(os.path.join(here, "captures", "*.json")) + glob.glob(os.path.join(here, "fixtures", "*.json"))
+    assert paths
+    bad = ["%s: %s" % (os.path.basename(p), m.group(0)) for p in paths for m in LEAKS.finditer(open(p).read())]
+    assert bad == []

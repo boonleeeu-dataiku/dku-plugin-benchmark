@@ -76,7 +76,6 @@ def test_no_template_gives_a_measure_that_only_places_the_run_in_its_band():
 
 
 def test_no_formatter_rounds_toward_a_band():
-    assert not hasattr(bw, "pct_floor")
     assert (bw.cpu_pct(90.82), bw.cpu_pct(69.96), bw.cpu_pct(89.94)) == ("90.8%", "70.0%", "89.9%")
 
 

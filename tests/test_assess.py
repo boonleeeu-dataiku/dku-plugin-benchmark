@@ -219,6 +219,9 @@ def test_apache_bench_failures_count_non_2xx_responses_once():
     a = bv.assess(bv.evidence(generator="ab", ab_text=text, concurrency=32, keep_alive=False))
     assert a["facts"]["main_failures"] == {"band": "some", "figures": {"failed": 26, "total": 5000}}
     assert band(a, "new_connections") == "yes" and band(a, "main_result") == "single"
+    # ab prints "Failed requests: 0" even when every response was an HTTP error
+    ab0 = bv.evidence(generator="ab", ab_text="Failed requests:        0\nNon-2xx responses:      7\n", concurrency=8)
+    assert bv.assess(ab0)["facts"]["main_failures"]["figures"]["failed"] == 7
 
 
 def test_cpu_bands_leave_out_pods_with_a_container_without_a_cpu_limit():

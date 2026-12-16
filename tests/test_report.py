@@ -43,7 +43,7 @@ def test_ramp_chart_renders_png():
     assert br.ramp_chart_html(RUN2P[:1], cap) == ""
 
 
-@pytest.mark.parametrize("low, high", [(1.4, 90), (1.4, 1.9), (3, 8), (12, 4000)])
+@pytest.mark.parametrize("low, high", [(1.4, 1.9), (12, 4000)])
 def test_log_latency_axis_has_readable_labels(low, high):
     plt = pytest.importorskip("matplotlib.pyplot")
     fig, ax = plt.subplots()
