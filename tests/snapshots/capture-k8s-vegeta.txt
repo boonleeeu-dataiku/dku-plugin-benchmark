@@ -15,7 +15,7 @@ Ramp:
 - API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server).
 - The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
 Utilization:
-- CPU is a share of the pod's CPU limit (a container without a limit counts its request): 100% = 2 cores.
+- 100% CPU is 2 cores, the pod's CPU limit.
 Notes:
 - CPU readings that cover time before the main run were left out of its figures.
 - CPU readings from the pauses between the repeated runs were left out of the main run's figures.

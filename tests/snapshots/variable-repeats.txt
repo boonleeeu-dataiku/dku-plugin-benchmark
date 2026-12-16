@@ -1,13 +1,13 @@
 BENCHMARK REPORT SUMMARY
 What the node can do:
-- No ramp was run, so this is not a capacity test: there is no peak, recommended level or safe ceiling. Tick "Run a concurrency ramp" to get them.
+- No ramp was run.
 Your load:
-- 3 runs at concurrency 32: 900 to 1150 requests/s served, more than 10% apart, so one run is not a reliable measure. Figures from the worst run: p50 33 ms, p95 60 ms, p99 81 ms.
+- 3 runs at concurrency 32: 900 to 1150 requests/s served, more than 10% apart. Figures from the worst run: p50 33 ms, p95 60 ms, p99 81 ms.
 - No requests failed.
 - During the main run the node used on average 90% or more of its CPU.
 - 2 notes: see Notes.
 Utilization:
-- CPU is the whole host's use of all its cores: 100% means every core was busy.
+- 100% CPU is all of the host's cores.
 Notes:
 - CPU readings that cover time before the main run were left out of its figures.
 - CPU readings from the pauses between the repeated runs were left out of the main run's figures.

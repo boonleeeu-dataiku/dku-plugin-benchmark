@@ -16,7 +16,7 @@ Ramp:
 - API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server).
 - The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
 Utilization:
-- CPU is the whole host's use of all its cores: 100% means every core was busy.
+- 100% CPU is all of the host's cores.
 Notes:
 - CPU readings that cover time before the main run were left out of its figures.
 

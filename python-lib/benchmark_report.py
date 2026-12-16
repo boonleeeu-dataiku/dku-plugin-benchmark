@@ -367,7 +367,7 @@ def cpu_estimate_html(est):
 
 def legend_html(open_loop=False):
     extra = ("<li><b>Open-loop main run</b>: requests are sent at a fixed rate whether or not earlier ones have "
-             "finished, so Concurrency is not used. The rate sent is in the main run's title.</li>"
+             "finished. The rate sent is in the main run's title.</li>"
              "<li><b>Served/s</b> (open-loop main run): how many requests per second the node answered successfully "
              "during the run. Failed requests are left out.</li>"
              if open_loop else "")
@@ -385,13 +385,13 @@ def legend_html(open_loop=False):
             "<li><b>Degraded</b>: a step past the peak whose throughput fell below 80% of the peak. The safe ceiling is "
             "the last step before the first degraded one.</li>"
             "<li><b>CPU</b>: stated in one of three ranges: under 70%, 70% to under 90%, or 90% or more. "
-            "With several nodes or pods, the busiest one's.</li>"
-            "<li><b>Lagging</b> (ramp table): the step has no CPU reading whose whole window lies inside it, so its "
-            "CPU figure includes load from before the step.</li>"
+            "With several nodes or pods, the busiest one's; for Kubernetes, only pods with a CPU limit on every "
+            "container.</li>"
+            "<li><b>Lagging</b> (ramp table): the step has no CPU reading whose whole window lies inside it.</li>"
             "<li><b>Kubernetes CPU readings</b> average a pod's use over metrics-server's window before each reading "
             "(usually about 15 s). The main run's figures leave out readings whose window began before it.</li>"
-            "<li>The ramp doubles the concurrency (1, 2, 4, 8, ...) up to the maximum ramp concurrency, so the true "
-            "peak can lie between two tested levels. Why it stopped is in the ramp section.</li></ul></details>")
+            "<li>The ramp doubles the concurrency (1, 2, 4, 8, ...) up to the maximum ramp concurrency. "
+            "Why it stopped is in the ramp section.</li></ul></details>")
 
 
 def conditions_html(conditions):

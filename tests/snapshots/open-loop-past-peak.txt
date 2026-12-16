@@ -10,7 +10,7 @@ Your load:
 - A sent rate of 1200 requests/s is at or above the ramp's peak (1010 requests/s).
 - 1 note: see Notes.
 Ramp:
-- API node CPU was not measured (Black-box test mode), so the report gives no API node CPU figures.
+- API node CPU was not measured (Black-box test mode).
 - The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
 Notes:
 - Some failed requests reported "queue is full".

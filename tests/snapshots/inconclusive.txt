@@ -1,10 +1,10 @@
 BENCHMARK REPORT SUMMARY
-Results inconclusive. Some requests took far longer than most, so these figures may describe those delays rather than what the endpoint can handle. Use them as a reference only.
+Results inconclusive. Some requests took far longer than most.
 Ramp:
-- API node CPU was not measured (Black-box test mode), so the report gives no API node CPU figures.
+- API node CPU was not measured (Black-box test mode).
 - The ramp stopped at concurrency 32: two or more steps after one step (the throughput knee) each served less than 10% more than it.
 Notes:
-- More than 10% of the requests opened a new TCP connection, so those requests' response times include connection setup.
+- More than 10% of the requests opened a new TCP connection.
 
 certificate_errors: no
 collector_errors: no

@@ -537,11 +537,10 @@ def find_knee(steps, gain=1.10):
 
 RAMP_STOP_TEXT = {
     "knee_confirmed": "two or more steps after one step (the throughput knee) each served less than 10% more than it",
-    "max_concurrency": "it reached the maximum ramp concurrency. Raise \"Ramp: maximum concurrency\" to test higher "
-                       "levels",
-    "errors": "that step had failed requests, so higher concurrency was not tried",
+    "max_concurrency": "it reached the maximum ramp concurrency",
+    "errors": "that step had failed requests",
     "generator_bound": "in that step the load generator used more than 80% of its CPU, or its event loop lagged more "
-                       "than 20 ms (p99), so higher concurrency was not tried",
+                       "than 20 ms (p99)",
     "knee_unconfirmed": "a throughput knee was confirmed while the ramp ran, but it rests on steps that stalled "
                         "(throughput below 80% of an earlier step while the measured API node CPU was under 30%)",
 }
