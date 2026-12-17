@@ -22,6 +22,8 @@ A DSS plugin with one macro, **Benchmarking**, that load-tests a Dataiku API nod
 
 - Apache Bench (`ab`) on the `PATH` of the DSS host, only for the Apache Bench generator.
 - The `vegeta` binary (v12.x) on the DSS host, only for the vegeta generator.
+
+How to install both on RHEL: [Installing Apache Bench and vegeta](docs/load-generators.md#installing-apache-bench-and-vegeta).
 - A plugin code environment with `matplotlib`, `aiohttp`, `paramiko` and `kubernetes`. pandas comes from DSS.
 
 ## Documentation

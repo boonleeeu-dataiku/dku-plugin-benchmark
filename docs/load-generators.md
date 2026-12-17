@@ -8,7 +8,7 @@ Three load generators are available. All send the same POST payload and feed the
 
 | | Python (asyncio) | Apache Bench | vegeta |
 |---|---|---|---|
-| Install | Nothing (`aiohttp` from the code env) | `ab` on the DSS host's `PATH` | Single binary on the DSS host (`PATH` or "vegeta path") |
+| Install ([how](#installing-apache-bench-and-vegeta)) | Nothing (`aiohttp` from the code env) | `ab` on the DSS host's `PATH` | Single binary on the DSS host (`PATH` or "vegeta path") |
 | Load model | Closed loop | Closed loop | Closed loop (default) or open loop at a fixed rate, both timed |
 | Latency resolution | Sub-millisecond, p50 to p99.9 | Integer milliseconds, coarse percentile table | Nanosecond-level, p50 to p99.9 |
 | Latency basis in open loop | n/a (closed loop only) | n/a | From the actual send time. Workers scale up as needed, so client-side queueing is small |
@@ -16,6 +16,51 @@ Three load generators are available. All send the same POST payload and feed the
 | Client efficiency | Single Python process (one core, GIL) | Single-threaded C | Multi-core Go, the most efficient of the three |
 | Run length | Exactly `Requests` (Kubernetes: at least `Requests` and at least 60 s) | Exactly `Requests` | Timed: Run length seconds (default 30; Kubernetes 60), `Requests` not used |
 | Generator CPU shown | CPU of one core, plus event-loop lag | CPU of one core (ab is single-threaded). Not on Windows | CPU of all cores. Not on Windows |
+
+## Installing Apache Bench and vegeta
+
+The Python generator needs nothing installed. Apache Bench and vegeta run on the DSS host, as the user DSS runs as. The steps below are for RHEL 8 and 9 (on RHEL 7, use `yum` instead of `dnf`), run as root or with `sudo`.
+
+### Apache Bench
+
+`ab` comes in the `httpd-tools` package, which installs `/usr/bin/ab`:
+
+```bash
+sudo dnf install -y httpd-tools
+```
+
+```bash
+ab -V
+```
+
+The macro looks for `ab` on the `PATH` of the DSS process. It has no path setting.
+
+### vegeta
+
+vegeta has no RHEL package: install the single Linux binary from the [vegeta releases](https://github.com/tsenart/vegeta/releases). The plugin is tested with 12.13.0, and a closed loop needs a recent 12.x. On an ARM host (`uname -m` prints `aarch64`), use `linux_arm64` instead of `linux_amd64`.
+
+```bash
+VEGETA_VERSION=12.13.0
+curl -fsSL -o /tmp/vegeta.tar.gz "https://github.com/tsenart/vegeta/releases/download/v${VEGETA_VERSION}/vegeta_${VEGETA_VERSION}_linux_amd64.tar.gz"
+sudo tar -xzf /tmp/vegeta.tar.gz -C /usr/local/bin vegeta
+sudo chmod 755 /usr/local/bin/vegeta
+```
+
+```bash
+vegeta -version
+```
+
+Without internet access on the DSS host, download the archive on another machine and copy it over. If `/usr/local/bin` is not on the `PATH` of the DSS process, set "vegeta path" to `/usr/local/bin/vegeta`.
+
+### Check as the DSS user
+
+Replace `dataiku` with the user DSS runs as:
+
+```bash
+sudo -u dataiku bash -lc 'command -v ab vegeta'
+```
+
+Each tool found prints its path. The DSS process's `PATH` can differ from a login shell's: if a run still says vegeta is not found, set "vegeta path". `ab` installs to `/usr/bin`.
 
 ## Strengths
 

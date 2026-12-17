@@ -45,7 +45,7 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Parameter | Description |
 |---|---|
 | Request timeout (s) | Python and vegeta. Per-request timeout (default 60). Not used by Apache Bench |
-| vegeta path | vegeta only. Optional full path to the binary if it is not on the DSS host's `PATH` |
+| vegeta path | vegeta only. Optional full path to the binary if it is not on the DSS host's `PATH` ([install](load-generators.md#installing-apache-bench-and-vegeta)) |
 | Ramp: maximum concurrency | Safety cap for the ramp (default 128). The ramp normally stops earlier |
 | Ramp step duration (s) | Length of each ramp step, the same for every generator. Empty means 5 s, or 60 s in Kubernetes mode, where less than 45 s is refused |
 

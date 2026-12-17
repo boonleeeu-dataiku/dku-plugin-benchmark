@@ -5,7 +5,7 @@
 | Document | Read it to… |
 |---|---|
 | [Parameter reference](parameters.md) | See every macro parameter, in the order the macro shows them |
-| [Load generators](load-generators.md) | Choose between Python, Apache Bench and vegeta, and between closed and open loop |
+| [Load generators](load-generators.md) | Choose between Python, Apache Bench and vegeta, and between closed and open loop; install Apache Bench and vegeta |
 | [Test modes](test-modes.md) | Set up black-box, SSH or Kubernetes measurement |
 | [Reading the report](reading-the-report.md) | Read the capacity summary, the sections, the notes and the macro log |
 | [Settings matrix](settings-matrix.md) | See which settings apply under each generator, loop type, ramp and test mode |
