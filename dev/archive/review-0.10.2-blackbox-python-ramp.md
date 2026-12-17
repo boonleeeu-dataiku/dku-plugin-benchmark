@@ -6,11 +6,11 @@ main run at concurrency 32 with 20000 requests and keep-alive. "Infer utilizatio
 entered**, so there is no CPU estimate.
 
 The previous black-box Python review, without the ramp, is
-[archive/review-0.10.2-blackbox-python.md](archive/review-0.10.2-blackbox-python.md).
+[archive/review-0.10.2-blackbox-python.md](review-0.10.2-blackbox-python.md).
 
 The inputs are the macro log and the HTML report. Both stay outside the repository because they name the endpoint's
 address and the generator host. The scrubbed capture is
-[`tests/captures/real-blackbox-python-ramp-0.10.2.json`](../tests/captures/real-blackbox-python-ramp-0.10.2.json). It
+[`tests/captures/real-blackbox-python-ramp-0.10.2.json`](../../tests/captures/real-blackbox-python-ramp-0.10.2.json). It
 has no readings, and no address, URL or key.
 
 **Result: no faults.**
