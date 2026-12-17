@@ -41,7 +41,7 @@ Legend: ✅ used, ❌ not used, ⚠️ partly used, – not possible.
 | `ramp_step_seconds` | ✅ same for all generators (empty: 5 s; Kubernetes: 60 s, minimum 45 s) | ❌ |
 | `cpu_cores` | ✅ black-box only (see section 4) | ❌ hidden |
 | `num_requests` / `concurrency` / `run_seconds` | ✅ size the main run, which follows the ramp (ramp steps are timed, at 1, 2, 4, …, and ignore them) | ✅ size the only run |
-| Summary | peak, recommended concurrency, shape past the peak, CPU at the peak | "No ramp was run." and the main run |
+| Summary | peak, lowest concurrency reaching 90% of it, shape past the peak, CPU at the peak | "No ramp was run." and the main run |
 | Node CPU | per ramp step plus main run | main run only |
 
 ## 4. Test mode (independent of generator)

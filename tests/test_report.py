@@ -20,7 +20,7 @@ RUN2P = [{"concurrency": c, "rps": r, "latency_ms": m, "p50": a, "p95": b, "p99"
 def test_ramp_table_marks_rows_and_columns():
     cap = bc.analyze_capacity(RUN2P)
     html = br.ramp_table_html(RUN2P, cap)
-    assert "peak, recommended" in html and "degraded" in html
+    assert "peak, lowest at 90% of peak" in html and "degraded" in html
     assert "<th>p95</th>" in html and "<th>Load generator CPU</th>" in html
     no_gen = br.ramp_table_html([{k: v for k, v in s.items() if k != "gen_cpu_pct"} for s in RUN2P], cap)
     assert "Load generator CPU" not in no_gen

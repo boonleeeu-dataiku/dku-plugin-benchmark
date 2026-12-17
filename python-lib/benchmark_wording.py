@@ -36,16 +36,15 @@ WORDING = {
     },
     "recommended": {
         "none": "",
-        "found": "**Recommended concurrency: {rec_c}**, the lowest level that reached 90% of the peak: {rec_rps} "
-                 "requests/s ({rec_latency}).",
+        "found": "**Concurrency {rec_c} was the lowest level that reached 90% of the peak:** {rec_rps} requests/s "
+                 "({rec_latency}).",
     },
     "shape": {
         "none": "",
         "rising": "Throughput was highest at concurrency {max_c}, the highest level with a measured throughput.",
         "flattened": "Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to "
                      "concurrency {max_c}.",
-        "degraded": "**Safe ceiling: concurrency {safe_c}.** At concurrency {degraded_c}, throughput fell below 80% "
-                    "of the peak.",
+        "degraded": "At concurrency {degraded_c}, throughput fell below 80% of the peak.",
     },
     "cpu_at_peak": dict([("unknown", "")] + [(b, "At the peak {who} used " + w)
                                              for b, w in sorted(_CPU_WORDS.items())]),
@@ -78,10 +77,10 @@ WORDING = {
         for b, w in sorted(_CPU_WORDS.items())]),
     "position": {
         "none": "",
-        "below_rec": "{load} is below the recommended concurrency ({rec_c}).",
-        "at_rec": "{load} is the recommended concurrency.",
-        "past_rec": "{load} is above the recommended concurrency ({rec_c}).",
-        "past_safe": "**{load} is above the safe ceiling ({safe_c}).**",
+        "below_rec": "{load} is below concurrency {rec_c}, the lowest level that reached 90% of the peak.",
+        "at_rec": "{load} is the lowest level that reached 90% of the peak.",
+        "past_rec": "{load} is above concurrency {rec_c}, the lowest level that reached 90% of the peak.",
+        "past_safe": "{load} is above concurrency {safe_c}, the last step before throughput fell below 80% of the peak.",
         "open_below": "{load} is below 90% of the ramp's peak ({peak_rps} requests/s).",
         "open_near": "{load} is at least 90% of the ramp's peak ({peak_rps} requests/s), but below it.",
         "open_past": "**{load} is at or above the ramp's peak ({peak_rps} requests/s).**",

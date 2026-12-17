@@ -1,7 +1,7 @@
 {
     "meta": {
         "label": "Benchmarking",
-        "description": "Load-test a Dataiku API endpoint: throughput, response times and safe concurrency.",
+        "description": "Load-test a Dataiku API endpoint: throughput, response times and concurrency.",
         "icon": "icon-stethoscope"
     },
 
@@ -320,7 +320,7 @@
             "label": "Run a concurrency ramp",
             "type": "BOOLEAN",
             "defaultValue": true,
-            "description": "Finds peak throughput and recommended concurrency: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Works in every test mode. In black-box mode, API node CPU is estimated only when its CPU cores are entered."
+            "description": "Finds the peak throughput and the lowest concurrency reaching 90% of it: after a short warm-up, fixed-duration runs at concurrency 1, 2, 4, ... that continue until the throughput knee is confirmed (or the maximum below is reached). Works in every test mode. In black-box mode, API node CPU is estimated only when its CPU cores are entered."
         },
         {
             "name": "sep_k8s_ramp",

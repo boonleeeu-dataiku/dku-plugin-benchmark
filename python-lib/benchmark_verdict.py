@@ -228,7 +228,7 @@ FIGURES = {
              "generator_limited": ("best_load", "best_rps"), "found": ("peak_rps", "peak_c", "peak_latency")},
     "recommended": {"none": (), "found": ("rec_c", "rec_rps", "rec_latency")},
     "shape": {"none": (), "rising": ("max_c",), "flattened": ("max_c",),
-              "degraded": ("safe_c", "degraded_c")},
+              "degraded": ("degraded_c",)},
     "cpu_at_peak": dict((b, () if b == "unknown" else ("who",)) for b in _CPU),
     "idle": {"none": (), "measured": ("idle_p50", "idle_mean")},
     "target": {"none_set": (), "met_all": ("target",), "best_level": ("target", "met_c", "missed_c", "target_c",
@@ -490,7 +490,7 @@ def assess(ev):
         shape = shape_band(ramp, cap)
         if shape == "degraded":
             deg = cap["degraded_at"]
-            put("shape", shape, safe_c=safe["concurrency"] if safe else None, degraded_c=deg["concurrency"])
+            put("shape", shape, degraded_c=deg["concurrency"])
         else:
             put("shape", shape, max_c=_measured(ramp)[-1]["concurrency"])
         nc = ev["judged_cpu_by_c"].get(peak["concurrency"])

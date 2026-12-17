@@ -2,6 +2,9 @@
 
 # Changelog
 
+## 0.10.3
+- **No "safe ceiling" or "recommended concurrency".** Both judged the run: a step past the drop can still serve every request, only more slowly, and "recommended" was advice. The summary now states the facts only. "Concurrency 8 was the lowest level that reached 90% of the peak: …" replaces "Recommended concurrency: 8, …", and "At concurrency 16, throughput fell below 80% of the peak." replaces "Safe ceiling: concurrency 8. At concurrency 16, …". Where the main run sits reads, for example, "Concurrency 32 is above concurrency 8, the last step before throughput fell below 80% of the peak.", no longer in bold. The ramp table's Note column says "lowest at 90% of peak", and the legend no longer defines a safe ceiling. Raised while reading a real black-box ramp run of 0.10.2.
+
 ## 0.10.2
 - **The stalled-step and delay checks judge CPU only from pods with a CPU limit on every container**, as the summary's CPU sentences do since 0.10.1. A pod without one was still counted, its CPU measured against its request: it could mark a ramp step stalled, or stop the delay check from marking the results inconclusive. When no pod has a CPU limit on every container, these checks run without CPU, as in black-box mode. Found by reading the code in the review of the first real Kubernetes run of 0.10.1.
 - **CPU cores of the API node** is shown in black-box mode only, and used only there. In Kubernetes mode it had no effect on any figure.

@@ -19,8 +19,8 @@
 
 - The **peak**: the highest throughput of a usable step, with its response times. Or why the ramp found none: no ramp was run; fewer than 2 steps gave usable results (and whether requests took longer than a step); throughput stalled while the CPU was under 30%; or the load generator reached its limit (more than 80% of its CPU, or event-loop lag above 20 ms).
 - With a peak:
-  - the **recommended concurrency**: the lowest level reaching 90% of the peak;
-  - one of: a **safe ceiling** (a later step fell below 80% of the peak), throughput **highest at the highest level**, or throughput that **stopped growing** past the peak;
+  - the **lowest concurrency reaching 90% of the peak**;
+  - one of: a later step whose throughput **fell below 80% of the peak**, throughput **highest at the highest level**, or throughput that **stopped growing** past the peak;
   - the **CPU at the peak**;
   - how long **one request at a time** took (median and mean);
   - the **latency target**, if set: met at every level, at some (named), or at none.
@@ -31,7 +31,7 @@
 - The **result**: one run, or several runs within 10% of each other, or more than 10% apart. With repeats, the figures are the worst run's: the most failures, then the lowest throughput.
 - **Failed requests** over all the runs: none, 1% or less, or more than 1%.
 - The node's **CPU** during the main run.
-- With a peak, **where the load sits**: below, at or above the recommended concurrency, or above the safe ceiling (closed loop); below 90% of the peak, from 90% to under it, or at or above it (open loop); or, in either loop, more than 1.1 times the peak served.
+- With a peak, **where the load sits**: below, at or above the lowest concurrency reaching 90% of the peak, or above the last step before throughput fell below 80% of the peak (closed loop); below 90% of the peak, from 90% to under it, or at or above it (open loop); or, in either loop, more than 1.1 times the peak served.
 - How many **notes** there are.
 
 **CPU** is the busiest node's or pod's average, stated as its range only: under 70%, 70% to under 90%, or 90% or more. The measured value is in the tables, to one decimal (90.82% is 90.8%), never rounded toward a range. CPU is not stated:
@@ -43,7 +43,7 @@
 
 | Section | Shown when | Holds |
 |---|---|---|
-| **Concurrency ramp** | the ramp ran | A chart of requests/s and p50/p95/p99 per concurrency, with the latency target and degraded levels. A table adding the mean, failed requests, generator CPU and, with SSH or Kubernetes, node CPU, with a Note column (peak, recommended, degraded, failed requests, stalled, delayed requests, requests longer than the step). Where the CPU figures come from and why the ramp stopped. Black-box with the cores entered: the CPU estimate (highest ramp throughput x the mean time of one request / cores). SSH with one host: the measured CPU per request |
+| **Concurrency ramp** | the ramp ran | A chart of requests/s and p50/p95/p99 per concurrency, with the latency target and degraded levels. A table adding the mean, failed requests, generator CPU and, with SSH or Kubernetes, node CPU, with a Note column (peak, lowest at 90% of peak, degraded, failed requests, stalled, delayed requests, requests longer than the step). Where the CPU figures come from and why the ramp stopped. Black-box with the cores entered: the CPU estimate (highest ramp throughput x the mean time of one request / cores). SSH with one host: the measured CPU per request |
 | **Main run** | always | The generator's call, the result table, latency percentiles and each request's response time (Apache Bench: its own output). One row per repeat. The failed requests of every ramp step and main run, by kind, with the first error response body |
 | **API node CPU and memory** | SSH or Kubernetes | CPU and memory of each node or pod during the main run, a chart over the whole test, and what 100% CPU is |
 | **Notes** | any note is true | One line each. The list is in the [spec](report-assessment-spec.md#3-facts-and-bands) |

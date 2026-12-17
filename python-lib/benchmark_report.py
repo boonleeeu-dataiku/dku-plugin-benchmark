@@ -179,7 +179,7 @@ def timeline_title(with_ramp):
 SERVED_HEAD = "Served/s"   # an open-loop run's successful responses per second
 
 # The labels of the ramp table's Note column
-ROW_LABELS = {"peak": "peak", "recommended": "recommended", "degraded": "degraded", "failed": "failed requests",
+ROW_LABELS = {"peak": "peak", "recommended": "lowest at 90% of peak", "degraded": "degraded", "failed": "failed requests",
               "stalled": "stalled (CPU under 30%)", "delayed": "delayed requests", "highest_usable": "most throughput (no peak)",
               "slow": "requests longer than the step, not used"}
 
@@ -381,9 +381,8 @@ def legend_html(open_loop=False):
             "<li><b>Peak</b>: the ramp step with the highest throughput, among the steps without failed requests when "
             "there are any. Stalled steps, and steps whose requests took longer than the step, are not used. When the "
             "summary gives no peak, the ramp table marks the step with the most throughput instead.</li>"
-            "<li><b>Recommended</b>: the lowest concurrency reaching 90% of the peak.</li>"
-            "<li><b>Degraded</b>: a step past the peak whose throughput fell below 80% of the peak. The safe ceiling is "
-            "the last step before the first degraded one.</li>"
+            "<li><b>Lowest at 90% of peak</b>: the lowest concurrency reaching 90% of the peak.</li>"
+            "<li><b>Degraded</b>: a step past the peak whose throughput fell below 80% of the peak.</li>"
             "<li><b>CPU</b>: stated in one of three ranges: under 70%, 70% to under 90%, or 90% or more. "
             "With several nodes or pods, the busiest one's; for Kubernetes, only pods with a CPU limit on every "
             "container.</li>"

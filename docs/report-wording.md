@@ -28,7 +28,7 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | Band | Sentence |
 |---|---|
 | `none` | *(empty)* |
-| `found` | **Recommended concurrency: 8**, the lowest level that reached 90% of the peak: 1100 requests/s (p50 6.8 ms, p95 9.5 ms, p99 14.2 ms). |
+| `found` | **Concurrency 8 was the lowest level that reached 90% of the peak:** 1100 requests/s (p50 6.8 ms, p95 9.5 ms, p99 14.2 ms). |
 
 ## `shape`
 
@@ -37,7 +37,7 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | `none` | *(empty)* |
 | `rising` | Throughput was highest at concurrency 64, the highest level with a measured throughput. |
 | `flattened` | Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to concurrency 64. |
-| `degraded` | **Safe ceiling: concurrency 16.** At concurrency 32, throughput fell below 80% of the peak. |
+| `degraded` | At concurrency 32, throughput fell below 80% of the peak. |
 
 ## `cpu_at_peak`
 
@@ -95,10 +95,10 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | Band | Sentence |
 |---|---|
 | `none` | *(empty)* |
-| `below_rec` | Concurrency 4 is below the recommended concurrency (8). |
-| `at_rec` | Concurrency 8 is the recommended concurrency. |
-| `past_rec` | Concurrency 12 is above the recommended concurrency (8). |
-| `past_safe` | **Concurrency 32 is above the safe ceiling (16).** |
+| `below_rec` | Concurrency 4 is below concurrency 8, the lowest level that reached 90% of the peak. |
+| `at_rec` | Concurrency 8 is the lowest level that reached 90% of the peak. |
+| `past_rec` | Concurrency 12 is above concurrency 8, the lowest level that reached 90% of the peak. |
+| `past_safe` | Concurrency 32 is above concurrency 16, the last step before throughput fell below 80% of the peak. |
 | `open_below` | A sent rate of 1000 requests/s is below 90% of the ramp's peak (1150 requests/s). |
 | `open_near` | A sent rate of 1100 requests/s is at least 90% of the ramp's peak (1150 requests/s), but below it. |
 | `open_past` | **A sent rate of 1200 requests/s is at or above the ramp's peak (1150 requests/s).** |

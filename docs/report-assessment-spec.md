@@ -58,7 +58,7 @@ evidence()               what was measured, with the main run's readings selecte
 | | `found` | A peak was found. |
 | `recommended` | `none`, `found` | The lowest level reaching 90% of the peak. |
 | `shape` | `none` | No peak. |
-| | `degraded` | A later step fell below 80% of the peak. The safe ceiling is the last step before it. |
+| | `degraded` | A later step fell below 80% of the peak. |
 | | `rising` | The highest measured step had the most throughput. |
 | | `flattened` | Otherwise. |
 | `cpu_at_peak` | CPU scale | CPU at the peak step. |
@@ -74,7 +74,7 @@ evidence()               what was measured, with the main run's readings selecte
 | `main_failures` | `none`, `some`, `many` | No failed request; 1% or less; more than 1%, over all runs. |
 | `main_cpu` | CPU scale | CPU during the main run. |
 | `position` | `none` | No peak. |
-| | `below_rec`, `at_rec`, `past_rec`, `past_safe` | Closed loop: concurrency below, at, above the recommended level (up to the safe ceiling), above the safe ceiling. |
+| | `below_rec`, `at_rec`, `past_rec`, `past_safe` | Closed loop: concurrency below, at, above the lowest level reaching 90% of the peak (up to the last step before the first degraded one), above that last step. |
 | | `open_below`, `open_near`, `open_past` | Open loop: sent rate below 90% of the peak, from 90% to under the peak, at or above it. |
 | | `above_peak` | Either loop: served throughput more than 1.1 times the peak. Takes precedence. |
 | `notes_count` | `none`, `one`, `several` | How many notes are true. |

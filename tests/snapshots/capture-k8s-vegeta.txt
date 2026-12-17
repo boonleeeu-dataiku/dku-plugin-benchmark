@@ -1,7 +1,7 @@
 BENCHMARK REPORT SUMMARY
 What the node can do:
 - Peak: 2943 requests/s at concurrency 8 (p50 1.3 ms, p95 3.4 ms, p99 34.5 ms).
-- Recommended concurrency: 8, the lowest level that reached 90% of the peak: 2943 requests/s (p50 1.3 ms, p95 3.4 ms, p99 34.5 ms).
+- Concurrency 8 was the lowest level that reached 90% of the peak: 2943 requests/s (p50 1.3 ms, p95 3.4 ms, p99 34.5 ms).
 - Past the peak, throughput stopped growing and stayed at 80% of the peak or more up to concurrency 32.
 - At the peak the pod used 90% or more of its CPU.
 - One request at a time took 2.1 ms (median) and 1.6 ms (mean).
@@ -9,7 +9,7 @@ Your load:
 - 3 runs at concurrency 32: 2751 to 2763 requests/s served, within 10% of each other. Figures from the worst run: p50 3.9 ms, p95 61.2 ms, p99 74.1 ms.
 - No requests failed.
 - During the main run the pod used on average 90% or more of its CPU.
-- Concurrency 32 is above the recommended concurrency (8).
+- Concurrency 32 is above concurrency 8, the lowest level that reached 90% of the peak.
 - 2 notes: see Notes.
 Ramp:
 - API node CPU is read by the test mode's collector (SSH, or Kubernetes metrics-server).

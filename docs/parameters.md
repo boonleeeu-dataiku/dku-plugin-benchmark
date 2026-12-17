@@ -35,7 +35,7 @@ Parameters appear in the macro in this order. For which parameters take effect u
 
 | Parameter | Description |
 |---|---|
-| Run a concurrency ramp | Default on. Runs the ramp that gives the capacity summary (peak, recommended concurrency), its chart and table ([how it runs](test-modes.md#the-ramp-every-mode)) |
+| Run a concurrency ramp | Default on. Runs the ramp that gives the capacity summary (peak, lowest concurrency reaching 90% of it), its chart and table ([how it runs](test-modes.md#the-ramp-every-mode)) |
 | Latency target (ms) | Optional. With the ramp, the summary reports the best tested concurrency and throughput that keep the chosen percentile under this target. Without the ramp, it says whether the main run met it |
 | Latency target percentile | p50, p95 (default) or p99. Shown when a latency target is set |
 | CPU cores of the API node | Optional. Shown when the ramp is on and the test mode is black-box. It gives the CPU estimate in the ramp section; without it there is none |
