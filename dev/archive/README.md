@@ -19,6 +19,7 @@ Finished working notes, kept as a record. Nothing here describes work still to d
 | [review-0.10.1-k8s-vegeta-2.md](review-0.10.1-k8s-vegeta-2.md) | Rebuilt 0.10.1, Kubernetes, vegeta, no ramp. No findings; its note on refusal messages is settled by the rule that they may name the setting to fix |
 | [review-0.10.1-k8s-python.md](review-0.10.1-k8s-python.md) | First Kubernetes Python-generator run (0.10.1, with the ramp). No faults; repeats and the generator-limit stop were not exercised |
 | [review-0.10.2-k8s-python-2.md](review-0.10.2-k8s-python-2.md) | 0.10.2, Kubernetes, Python generator, no ramp. No faults; the uncapped-pod paths were checked by replay with a synthetic pod |
+| [review-0.10.2-ssh-python.md](review-0.10.2-ssh-python.md) | 0.10.2, SSH, Python generator, no ramp. No faults |
 
 ## 0.9.x and earlier
 

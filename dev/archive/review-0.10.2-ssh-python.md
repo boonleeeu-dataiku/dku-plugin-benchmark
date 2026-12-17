@@ -6,7 +6,7 @@ run at concurrency 32 with 20000 requests and keep-alive.
 
 The inputs are the macro log and the HTML report. Both stay outside the repository because they name the host's
 address. The scrubbed capture is
-[`tests/captures/real-ssh-python-0.10.2.json`](../tests/captures/real-ssh-python-0.10.2.json). In it the host is
+[`tests/captures/real-ssh-python-0.10.2.json`](../../tests/captures/real-ssh-python-0.10.2.json). In it the host is
 `node-1`, and there is no address, URL or key.
 
 **Result: no faults.**
