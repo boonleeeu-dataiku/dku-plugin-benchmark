@@ -22,6 +22,7 @@ Finished working notes, kept as a record. Nothing here describes work still to d
 | [review-0.10.2-ssh-python.md](review-0.10.2-ssh-python.md) | 0.10.2, SSH, Python generator, no ramp. No faults |
 | [review-0.10.2-blackbox-python.md](review-0.10.2-blackbox-python.md) | 0.10.2, black-box, Python generator, no ramp, no cores entered. No faults |
 | [review-0.10.2-blackbox-python-ramp.md](review-0.10.2-blackbox-python-ramp.md) | 0.10.2, black-box, Python generator, ramp, no cores entered. No faults; the estimate checked by replay only |
+| [review-0.10.2-blackbox-python-ramp-2.md](review-0.10.2-blackbox-python-ramp-2.md) | 0.10.2, black-box, Python generator, ramp, 2 cores entered: the first real report with the CPU estimate. No faults |
 
 ## 0.9.x and earlier
 

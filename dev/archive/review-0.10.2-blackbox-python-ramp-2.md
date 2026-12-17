@@ -6,11 +6,11 @@ run at concurrency 32 with 20000 requests and keep-alive. "Infer utilization" wa
 This is the first real run that reaches the black-box CPU estimate.
 
 The previous black-box Python ramp review, without cores, is
-[archive/review-0.10.2-blackbox-python-ramp.md](archive/review-0.10.2-blackbox-python-ramp.md).
+[archive/review-0.10.2-blackbox-python-ramp.md](review-0.10.2-blackbox-python-ramp.md).
 
 The inputs are the macro log and the HTML report. Both stay outside the repository because they name the endpoint's
 address and the generator host. The scrubbed capture is
-[`tests/captures/real-blackbox-python-ramp-2-0.10.2.json`](../tests/captures/real-blackbox-python-ramp-2-0.10.2.json).
+[`tests/captures/real-blackbox-python-ramp-2-0.10.2.json`](../../tests/captures/real-blackbox-python-ramp-2-0.10.2.json).
 It has no readings, and no address, URL or key; its settings hold `cpu_cores` 2.
 
 **Result: no faults.**
@@ -93,7 +93,7 @@ check:
 
 ## 2. Sentences, the legend and the log
 
-The sentences are those of the [previous ramp review](archive/review-0.10.2-blackbox-python-ramp.md), with this run's
+The sentences are those of the [previous ramp review](review-0.10.2-blackbox-python-ramp.md), with this run's
 figures, except for `cpu_source`. Each is true for every run in its band and states its range or definition only.
 
 The `cpu_source` `estimated` sentence is: "API node CPU was not measured (Black-box test mode): the CPU estimate in
