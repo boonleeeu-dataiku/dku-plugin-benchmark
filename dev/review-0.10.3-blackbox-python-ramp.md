@@ -25,7 +25,9 @@ of its band, because its figure is taken only from the ramp steps without failed
 - **Finding 1, new in 0.10.3:** "the last step before throughput fell below 80% of the peak".
 - **Finding 2, carried over from 0.10.2:** "the lowest level that reached 90% of the peak".
 
-Each is described, with a proposed fix, under [Findings](#findings). No plugin code was changed. The full suite
+Each is described, with a proposed fix, under [Findings](#findings). No plugin code was changed.
+
+**Outcome: not fixed, because neither can happen in a real run.** Both need a ramp step with failed requests that has a later step after it. `adaptive_ramp` (`benchmark_collectors.py`) stops the ramp at the first step with any failed request, so such a step is always the last one: it cannot be the step before the degraded one, nor lie below a step without failures. The replays changed a middle step, which a real ramp cannot produce. The full suite
 passes: 338 tests.
 
 ## The version and whether the files are new
