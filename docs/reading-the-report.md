@@ -28,7 +28,7 @@
 
 **Your load** (from the main run):
 
-- The **result**: one run, or several runs within 10% of each other, or more than 10% apart. With repeats, the figures are the worst run's: the most failures, then the lowest throughput.
+- The **result**: one run, or several runs within 10% of each other, or more than 10% apart. With repeats, the figures are those of one run, named by its number: the largest share of failed requests, then the lowest throughput.
 - **Failed requests** over all the runs: none, 1% or less, or more than 1%.
 - The node's **CPU** during the main run.
 - With a peak, **where the load sits**: below, at or above the lowest concurrency reaching 90% of the peak, or above the last step before throughput fell below 80% of the peak (closed loop); below 90% of the peak, from 90% to under it, or at or above it (open loop); or, in either loop, more than 1.1 times the peak served.

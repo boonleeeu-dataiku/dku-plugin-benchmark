@@ -203,7 +203,8 @@ def repeat_table_html(runs, rate=None, concurrency=None):
     mode = ("open-loop run at %s requests/s" % rate if rate else
             "closed-loop run at concurrency %s" % concurrency if concurrency else "run")
     return ("<h3>Main %s, one row per repeat</h3><table border='1' cellpadding='4'><tr>%s</tr>%s</table>"
-            "<p>The details above show the worst run (most failures, then lowest throughput).</p>" % (mode, th, rows))
+            "<p>The details above show run %s (the largest share of failed requests, then the lowest throughput).</p>"
+            % (mode, th, rows, bf.count(bv.planning_run_number(runs))))
 
 
 def _kinds(errs):

@@ -192,6 +192,22 @@ def test_whole_macro_builds_the_report_for_a_ramp_that_flattens_and_then_fails(m
     assert "127.0.0.1" not in captures[0] and "k3y-not-in-the-log" not in log
 
 
+def test_black_box_without_the_ramp_neither_uses_nor_shows_cores_left_from_an_earlier_run(monkeypatch):
+    import benchmark_loadgen as lg
+
+    def fake_run_load(url, body, n, c, api_key, timeout_s, keep_alive, duration_s, verify_ssl, abort=None):
+        recs = [{"latency_ms": 5.0, "ok": True, "error": None, "body": None, "end": i / 100.0} for i in range(int(n))]
+        return lg.summarize(recs, n / 100.0, "closed", concurrency=c,
+                            gen_load={"generator_cpu_pct": 5.0, "loop_lag_p99_ms": 1.0, "generator_bound": False})
+
+    monkeypatch.setattr(lg, "run_load", fake_run_load)
+    r = runnable.MyRunnable.__new__(runnable.MyRunnable)
+    r.config, r.project_key = _run_config(collector="none", infer_utilization=False, cpu_cores=2), None
+    r._build_collectors = lambda bc_: []
+    html = r.run(lambda *_: None)
+    assert "CPU cores (entered)" not in html
+
+
 def test_trust_all_ssl_default_verifies_and_old_saved_settings_keep_their_behaviour():
     t = runnable.trust_all_ssl
     assert t({"trust_all_ssl": False}) is False and t({"trust_all_ssl": True}) is True   # new checkbox

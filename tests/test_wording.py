@@ -20,7 +20,7 @@ CATALOGUE = os.path.join(os.path.dirname(__file__), "..", "docs", "report-wordin
 EXAMPLES = {
     "who": "the node", "load": {"concurrency": 32}, "best_load": {"concurrency": 8},
     "target": {"percentile": 95, "ms": 50}, "peak_rps": 1150.4, "rec_rps": 1100.2, "best_rps": 720.0, "rps": 1095.3,
-    "rps_low": 900.0, "rps_high": 1150.0, "target_rps": 1100.0, "peak_c": 16, "rec_c": 8, "safe_c": 16,
+    "rps_low": 900.0, "rps_high": 1150.0, "run_n": 2, "target_rps": 1100.0, "peak_c": 16, "rec_c": 8, "safe_c": 16,
     "degraded_c": 32, "max_c": 64, "target_c": 8, "stop_c": 32, "n": 3, "failed": 120, "total": 36000, "pods": 3,
     "met_c": [1, 2, 4, 8], "missed_c": [16, 32], "idle_p50": 4.5, "idle_mean": 5.0, "cores": 2.0,
     "peak_latency": {"p50": 13.0, "p95": 60.2, "p99": 90.1}, "rec_latency": {"p50": 6.8, "p95": 9.5, "p99": 14.2},

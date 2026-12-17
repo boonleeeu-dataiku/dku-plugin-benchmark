@@ -70,6 +70,12 @@ def planning_run(runs):
     return max(runs, key=lambda r: (_share(r.get("failed") or 0, r.get("total") or 0), -(r.get("rps") or 0)))
 
 
+def planning_run_number(runs):
+    """The planning run's number, counted from 1 in the order the runs ran."""
+    plan = planning_run(runs)
+    return next(i for i, r in enumerate(runs, 1) if r is plan)
+
+
 def evidence(collector=None, samples=(), ab_start=0.0, ab_end=0.0, pauses=(), ssh_reading_span_s=1.2,
              k8s_reading_span_s=20, ramp=(), ramp_stop=None, cap=None, stalled_steps=(), node_cpu_by_c=None,
              step_seconds=None, cores=None, pod_cpu_limit=False, keep_alive=False, generator="python", py_result=None,
@@ -234,8 +240,9 @@ FIGURES = {
     "target": {"none_set": (), "met_all": ("target",), "best_level": ("target", "met_c", "missed_c", "target_c",
                                                                        "target_rps"),
                "met_none": ("target",), "not_measured": ("target",)},
-    "main_result": {"single": ("load", "rps", "latency"), "steady": ("n", "load", "rps_low", "rps_high", "latency"),
-                    "variable": ("n", "load", "rps_low", "rps_high", "latency")},
+    "main_result": {"single": ("load", "rps", "latency"),
+                    "steady": ("n", "load", "rps_low", "rps_high", "run_n", "latency"),
+                    "variable": ("n", "load", "rps_low", "rps_high", "run_n", "latency")},
     "main_failures": {"none": (), "some": ("failed", "total"),
                       "many": ("failed", "total")},
     "main_cpu": dict((b, () if b == "unknown" else ("who",)) for b in _CPU),
@@ -277,8 +284,8 @@ def validity_band(ramp, runs, delays):
         if not any(_usable(s) for s in ramp):
             return "unusable"
     elif runs:
-        worst = planning_run(runs)
-        if _share(worst.get("failed") or 0, worst.get("total") or 0) > MAX_FAILED_FRACTION:
+        plan = planning_run(runs)
+        if _share(plan.get("failed") or 0, plan.get("total") or 0) > MAX_FAILED_FRACTION:
             return "unusable"
     return "inconclusive" if delays else "usable"
 
@@ -536,7 +543,7 @@ def assess(ev):
     else:
         known = [r for r in rates if r is not None]
         figs = dict(n=len(runs), load=load, rps_low=min(known, default=None), rps_high=max(known, default=None),
-                    latency=_latency(plan))
+                    run_n=planning_run_number(runs), latency=_latency(plan))
         put("main_result", mband, **figs)
     failed, total = sum(r.get("failed") or 0 for r in runs), sum(r.get("total") or 0 for r in runs)
     fband = failures_band(failed, total)

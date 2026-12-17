@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 0.10.4
+After a real black-box vegeta run of 0.10.3: an open loop at 2000 requests/s, repeated 3 times, whose results were not usable.
+- **Repeated runs name the run the figures come from by its number** instead of calling it "the worst run": "Figures from run 3 (the largest share of failed requests, then the lowest throughput): …". The note under the repeat table, Test conditions ("details show run 3") and the log ("RUN 3 OF 3") say the same. Which run is used has not changed.
+- **CPU cores of the API node is used and shown only with the ramp on**, as the form shows it. With the ramp off, a value left from an earlier run was printed in Test conditions, although nothing used it.
+
 ## 0.10.3
 - **No "safe ceiling" or "recommended concurrency".** Both judged the run: a step past the drop can still serve every request, only more slowly, and "recommended" was advice. The summary now states the facts only. "Concurrency 8 was the lowest level that reached 90% of the peak: …" replaces "Recommended concurrency: 8, …", and "At concurrency 16, throughput fell below 80% of the peak." replaces "Safe ceiling: concurrency 8. At concurrency 16, …". Where the main run sits reads, for example, "Concurrency 32 is above concurrency 8, the last step before throughput fell below 80% of the peak.", no longer in bold. The ramp table's Note column says "lowest at 90% of peak", and the legend no longer defines a safe ceiling. Raised while reading a real black-box ramp run of 0.10.2.
 

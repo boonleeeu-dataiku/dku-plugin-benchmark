@@ -29,7 +29,7 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Concurrency | Number of simultaneous requests (default 10). Hidden in an open-loop run, where it is not used |
 | Run length (s) | vegeta only. Length of the main run, closed or open loop. Empty means 30 s, or 60 s in Kubernetes mode, where less than 60 s is refused. Requests is not used with vegeta |
 | Target rate | Open loop only. Requests per second, sent at that fixed rate (Concurrency is not used) for Run length seconds. An open-loop run with no rate is rejected |
-| Repeat main run (times) | vegeta only, with or without the ramp. Runs the main run 1 to 10 times (default 1, 5 s pause between runs). The summary gives the range of throughput, the worst run's figures and the failures over all runs; a table lists each run. The ramp runs once |
+| Repeat main run (times) | vegeta only, with or without the ramp. Runs the main run 1 to 10 times (default 1, 5 s pause between runs). The summary gives the range of throughput, the figures of one run, named by its number (the largest share of failed requests, then the lowest throughput), and the failures over all runs; a table lists each run. The ramp runs once |
 
 ## Capacity test
 
@@ -38,7 +38,7 @@ Parameters appear in the macro in this order. For which parameters take effect u
 | Run a concurrency ramp | Default on. Runs the ramp that gives the capacity summary (peak, lowest concurrency reaching 90% of it), its chart and table ([how it runs](test-modes.md#the-ramp-every-mode)) |
 | Latency target (ms) | Optional. With the ramp, the summary reports the best tested concurrency and throughput that keep the chosen percentile under this target. Without the ramp, it says whether the main run met it |
 | Latency target percentile | p50, p95 (default) or p99. Shown when a latency target is set |
-| CPU cores of the API node | Optional. Shown when the ramp is on and the test mode is black-box. It gives the CPU estimate in the ramp section; without it there is none |
+| CPU cores of the API node | Optional. Shown when the ramp is on and the test mode is black-box. It gives the CPU estimate in the ramp section; without it there is none. With the ramp off, a value left from an earlier run is not used or shown |
 
 ## Advanced (tick "Show advanced settings")
 

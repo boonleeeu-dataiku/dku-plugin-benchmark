@@ -63,9 +63,9 @@ WORDING = {
     "main_result": {
         "single": "**One run at {load}:** {rps} requests/s served ({latency}).",
         "steady": "**{n} runs at {load}:** {rps_low} to {rps_high} requests/s served, within 10% of each other. "
-                  "Figures from the worst run: {latency}.",
-        "variable": "**{n} runs at {load}:** {rps_low} to {rps_high} requests/s served, more than "
-                    "10% apart. Figures from the worst run: {latency}.",
+                  "Figures from run {run_n} (the largest share of failed requests, then the lowest throughput): {latency}.",
+        "variable": "**{n} runs at {load}:** {rps_low} to {rps_high} requests/s served, more than 10% apart. "
+                    "Figures from run {run_n} (the largest share of failed requests, then the lowest throughput): {latency}.",
     },
     "main_failures": {
         "none": "No requests failed.",
@@ -174,7 +174,7 @@ FORMAT = {
     "who": label, "load": load, "best_load": load, "target": target,
     "peak_rps": rps, "rec_rps": rps, "best_rps": rps, "rps": rps, "rps_low": rps, "rps_high": rps, "target_rps": rps,
     "peak_c": whole, "rec_c": whole, "safe_c": whole, "degraded_c": whole, "max_c": whole, "target_c": whole,
-    "stop_c": whole, "n": whole, "failed": whole, "total": whole, "pods": whole,
+    "stop_c": whole, "n": whole, "run_n": whole, "failed": whole, "total": whole, "pods": whole,
     "met_c": levels, "missed_c": levels,
     "peak_latency": latency, "rec_latency": latency, "latency": latency,
     "idle_p50": ms, "idle_mean": ms,

@@ -70,8 +70,8 @@ Every sentence the report can print, one per band of each fact, filled with exam
 | Band | Sentence |
 |---|---|
 | `single` | **One run at concurrency 32:** 1095 requests/s served (p50 6.9 ms, p95 9.6 ms, p99 14.0 ms). |
-| `steady` | **3 runs at concurrency 32:** 1080 to 1150 requests/s served, within 10% of each other. Figures from the worst run: p50 6.9 ms, p95 9.6 ms, p99 14.0 ms. |
-| `variable` | **3 runs at concurrency 32:** 900 to 1150 requests/s served, more than 10% apart. Figures from the worst run: p50 6.9 ms, p95 9.6 ms, p99 14.0 ms. |
+| `steady` | **3 runs at concurrency 32:** 1080 to 1150 requests/s served, within 10% of each other. Figures from run 2 (the largest share of failed requests, then the lowest throughput): p50 6.9 ms, p95 9.6 ms, p99 14.0 ms. |
+| `variable` | **3 runs at concurrency 32:** 900 to 1150 requests/s served, more than 10% apart. Figures from run 2 (the largest share of failed requests, then the lowest throughput): p50 6.9 ms, p95 9.6 ms, p99 14.0 ms. |
 
 ## `main_failures`
 

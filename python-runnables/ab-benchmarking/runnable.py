@@ -376,7 +376,8 @@ class MyRunnable(Runnable):
             main_rps = rates[len(rates) // 2] if rates else py_result['rps']   # median over the repeats
             repeat = ({"runs": [br.run_stats(r) for r in runs], "run_s": run_s, "rate": target_rate,
                        "concurrency": concurrency} if repeats > 1 else None)
-            logger.info(("WORST OF %s RUNS (shown in the report details): " % bf.count(repeats) if repeats > 1 else "")
+            logger.info(("RUN %s OF %s (shown in the report details): " % (bf.count(bv.planning_run_number(runs)),
+                                                                            bf.count(repeats)) if repeats > 1 else "")
                         + self._python_summary_text(py_result, ramp, ramp_stop))
         else:
             repeat = None
@@ -408,10 +409,11 @@ class MyRunnable(Runnable):
                             bf.cpu_pct(ab_gen['generator_cpu_pct']), ab_gen['generator_bound'])
 
         # Everything the report is decided from, with the main run's node CPU readings selected once
-        # the cores entered are used in black-box mode only: SSH reads them, and Kubernetes measures against pod limits
+        # the cores entered are used in black-box mode with the ramp only, where the form shows them: SSH reads them,
+        # Kubernetes measures against pod limits, and without the ramp a value is left over from an earlier run
         black_box = self.config.get('collector') in (None, '', 'none')
-        cores = next((col.cores for col in collectors if col.cores), None) or (
-            self.config.get('cpu_cores') if black_box else None) or None
+        entered_cores = self.config.get('cpu_cores') if black_box and self.config.get('infer_utilization', True) else None
+        cores = next((col.cores for col in collectors if col.cores), None) or entered_cores or None
         ev = bv.evidence(
             collector=self.config.get('collector'), samples=[x for col in collectors for x in col.samples],
             ab_start=ab_start, ab_end=ab_end, pauses=pauses, ssh_reading_span_s=SSH_READING_SPAN_S,
@@ -469,8 +471,9 @@ class MyRunnable(Runnable):
                 "verified" if verify_ssl else "NOT verified (Trust all SSL certificates is ticked)")),
             ("Request payload", "%s bytes" % bf.count(len(json.dumps(data)))),
             ("Request timeout", bf.seconds(timeout_s) if generator != 'ab' else None),
-            ("Main run repeats", "%s runs, %s pause between runs (details show the worst run)" % (
-                bf.count(repeats), bf.seconds(REPEAT_PAUSE_S)) if repeats > 1 else None),
+            ("Main run repeats", "%s runs, %s pause between runs (details show run %s)" % (
+                bf.count(repeats), bf.seconds(REPEAT_PAUSE_S), bf.count(bv.planning_run_number(runs)))
+                if repeats > 1 else None),
             ("Main run", ("%s at %s req/s (open loop)" % (bf.seconds(run_s), bf.rps(float(target_rate)))) if target_rate
                          else ("concurrency %s for %s (closed loop; Requests is not used)" % (
                                    bf.concurrency(int(concurrency)), bf.seconds(run_s))
@@ -485,7 +488,7 @@ class MyRunnable(Runnable):
                 bf.seconds(step_s), bf.seconds(RAMP_WARMUP_S), bf.concurrency(max_c), bf.concurrency(ramp[-1]['concurrency']),
                 bc.RAMP_STOP_TEXT[ramp_stop])) if ramp else "disabled ('Run a concurrency ramp' is off)"),
             ("Latency target", ("p%d <= %s" % (target_pct, bf.ms(float(target_ms)))) if target_ms else None),
-            ("API node CPU cores (entered)", bf.cores(self.config.get('cpu_cores')) if self.config.get('cpu_cores') and black_box else None),
+            ("API node CPU cores (entered)", bf.cores(entered_cores) if entered_cores else None),
             ("Pod resources (detected)", next((t for t in (getattr(col, 'limits_text', lambda: None)() for col in collectors) if t), None)),
         ]
         main_desc = conditions[[k for k, _ in conditions].index("Main run")][1]
